@@ -675,6 +675,11 @@ function renderPortal() {
             <button class="btn btn-primary btn-sm" onclick="showPortalView('masuk')">Masuk Guru</button>
           </div>
         </div>
+        <div class="portal-footer-bottom">
+          <div class="portal-container">
+            &copy; 2026 Aplikasi Administrasi Guru &bull; Hak Cipta Dilindungi Undang-Undang
+          </div>
+        </div>
       </footer>
     </div>
   `;

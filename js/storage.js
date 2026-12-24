@@ -296,13 +296,38 @@ function createDemoState() {
 let appState = null;
 let activeAccount = null;
 
+function isDemoMode(account = activeAccount) {
+  return !account || account.id === 'acc_demo' || account.orderCode === 'GURU-2026';
+}
+
 function getStorageKeyForAccount(account) {
   if (!account || !account.id || account.id === 'acc_demo') return STORAGE_KEY;
   return `${STORAGE_KEY}_${account.id}`;
 }
 
+function updateSaveStatusUI(timeLabel = '') {
+  const el = document.getElementById('save-status-text');
+  const dot = document.querySelector('.save-status .status-dot');
+  if (isDemoMode()) {
+    if (el) el.textContent = 'Mode Demo (tidak tersimpan)';
+    if (dot) dot.classList.add('demo');
+  } else {
+    if (el) el.textContent = timeLabel ? `Tersimpan ${timeLabel}` : 'Tersimpan otomatis';
+    if (dot) dot.classList.remove('demo');
+  }
+}
+
 function loadState(account = null) {
   activeAccount = account || activeAccount;
+
+  // Mode Demo: selalu muat data contoh baru di memori (tidak membaca/menyimpan ke localStorage)
+  if (isDemoMode(activeAccount)) {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    appState = createDemoState();
+    updateSaveStatusUI();
+    return appState;
+  }
+
   const key = getStorageKeyForAccount(activeAccount);
   try {
     const raw = localStorage.getItem(key);
@@ -322,47 +347,54 @@ function loadState(account = null) {
         appState._lastAccountSyncAt = activeAccount.updatedAt;
         saveState(false);
       }
+      updateSaveStatusUI();
       return appState;
     }
   } catch (e) {
     console.warn('Gagal membaca localStorage, menggunakan data default:', e);
   }
 
-  // Untuk akun demo gunakan data contoh lengkap; untuk akun pemesan baru isi profil dari pesanan
-  if (!activeAccount || activeAccount.id === 'acc_demo' || activeAccount.includeDemoData) {
+  // Untuk akun pemesan baru isi profil dari pesanan
+  if (activeAccount && activeAccount.includeDemoData) {
     appState = createDemoState();
-    if (activeAccount && activeAccount.id !== 'acc_demo') {
-      appState.profile.teacherName = activeAccount.teacherName || appState.profile.teacherName;
-      appState.profile.schoolName = activeAccount.schoolName || appState.profile.schoolName;
-      appState.profile.mainSubject = activeAccount.mainSubject || appState.profile.mainSubject;
-    }
+    appState.profile.teacherName = activeAccount.teacherName || appState.profile.teacherName;
+    appState.profile.schoolName = activeAccount.schoolName || appState.profile.schoolName;
+    appState.profile.mainSubject = activeAccount.mainSubject || appState.profile.mainSubject;
   } else {
     appState = createEmptyState();
-    appState.profile.teacherName = activeAccount.teacherName || '';
-    appState.profile.schoolName = activeAccount.schoolName || '';
-    appState.profile.mainSubject = activeAccount.mainSubject || 'Matematika';
+    appState.profile.teacherName = activeAccount?.teacherName || '';
+    appState.profile.schoolName = activeAccount?.schoolName || '';
+    appState.profile.mainSubject = activeAccount?.mainSubject || 'Matematika';
   }
   saveState(false);
   return appState;
 }
 
 function saveState(showIndicator = true) {
+  // Mode Demo: pengguna bisa mencoba fitur di sesi berjalan, namun data tidak disimpan permanen
+  if (isDemoMode()) {
+    updateSaveStatusUI();
+    if (typeof updateSidebarSummary === 'function') updateSidebarSummary();
+    return false;
+  }
+
   const key = getStorageKeyForAccount(activeAccount);
   try {
     localStorage.setItem(key, JSON.stringify(appState));
     if (showIndicator) {
-      const el = document.getElementById('save-status-text');
-      if (el) {
-        const now = new Date();
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
-        el.textContent = `Tersimpan ${hh}:${mm}`;
-      }
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      updateSaveStatusUI(`${hh}:${mm}`);
+    } else {
+      updateSaveStatusUI();
     }
     if (typeof updateSidebarSummary === 'function') updateSidebarSummary();
+    return true;
   } catch (e) {
     console.error('Gagal menyimpan data:', e);
     showToast('Gagal menyimpan ke memori browser (kuota penuh).', 'error');
+    return false;
   }
 }
 

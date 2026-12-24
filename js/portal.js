@@ -579,7 +579,13 @@ function enterAppWithAccount(account) {
   if (portalRoot) portalRoot.classList.add('hidden');
   if (appShell) appShell.classList.remove('hidden');
 
+  const demoBanner = document.getElementById('demo-mode-banner');
+  if (demoBanner) {
+    demoBanner.classList.toggle('hidden', !isDemoMode(account));
+  }
+
   hydrateStaticIcons();
+  if (typeof updateSaveStatusUI === 'function') updateSaveStatusUI();
   const dateChip = document.getElementById('topbar-date');
   if (dateChip) dateChip.textContent = formatDateID(getTodayISO());
   navigateTo('dashboard');
@@ -1647,8 +1653,8 @@ function quickDemoLogin() {
   if (!portalDb) loadPortalDb();
   const demoAcc = portalDb.accounts.find(a => a.id === 'acc_demo') || portalDb.accounts[0];
   if (demoAcc) {
-    showToast(`Masuk sebagai ${demoAcc.teacherName}`, 'success');
     enterAppWithAccount(demoAcc);
+    showToast('Mode Demo aktif! Anda bisa mencoba semua fitur, namun data yang diinput tidak tersimpan.', 'info');
   }
 }
 
@@ -1715,7 +1721,7 @@ function isPortalCloudConfigured() {
 
 /* Saat guru mengubah Profil Guru & Sekolah di aplikasi, otomatis sinkron ke Panel Admin */
 function syncTeacherProfileToAdmin(profile) {
-  if (!activeAccount || !profile) return;
+  if (!activeAccount || !profile || isDemoMode(activeAccount)) return;
   loadPortalDb();
   const acc = (portalDb.accounts || []).find(a => a.id === activeAccount.id);
   if (!acc) return;

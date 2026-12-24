@@ -94,16 +94,28 @@ function hydrateStaticIcons() {
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
   if (!container) return;
+  let displayMsg = String(message || '');
+  const appShell = document.getElementById('app-shell');
+  const isInApp = appShell && !appShell.classList.contains('hidden');
+  if (
+    isInApp &&
+    typeof isDemoMode === 'function' &&
+    isDemoMode() &&
+    /simpan|disimpan|tersimpan|ditambah|diperbarui|dihapus|diimpor|direset|dipulihkan/i.test(displayMsg) &&
+    !/mode demo/i.test(displayMsg)
+  ) {
+    displayMsg += ' (Mode Demo: data tidak tersimpan permanen)';
+  }
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+  toast.innerHTML = `<span>${escapeHtml(displayMsg)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(8px)';
     toast.style.transition = 'all 0.2s ease';
     setTimeout(() => toast.remove(), 220);
-  }, 3200);
+  }, 3400);
 }
 
 /* Modal System */

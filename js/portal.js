@@ -715,6 +715,47 @@ function renderPortalHomeSection(loggedInAcc) {
   return `
     <!-- Hero Portal -->
     <section class="portal-hero">
+      <!-- Background Tematik Pendidikan (Watermark Garis Halus & Cahaya Akademik) -->
+      <div class="hero-edu-bg" aria-hidden="true">
+        <div class="hero-edu-grid-pattern"></div>
+        <div class="hero-edu-orb orb-teal"></div>
+        <div class="hero-edu-orb orb-navy"></div>
+        <div class="hero-edu-orb orb-gold"></div>
+
+        <!-- Motif Garis Pendidikan: Topi Toga (Kiri Atas) -->
+        <svg class="edu-motif motif-cap" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 22L108 44L60 66L12 44L60 22Z"/>
+          <path d="M28 52V77C28 86 42 93 60 93C78 93 92 86 92 77V52"/>
+          <path d="M102 47V78"/>
+          <circle cx="102" cy="82" r="4"/>
+        </svg>
+
+        <!-- Motif Garis Pendidikan: Buku Terbuka (Kiri Bawah) -->
+        <svg class="edu-motif motif-book" viewBox="0 0 140 120" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M70 34C56 24 34 22 18 28V90C34 84 56 86 70 96C84 86 106 84 122 90V28C106 22 84 24 70 34Z"/>
+          <path d="M70 34V96"/>
+          <path d="M32 44H56M32 56H56M32 68H50"/>
+          <path d="M84 44H108M84 56H108M84 68H102"/>
+        </svg>
+
+        <!-- Motif Garis Pendidikan: Bola Dunia & Pena Akademik (Kanan Atas) -->
+        <svg class="edu-motif motif-globe" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="65" cy="58" r="36"/>
+          <ellipse cx="65" cy="58" rx="17" ry="36"/>
+          <path d="M29 58H101"/>
+          <path d="M35 40H95M35 76H95"/>
+          <path d="M48 106H82M65 94V106"/>
+          <path d="M96 24A45 45 0 0 1 65 103"/>
+        </svg>
+
+        <!-- Motif Garis Pendidikan: Lencana Prestasi (Kanan Bawah) -->
+        <svg class="edu-motif motif-award" viewBox="0 0 110 110" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="55" cy="44" r="24"/>
+          <circle cx="55" cy="44" r="15"/>
+          <path d="M43 65L35 96L55 86L75 96L67 65"/>
+        </svg>
+      </div>
+
       <div class="portal-container portal-hero-grid">
         <div class="portal-hero-copy">
           <span class="portal-pill">
@@ -882,6 +923,40 @@ function renderPortalHomeSection(loggedInAcc) {
           </div>
         </div>
       </div>
+
+      <!-- Strip Ringkasan Pilar Pendidikan -->
+      <div class="portal-container">
+        <div class="edu-highlights-bar">
+          <div class="edu-hl-item">
+            <span class="edu-hl-icon tone-navy">${ICONS.school || ''}</span>
+            <div>
+              <strong>Semua Jenjang Sekolah</strong>
+              <span>SD/MI, SMP/MTs, SMA &amp; SMK</span>
+            </div>
+          </div>
+          <div class="edu-hl-item">
+            <span class="edu-hl-icon tone-teal">${ICONS.wa || ''}</span>
+            <div>
+              <strong>Notifikasi WA Wali Murid</strong>
+              <span>Kirim info absensi &amp; nilai 1 klik</span>
+            </div>
+          </div>
+          <div class="edu-hl-item">
+            <span class="edu-hl-icon tone-gold">${ICONS.sheet || ''}</span>
+            <div>
+              <strong>Siap Cetak &amp; Excel</strong>
+              <span>Rapor PDF A4 &amp; Workbook 7 Sheet</span>
+            </div>
+          </div>
+          <div class="edu-hl-item">
+            <span class="edu-hl-icon tone-indigo">${ICONS.award || ''}</span>
+            <div>
+              <strong>Kurikulum Merdeka</strong>
+              <span>Rapi, otomatis, dan mudah dipahami</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Fitur Utama -->
@@ -913,7 +988,7 @@ function renderPortalHomeSection(loggedInAcc) {
           <h2>Aktif dalam 3 Langkah Sederhana</h2>
           <p>Proses pendaftaran cepat, tanpa instalasi rumit di HP maupun laptop.</p>
         </div>
-        <div class="grid-3">
+        <div class="grid-3 portal-steps-grid">
           <div class="portal-step-card">
             <div class="step-num">01</div>
             <h3>Pilih Paket &amp; Pesan</h3>

@@ -4,6 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiAdmin Guru — Aplikasi Absensi &amp; Administrasi Guru</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('siadmin_theme_v1');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.dataset.theme = t;
+        } else {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -117,6 +131,10 @@
         </div>
         <div class="topbar-right">
           <div id="topbar-date" class="topbar-chip"></div>
+          <button type="button" class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Ubah tema cerah atau gelap" title="Ubah Mode Cerah / Gelap">
+            <span class="theme-toggle-icon" aria-hidden="true"></span>
+            <span class="theme-toggle-label hide-sm">Gelap</span>
+          </button>
           <button class="btn btn-outline btn-sm" onclick="navigateTo('attendance')">
             <span class="btn-icon" data-icon="checkSquare"></span>
             <span class="hide-sm">Absen Hari Ini</span>

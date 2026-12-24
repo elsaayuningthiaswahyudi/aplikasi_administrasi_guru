@@ -19,8 +19,65 @@ const ICONS = {
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
   wa: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`,
   printer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
-  alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+  alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`
 };
+
+const THEME_STORAGE_KEY = 'siadmin_theme_v1';
+
+function getCurrentTheme() {
+  const attr = document.documentElement?.dataset?.theme;
+  if (attr === 'dark' || attr === 'light') return attr;
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch (e) {}
+  return 'light';
+}
+
+function renderThemeToggleButton(compact = false) {
+  const isDark = getCurrentTheme() === 'dark';
+  const label = isDark ? 'Cerah' : 'Gelap';
+  const title = isDark ? 'Ganti ke Mode Cerah' : 'Ganti ke Mode Gelap';
+  return `
+    <button type="button" class="theme-toggle-btn ${compact ? 'compact' : ''}" onclick="toggleTheme()" aria-label="${title}" title="${title}">
+      <span class="theme-toggle-icon" aria-hidden="true">${isDark ? ICONS.sun : ICONS.moon}</span>
+      ${compact ? '' : `<span class="theme-toggle-label">${label}</span>`}
+    </button>
+  `;
+}
+
+function syncThemeToggleButtons() {
+  const isDark = getCurrentTheme() === 'dark';
+  const title = isDark ? 'Ganti ke Mode Cerah' : 'Ganti ke Mode Gelap';
+  const label = isDark ? 'Cerah' : 'Gelap';
+  document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
+    btn.setAttribute('aria-label', title);
+    btn.setAttribute('title', title);
+    const iconEl = btn.querySelector('.theme-toggle-icon');
+    if (iconEl) iconEl.innerHTML = isDark ? ICONS.sun : ICONS.moon;
+    const labelEl = btn.querySelector('.theme-toggle-label');
+    if (labelEl) labelEl.textContent = label;
+  });
+}
+
+function applyTheme(theme, persist = true) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  if (document.documentElement) {
+    document.documentElement.dataset.theme = next;
+  }
+  if (persist) {
+    try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (e) {}
+  }
+  syncThemeToggleButtons();
+}
+
+function toggleTheme() {
+  const next = getCurrentTheme() === 'dark' ? 'light' : 'dark';
+  applyTheme(next, true);
+  showToast(next === 'dark' ? 'Mode Gelap diaktifkan' : 'Mode Cerah diaktifkan', 'info');
+}
 
 function icon(name) {
   return `<span class="btn-icon" aria-hidden="true">${ICONS[name] || ''}</span>`;

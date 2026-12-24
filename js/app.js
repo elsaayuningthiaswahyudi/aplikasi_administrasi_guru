@@ -78,6 +78,7 @@ function toggleSidebar(open) {
 
 /* Bootstrap on DOM Ready */
 document.addEventListener('DOMContentLoaded', () => {
+  if (typeof applyTheme === 'function') applyTheme(getCurrentTheme(), false);
   loadPortalConfig();
   loadPortalDb();
   hydrateStaticIcons();
@@ -87,6 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
   } else {
     showPortalView('beranda');
   }
+  if (typeof syncThemeToggleButtons === 'function') syncThemeToggleButtons();
   if (typeof syncPortalFromCloud === 'function' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
     syncPortalFromCloud(true);
   }

@@ -638,6 +638,7 @@ function renderPortal() {
           </nav>
 
           <div class="portal-nav-actions">
+            ${typeof renderThemeToggleButton === 'function' ? renderThemeToggleButton() : ''}
             ${loggedInAcc ? `
               <button class="btn btn-primary btn-sm" onclick="enterAppWithAccount(getActiveSessionAccount())">
                 ${icon('dashboard')} Dashboard (${escapeHtml((loggedInAcc.teacherName || 'Guru').split(' ')[0])})
@@ -694,14 +695,14 @@ function scrollToPortalAnchor(anchorId) {
    ============================================================================ */
 function renderPortalHomeSection(loggedInAcc) {
   const features = [
-    { icon: 'school', title: 'Profil Guru & Sekolah', desc: 'Identitas guru, sekolah, bobot nilai, dan KKM otomatis tampil di kop rapor.' },
-    { icon: 'users', title: 'Data Siswa & WA Ortu', desc: 'Biodata siswa dan nomor WhatsApp wali murid rapi, siap dihubungi 1 klik.' },
-    { icon: 'checkSquare', title: 'Absensi + Notif WA', desc: 'Catat kehadiran harian, rekap bulanan, dan kirim info otomatis ke orang tua.' },
-    { icon: 'calendar', title: 'Jadwal & Jurnal Mengajar', desc: 'Kelola jadwal Senin–Sabtu serta jurnal materi dan evaluasi harian kelas.' },
-    { icon: 'award', title: 'Rekap Nilai Otomatis', desc: 'Hitung nilai akhir, predikat, ketuntasan KKM, dan peringkat secara otomatis.' },
-    { icon: 'fileText', title: 'Rapor & Cetak PDF A4', desc: 'Laporan belajar per siswa siap cetak lengkap dengan kop sekolah & tanda tangan.' },
-    { icon: 'clipboard', title: 'Ekskul & Buku Catatan', desc: 'Catat prestasi, ekstrakurikuler, bimbingan, dan checklist administrasi kelas.' },
-    { icon: 'sheet', title: 'Terhubung ke Excel', desc: 'Export seluruh data ke 1 file Excel (.xlsx) 7 sheet dan impor data massal.' }
+    { icon: 'school', tone: 'teal', title: 'Profil Guru & Sekolah', desc: 'Identitas guru, sekolah, bobot nilai, dan KKM otomatis tampil di kop rapor.' },
+    { icon: 'users', tone: 'sky', title: 'Data Siswa & WA Ortu', desc: 'Biodata siswa dan nomor WhatsApp wali murid rapi, siap dihubungi 1 klik.' },
+    { icon: 'checkSquare', tone: 'emerald', title: 'Absensi + Notif WA', desc: 'Catat kehadiran harian, rekap bulanan, dan kirim info otomatis ke orang tua.' },
+    { icon: 'calendar', tone: 'indigo', title: 'Jadwal & Jurnal Mengajar', desc: 'Kelola jadwal Senin–Sabtu serta jurnal materi dan evaluasi harian kelas.' },
+    { icon: 'award', tone: 'amber', title: 'Rekap Nilai Otomatis', desc: 'Hitung nilai akhir, predikat, ketuntasan KKM, dan peringkat secara otomatis.' },
+    { icon: 'fileText', tone: 'violet', title: 'Rapor & Cetak PDF A4', desc: 'Laporan belajar per siswa siap cetak lengkap dengan kop sekolah & tanda tangan.' },
+    { icon: 'clipboard', tone: 'rose', title: 'Ekskul & Buku Catatan', desc: 'Catat prestasi, ekstrakurikuler, bimbingan, dan checklist administrasi kelas.' },
+    { icon: 'sheet', tone: 'green', title: 'Terhubung ke Excel', desc: 'Export seluruh data ke 1 file Excel (.xlsx) 7 sheet dan impor data massal.' }
   ];
 
   const facilityIcons = ['school', 'dashboard', 'users', 'clipboard', 'fileText'];
@@ -803,7 +804,7 @@ function renderPortalHomeSection(loggedInAcc) {
         <div class="portal-feature-grid">
           ${features.map(f => `
             <div class="portal-feature-card">
-              <div class="feature-icon-wrap">${ICONS[f.icon] || ''}</div>
+              <div class="feature-icon-wrap tone-${f.tone || 'teal'}">${ICONS[f.icon] || ''}</div>
               <h3>${f.title}</h3>
               <p>${f.desc}</p>
             </div>
@@ -982,13 +983,13 @@ function renderPortalOrderSection() {
         </div>
 
         ${lastCreatedOrder ? (isLastOrderActive ? `
-          <div class="card" style="border:1.5px solid #10b981;margin-bottom:20px;background:#ecfdf5;">
+          <div class="card order-banner order-banner-active">
             <div class="card-body">
               <div class="row-between" style="gap:16px;">
                 <div>
                   <span class="badge badge-success" style="margin-bottom:6px;">✓ Akun Sudah Diaktifkan Admin</span>
-                  <h3 style="margin:0 0 6px;color:#065f46;">Selamat, ${escapeHtml(liveOrderAcc.teacherName)}! Akun Anda Kini Aktif!</h3>
-                  <p style="margin:0;font-size:13.5px;color:#047857;line-height:1.6;">
+                  <h3 class="order-banner-title">Selamat, ${escapeHtml(liveOrderAcc.teacherName)}! Akun Anda Kini Aktif!</h3>
+                  <p class="order-banner-text">
                     Pesanan <strong>${escapeHtml(liveOrderAcc.packageName)}</strong> (${escapeHtml(liveOrderAcc.packagePrice || pkgObj.price)}) dengan Kode Akses <code class="code-pill">${escapeHtml(liveOrderAcc.orderCode)}</code> telah diverifikasi dan diaktifkan oleh Admin.<br/>
                     Anda dapat langsung masuk ke Dashboard Aplikasi Administrasi Guru sekarang juga.
                   </p>
@@ -1002,13 +1003,13 @@ function renderPortalOrderSection() {
             </div>
           </div>
         ` : `
-          <div class="card" style="border:1.5px solid #f59e0b;margin-bottom:20px;background:#fffbeb;">
+          <div class="card order-banner order-banner-pending">
             <div class="card-body">
               <div class="row-between" style="gap:16px;">
                 <div>
                   <span class="badge badge-warning" style="margin-bottom:6px;">Menunggu Aktivasi Admin</span>
-                  <h3 style="margin:0 0 6px;color:#92400e;">Pesanan Berhasil Dikirim, ${escapeHtml(lastCreatedOrder.teacherName)}!</h3>
-                  <p style="margin:0;font-size:13.5px;color:#78350f;line-height:1.6;">
+                  <h3 class="order-banner-title">Pesanan Berhasil Dikirim, ${escapeHtml(lastCreatedOrder.teacherName)}!</h3>
+                  <p class="order-banner-text">
                     Pesanan <strong>${escapeHtml(lastCreatedOrder.packageName)}</strong> (${escapeHtml(lastCreatedOrder.packagePrice || '-')}) untuk <strong>${escapeHtml(lastCreatedOrder.schoolName)}</strong> telah masuk ke Panel Admin dengan status <strong>Menunggu Aktivasi Admin</strong>.<br/>
                     Kode Pesanan Anda: <code class="code-pill">${escapeHtml(lastCreatedOrder.orderCode)}</code> • Metode: <strong>${escapeHtml(lastCreatedOrder.paymentMethod || '-')}</strong><br/>
                     Silakan selesaikan pembayaran lalu klik tombol konfirmasi di samping. Begitu Admin mengaktifkan akun Anda, status di halaman ini otomatis berubah menjadi Aktif!
@@ -1326,7 +1327,7 @@ function renderPortalLoginSection() {
       <div class="portal-container">
         <div class="portal-login-wrap">
           <div class="card" style="overflow:hidden;">
-            <div style="background:linear-gradient(135deg,#0f766e,#115e59);color:#fff;padding:22px 24px;">
+            <div class="portal-login-hero">
               <span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;margin-bottom:8px;">Akses Guru Terdaftar</span>
               <h2 style="margin:0 0 4px;font-size:21px;">Masuk ke Aplikasi Administrasi Guru</h2>
               <p style="margin:0;font-size:13px;color:#ccfbf1;">Khusus bagi Bapak/Ibu guru yang sudah memesan aplikasi SiAdmin Guru.</p>

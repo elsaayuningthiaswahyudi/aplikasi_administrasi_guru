@@ -2,7 +2,7 @@
    portal.js — Portal Halaman Depan, Menu Pesan Aplikasi & Menu Masuk Guru
    ============================================================================ */
 
-const PAYMENT_INFO = {
+const DEFAULT_PAYMENT_INFO = {
   banks: [
     { id: 'bri', bank: 'Bank BRI', number: '356101021986505', holder: 'ELSA AYUNINGTHIAS WAHYUDI' },
     { id: 'bsi', bank: 'Bank BSI', number: '7380851638', holder: 'ELSA AYUNINGTHIAS WAHYUDI' }
@@ -14,7 +14,7 @@ const PAYMENT_INFO = {
   }
 };
 
-const PACKAGES_LIST = [
+const DEFAULT_PACKAGES_LIST = [
   {
     id: 'individu',
     name: 'Paket Guru Individu',
@@ -60,6 +60,82 @@ const PACKAGES_LIST = [
     ]
   }
 ];
+
+const portalSyncChannel = typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+  : null;
+
+let portalConfig = null;
+let lastKnownPortalAccRaw = '';
+let lastKnownPortalCfgRaw = '';
+
+function createDefaultPortalConfig() {
+  return {
+    adminWa: PORTAL_ADMIN_WA,
+    payment: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_INFO)),
+    packages: JSON.parse(JSON.stringify(DEFAULT_PACKAGES_LIST)),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function loadPortalConfig() {
+  try {
+    const raw = localStorage.getItem(PORTAL_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.packages) && parsed.packages.length > 0) {
+        const def = createDefaultPortalConfig();
+        portalConfig = {
+          adminWa: parsed.adminWa || def.adminWa,
+          payment: {
+            banks: Array.isArray(parsed.payment?.banks) ? parsed.payment.banks : def.payment.banks,
+            qris: { ...def.payment.qris, ...(parsed.payment?.qris || {}) }
+          },
+          packages: parsed.packages,
+          updatedAt: parsed.updatedAt || def.updatedAt
+        };
+        lastKnownPortalCfgRaw = raw;
+        return portalConfig;
+      }
+    }
+  } catch (e) {
+    console.warn('Gagal membaca portalConfig:', e);
+  }
+  portalConfig = createDefaultPortalConfig();
+  try {
+    const raw = JSON.stringify(portalConfig);
+    localStorage.setItem(PORTAL_CONFIG_KEY, raw);
+    lastKnownPortalCfgRaw = raw;
+  } catch (e) {}
+  return portalConfig;
+}
+
+function getPackagesList() {
+  if (!portalConfig) loadPortalConfig();
+  return portalConfig.packages || DEFAULT_PACKAGES_LIST;
+}
+
+function getPaymentInfo() {
+  if (!portalConfig) loadPortalConfig();
+  return portalConfig.payment || DEFAULT_PAYMENT_INFO;
+}
+
+function getPortalAdminWa() {
+  if (!portalConfig) loadPortalConfig();
+  return portalConfig.adminWa || PORTAL_ADMIN_WA;
+}
+
+function broadcastPortalSync(type, detail = {}) {
+  if (!portalSyncChannel) return;
+  try {
+    portalSyncChannel.postMessage({
+      source: 'aplikasi-guru',
+      type,
+      detail,
+      ts: Date.now()
+    });
+  } catch (e) {}
+}
 
 function createDefaultPortalDb() {
   return {
@@ -109,6 +185,7 @@ function loadPortalDb() {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.accounts) && parsed.accounts.length > 0) {
         portalDb = parsed;
+        lastKnownPortalAccRaw = raw;
         return portalDb;
       }
     }
@@ -116,13 +193,18 @@ function loadPortalDb() {
     console.warn('Gagal membaca portalDb:', e);
   }
   portalDb = createDefaultPortalDb();
-  savePortalDb();
+  savePortalDb(false);
   return portalDb;
 }
 
-function savePortalDb() {
+function savePortalDb(notify = true) {
   try {
-    localStorage.setItem(PORTAL_STORAGE_KEY, JSON.stringify(portalDb));
+    const raw = JSON.stringify(portalDb);
+    localStorage.setItem(PORTAL_STORAGE_KEY, raw);
+    lastKnownPortalAccRaw = raw;
+    if (notify) {
+      broadcastPortalSync('new_order', { count: portalDb.accounts.length });
+    }
   } catch (e) {
     console.error('Gagal menyimpan portalDb:', e);
   }
@@ -157,7 +239,8 @@ function generateOrderCode() {
    NAVIGASI PORTAL HALAMAN DEPAN
    ============================================================================ */
 function showPortalView(section = 'beranda', packageId = null) {
-  if (!portalDb) loadPortalDb();
+  loadPortalConfig();
+  loadPortalDb();
   portalActiveSection = section;
   if (packageId) selectedOrderPackage = packageId;
 
@@ -435,20 +518,20 @@ function renderPortalHomeSection(loggedInAcc) {
         </div>
 
         <div class="grid-3">
-          ${PACKAGES_LIST.map((pkg, i) => `
+          ${getPackagesList().map((pkg, i) => `
             <div class="pricing-card ${i === 0 ? 'featured' : ''}">
               <div class="row-between" style="margin-bottom:10px;">
-                <span class="badge ${i === 0 ? 'badge-teal' : 'badge-neutral'}">${pkg.badge}</span>
+                <span class="badge ${i === 0 ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(pkg.badge)}</span>
               </div>
-              <h3 style="margin:0 0 6px;font-size:18px;">${pkg.name}</h3>
-              <div class="pricing-price">${pkg.price}</div>
-              <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${pkg.period}</div>
-              <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">${pkg.desc}</p>
+              <h3 style="margin:0 0 6px;font-size:18px;">${escapeHtml(pkg.name)}</h3>
+              <div class="pricing-price">${escapeHtml(pkg.price)}</div>
+              <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${escapeHtml(pkg.period)}</div>
+              <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">${escapeHtml(pkg.desc)}</p>
               <ul class="pricing-features">
-                ${pkg.features.map(ft => `<li>✓ ${ft}</li>`).join('')}
+                ${(pkg.features || []).map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
               </ul>
-              <button class="btn ${i === 0 ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${pkg.id}')">
-                Pesan ${pkg.name}
+              <button class="btn ${i === 0 ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(pkg.id)}')">
+                Pesan ${escapeHtml(pkg.name)}
               </button>
             </div>
           `).join('')}
@@ -462,7 +545,26 @@ function renderPortalHomeSection(loggedInAcc) {
    HALAMAN 2: MENU PESAN APLIKASI
    ============================================================================ */
 function renderPortalOrderSection() {
-  const pkgObj = PACKAGES_LIST.find(p => p.id === selectedOrderPackage) || PACKAGES_LIST[0];
+  const packagesList = getPackagesList();
+  const paymentInfo = getPaymentInfo();
+  const pkgObj = packagesList.find(p => p.id === selectedOrderPackage) || packagesList[0];
+  if (pkgObj && pkgObj.id !== selectedOrderPackage) selectedOrderPackage = pkgObj.id;
+
+  const liveOrderAcc = lastCreatedOrder && portalDb
+    ? portalDb.accounts.find(a => a.orderCode === lastCreatedOrder.orderCode)
+    : null;
+  const isLastOrderActive = liveOrderAcc && liveOrderAcc.status === 'Aktif';
+
+  const paymentOptions = [
+    ...(paymentInfo.banks || []).map(b => ({
+      value: `Transfer ${b.bank} (${b.number})`,
+      label: `Transfer ${b.bank} — ${b.number}`
+    })),
+    ...(paymentInfo.qris?.merchant ? [{
+      value: `Scan QRIS (${paymentInfo.qris.merchant})`,
+      label: `Scan QRIS — ${paymentInfo.qris.merchant}`
+    }] : [])
+  ];
 
   return `
     <section class="portal-section">
@@ -476,7 +578,27 @@ function renderPortalOrderSection() {
           <button class="btn btn-outline btn-sm" onclick="showPortalView('masuk')">Sudah memesan? Masuk di sini →</button>
         </div>
 
-        ${lastCreatedOrder ? `
+        ${lastCreatedOrder ? (isLastOrderActive ? `
+          <div class="card" style="border:1.5px solid #10b981;margin-bottom:20px;background:#ecfdf5;">
+            <div class="card-body">
+              <div class="row-between" style="gap:16px;">
+                <div>
+                  <span class="badge badge-success" style="margin-bottom:6px;">✓ Akun Sudah Diaktifkan Admin</span>
+                  <h3 style="margin:0 0 6px;color:#065f46;">Selamat, ${escapeHtml(liveOrderAcc.teacherName)}! Akun Anda Kini Aktif!</h3>
+                  <p style="margin:0;font-size:13.5px;color:#047857;line-height:1.6;">
+                    Pesanan <strong>${escapeHtml(liveOrderAcc.packageName)}</strong> (${escapeHtml(liveOrderAcc.packagePrice || pkgObj.price)}) dengan Kode Akses <code class="code-pill">${escapeHtml(liveOrderAcc.orderCode)}</code> telah diverifikasi dan diaktifkan oleh Admin.<br/>
+                    Anda dapat langsung masuk ke Dashboard Aplikasi Administrasi Guru sekarang juga.
+                  </p>
+                </div>
+                <div class="row">
+                  <button class="btn btn-primary btn-sm" onclick="loginByOrderCode('${escapeHtml(liveOrderAcc.orderCode)}')">
+                    ${icon('dashboard')} Masuk ke Dashboard Sekarang →
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : `
           <div class="card" style="border:1.5px solid #f59e0b;margin-bottom:20px;background:#fffbeb;">
             <div class="card-body">
               <div class="row-between" style="gap:16px;">
@@ -484,9 +606,9 @@ function renderPortalOrderSection() {
                   <span class="badge badge-warning" style="margin-bottom:6px;">Menunggu Aktivasi Admin</span>
                   <h3 style="margin:0 0 6px;color:#92400e;">Pesanan Berhasil Dikirim, ${escapeHtml(lastCreatedOrder.teacherName)}!</h3>
                   <p style="margin:0;font-size:13.5px;color:#78350f;line-height:1.6;">
-                    Pesanan <strong>${escapeHtml(lastCreatedOrder.packageName)}</strong> untuk <strong>${escapeHtml(lastCreatedOrder.schoolName)}</strong> telah dicatat dengan status <strong>Menunggu Aktivasi Admin</strong>.<br/>
+                    Pesanan <strong>${escapeHtml(lastCreatedOrder.packageName)}</strong> (${escapeHtml(lastCreatedOrder.packagePrice || '-')}) untuk <strong>${escapeHtml(lastCreatedOrder.schoolName)}</strong> telah masuk ke Panel Admin dengan status <strong>Menunggu Aktivasi Admin</strong>.<br/>
                     Kode Pesanan Anda: <code class="code-pill">${escapeHtml(lastCreatedOrder.orderCode)}</code> • Metode: <strong>${escapeHtml(lastCreatedOrder.paymentMethod || '-')}</strong><br/>
-                    Silakan selesaikan pembayaran melalui <strong>BRI, BSI, atau QRIS</strong> lalu klik tombol konfirmasi di samping agar admin segera mengaktifkan akun Anda.
+                    Silakan selesaikan pembayaran lalu klik tombol konfirmasi di samping. Begitu Admin mengaktifkan akun Anda, status di halaman ini otomatis berubah menjadi Aktif!
                   </p>
                 </div>
                 <div class="row">
@@ -497,7 +619,7 @@ function renderPortalOrderSection() {
               </div>
             </div>
           </div>
-        ` : ''}
+        `) : ''}
 
         <div class="portal-order-grid">
           <!-- Form Pemesanan -->
@@ -512,8 +634,8 @@ function renderPortalOrderSection() {
               <form id="portal-order-form" class="form-grid" onsubmit="submitPortalOrder(event)">
                 <div class="form-group full">
                   <label class="form-label" for="ord-package">Pilihan Paket Aplikasi *</label>
-                  <select id="ord-package" class="select" onchange="selectedOrderPackage=this.value; renderPortal();">
-                    ${PACKAGES_LIST.map(p => `<option value="${p.id}" ${p.id === selectedOrderPackage ? 'selected' : ''}>${p.name} — ${p.price} (${p.period})</option>`).join('')}
+                  <select id="ord-package" class="select" onchange="selectedOrderPackage=this.value; renderPortalPreservingForm();">
+                    ${packagesList.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === selectedOrderPackage ? 'selected' : ''}>${escapeHtml(p.name)} — ${escapeHtml(p.price)} (${escapeHtml(p.period)})</option>`).join('')}
                   </select>
                 </div>
 
@@ -563,9 +685,7 @@ function renderPortalOrderSection() {
                 <div class="form-group">
                   <label class="form-label" for="ord-payment">Metode Pembayaran *</label>
                   <select id="ord-payment" class="select">
-                    <option value="Transfer Bank BRI (356101021986505)">Transfer Bank BRI — 356101021986505</option>
-                    <option value="Transfer Bank BSI (7380851638)">Transfer Bank BSI — 7380851638</option>
-                    <option value="Scan QRIS (edutech)">Scan QRIS — edutech</option>
+                    ${paymentOptions.map(opt => `<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`).join('')}
                   </select>
                 </div>
 
@@ -586,7 +706,7 @@ function renderPortalOrderSection() {
                   <button type="submit" class="btn btn-primary portal-btn-lg btn-block">
                     ${icon('checkSquare')} Kirim Pesanan Aplikasi
                   </button>
-                  <div class="form-hint" style="text-align:center;margin-top:4px;">Akun Anda akan diaktifkan oleh admin setelah pembayaran dikonfirmasi.</div>
+                  <div class="form-hint" style="text-align:center;margin-top:4px;">Pesanan langsung masuk ke Panel Admin untuk verifikasi &amp; aktivasi.</div>
                 </div>
               </form>
             </div>
@@ -594,11 +714,11 @@ function renderPortalOrderSection() {
 
           <!-- Ringkasan Paket, Detail Pembayaran & Daftar Pesanan -->
           <div class="stack">
-            <!-- Detail Pembayaran BRI, BSI & QRIS -->
+            <!-- Detail Pembayaran Bank & QRIS -->
             <div class="payment-card">
               <div class="payment-title">Rekening Bank Tujuan:</div>
               <ul class="bank-list">
-                ${PAYMENT_INFO.banks.map(b => `
+                ${(paymentInfo.banks || []).map(b => `
                   <li class="bank-item">
                     <div>
                       <strong>${escapeHtml(b.bank)}:</strong>
@@ -612,15 +732,15 @@ function renderPortalOrderSection() {
 
               <div class="qris-box">
                 <div class="qris-subtitle">Alternatif Scan QRIS:</div>
-                <div class="qris-merchant">${escapeHtml(PAYMENT_INFO.qris.merchant)}</div>
+                <div class="qris-merchant">${escapeHtml(paymentInfo.qris?.merchant || 'edutech')}</div>
                 <div class="qris-frame">
-                  <img src="${PAYMENT_INFO.qris.imagePath}" alt="QRIS ${escapeHtml(PAYMENT_INFO.qris.merchant)}" class="qris-img" />
+                  <img src="${escapeHtml(paymentInfo.qris?.imagePath || 'assets/qris-edutech.png')}" alt="QRIS ${escapeHtml(paymentInfo.qris?.merchant || 'edutech')}" class="qris-img" />
                 </div>
-                <a href="${PAYMENT_INFO.qris.imagePath}" download="${PAYMENT_INFO.qris.downloadName}" class="btn btn-qris btn-sm">
+                <a href="${escapeHtml(paymentInfo.qris?.imagePath || 'assets/qris-edutech.png')}" download="${escapeHtml(paymentInfo.qris?.downloadName || 'QRIS_edutech_SiAdmin_Guru.png')}" class="btn btn-qris btn-sm">
                   ${icon('download')} Unduh QR
                 </a>
               </div>
-              <div class="payment-note">Setelah melakukan pembayaran via BRI, BSI, atau QRIS, kirim pesanan lalu klik <strong>Konfirmasi via WA Admin</strong> beserta bukti transfer.</div>
+              <div class="payment-note">Setelah melakukan pembayaran via rekening di atas atau QRIS, kirim pesanan lalu klik <strong>Konfirmasi via WA Admin</strong> beserta bukti transfer.</div>
             </div>
 
             <div class="card">
@@ -628,12 +748,12 @@ function renderPortalOrderSection() {
                 <h3 class="card-title">Ringkasan Paket Dipilih</h3>
               </div>
               <div class="card-body">
-                <span class="badge badge-teal" style="margin-bottom:6px;">${pkgObj.badge}</span>
-                <div style="font-weight:700;font-size:17px;">${pkgObj.name}</div>
-                <div style="font-size:24px;font-weight:800;color:var(--primary);margin:4px 0;">${pkgObj.price}</div>
-                <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${pkgObj.period}</div>
+                <span class="badge badge-teal" style="margin-bottom:6px;">${escapeHtml(pkgObj.badge)}</span>
+                <div style="font-weight:700;font-size:17px;">${escapeHtml(pkgObj.name)}</div>
+                <div style="font-size:24px;font-weight:800;color:var(--primary);margin:4px 0;">${escapeHtml(pkgObj.price)}</div>
+                <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${escapeHtml(pkgObj.period)}</div>
                 <ul class="pricing-features" style="margin-bottom:0;">
-                  ${pkgObj.features.map(ft => `<li>✓ ${ft}</li>`).join('')}
+                  ${(pkgObj.features || []).map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
                 </ul>
               </div>
             </div>
@@ -644,10 +764,16 @@ function renderPortalOrderSection() {
   `;
 }
 
-function submitPortalOrder(e) {
+async function submitPortalOrder(e) {
   e.preventDefault();
+  if (isPortalCloudConfigured()) {
+    await syncPortalFromCloud(true);
+  }
+  loadPortalDb();
+  loadPortalConfig();
+  const packagesList = getPackagesList();
   const packageId = document.getElementById('ord-package').value;
-  const pkg = PACKAGES_LIST.find(p => p.id === packageId) || PACKAGES_LIST[0];
+  const pkg = packagesList.find(p => p.id === packageId) || packagesList[0];
   const teacherName = document.getElementById('ord-teacher').value.trim();
   const schoolName = document.getElementById('ord-school').value.trim();
   const schoolLevel = document.getElementById('ord-level').value;
@@ -655,7 +781,7 @@ function submitPortalOrder(e) {
   const email = document.getElementById('ord-email').value.trim().toLowerCase();
   const phone = document.getElementById('ord-phone').value.trim();
   const password = document.getElementById('ord-password').value;
-  const paymentMethod = document.getElementById('ord-payment')?.value || 'Transfer Bank BRI (356101021986505)';
+  const paymentMethod = document.getElementById('ord-payment')?.value || 'Transfer Bank / QRIS';
   const includeDemoData = document.getElementById('ord-demo').value === 'yes';
   const notes = document.getElementById('ord-notes').value.trim();
 
@@ -665,6 +791,7 @@ function submitPortalOrder(e) {
   }
 
   const orderCode = generateOrderCode();
+  const nowIso = new Date().toISOString();
   const newAccount = {
     id: generateId('acc'),
     orderCode,
@@ -677,11 +804,13 @@ function submitPortalOrder(e) {
     password,
     packageId: pkg.id,
     packageName: pkg.name,
+    packagePrice: pkg.price,
     paymentMethod,
     notes,
     status: 'Menunggu Aktivasi',
     includeDemoData,
-    createdAt: getTodayISO()
+    createdAt: getTodayISO(),
+    updatedAt: nowIso
   };
 
   const newOrder = {
@@ -692,6 +821,7 @@ function submitPortalOrder(e) {
     email,
     phone,
     packageName: pkg.name,
+    packagePrice: pkg.price,
     paymentMethod,
     notes,
     status: 'Menunggu Aktivasi',
@@ -699,20 +829,33 @@ function submitPortalOrder(e) {
   };
 
   portalDb.accounts.unshift(newAccount);
+  portalDb.orders = portalDb.orders || [];
   portalDb.orders.unshift(newOrder);
-  savePortalDb();
+  savePortalDb(true);
   lastCreatedOrder = newOrder;
 
-  showToast(`Pesanan terkirim (${orderCode}). Menunggu verifikasi & aktivasi oleh Admin.`, 'info');
+  if (isPortalCloudConfigured()) {
+    try {
+      await window.SiAdminCloud.upsertAccount(newAccount);
+    } catch (err) {
+      console.warn('Gagal kirim pesanan ke Cloud:', err);
+      showToast('Pesanan tersimpan lokal, namun gagal kirim ke server Cloud. Coba periksa koneksi internet.', 'error');
+    }
+  }
+
+  showToast(`Pesanan terkirim (${orderCode}) dan otomatis masuk ke Panel Admin!`, 'success');
   renderPortal();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function confirmOrderViaWa(orderCode) {
-  const order = portalDb.orders.find(o => o.orderCode === orderCode);
+  loadPortalDb();
+  loadPortalConfig();
+  const order = (portalDb.orders || []).find(o => o.orderCode === orderCode)
+    || (portalDb.accounts || []).find(a => a.orderCode === orderCode);
   if (!order) return;
-  const msg = `Halo Admin SiAdmin Guru,\n\nSaya ingin mengonfirmasi pemesanan Aplikasi Administrasi Guru:\n• Kode Pesanan: *${order.orderCode}*\n• Nama Guru: *${order.teacherName}*\n• Sekolah: *${order.schoolName}* (${order.schoolLevel || '-'})\n• Paket: *${order.packageName}*\n• Metode Pembayaran: *${order.paymentMethod || 'Transfer Bank / QRIS'}*\n• Email: ${order.email}\n• No. WA: ${order.phone}\n${order.notes ? `• Catatan: ${order.notes}\n` : ''}\nSaya akan melampirkan bukti pembayaran. Mohon konfirmasinya. Terima kasih.`;
-  window.open(buildWaLink(PORTAL_ADMIN_WA, msg), '_blank', 'noopener,noreferrer');
+  const msg = `Halo Admin SiAdmin Guru,\n\nSaya ingin mengonfirmasi pemesanan Aplikasi Administrasi Guru:\n• Kode Pesanan: *${order.orderCode}*\n• Nama Guru: *${order.teacherName}*\n• Sekolah: *${order.schoolName}* (${order.schoolLevel || '-'})\n• Paket: *${order.packageName}* (${order.packagePrice || '-'})\n• Metode Pembayaran: *${order.paymentMethod || 'Transfer Bank / QRIS'}*\n• Email: ${order.email}\n• No. WA: ${order.phone}\n${order.notes ? `• Catatan: ${order.notes}\n` : ''}\nSaya akan melampirkan bukti pembayaran. Mohon konfirmasinya. Terima kasih.`;
+  window.open(buildWaLink(getPortalAdminWa(), msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin untuk konfirmasi pesanan...', 'success');
 }
 
@@ -738,7 +881,11 @@ function fallbackCopyText(text, label) {
   showToast(`Nomor rekening ${label} (${text}) disalin!`, 'success');
 }
 
-function loginByOrderCode(orderCode) {
+async function loginByOrderCode(orderCode) {
+  if (isPortalCloudConfigured()) {
+    await syncPortalFromCloud(true);
+  }
+  loadPortalDb();
   const acc = portalDb.accounts.find(a => a.orderCode === orderCode);
   if (!acc) {
     showToast('Akun tidak ditemukan.', 'error');
@@ -830,9 +977,12 @@ function quickDemoLogin() {
   }
 }
 
-function submitPortalLogin(e) {
+async function submitPortalLogin(e) {
   e.preventDefault();
-  if (!portalDb) loadPortalDb();
+  if (isPortalCloudConfigured()) {
+    await syncPortalFromCloud(true);
+  }
+  loadPortalDb();
   const rawId = document.getElementById('login-identifier').value.trim();
   const password = document.getElementById('login-password').value;
   const errBox = document.getElementById('login-error-box');
@@ -880,3 +1030,279 @@ function submitPortalLogin(e) {
   showToast(`Selamat datang kembali, ${matched.teacherName}!`, 'success');
   enterAppWithAccount(matched);
 }
+
+/* ============================================================================
+   SINKRONISASI 2 ARAH DENGAN PANEL ADMIN (LOKAL + CLOUD SUPABASE ANTAR PERANGKAT)
+   ============================================================================ */
+function isPortalCloudConfigured() {
+  return Boolean(window.SiAdminCloud && window.SiAdminCloud.isConfigured());
+}
+
+/* Saat guru mengubah Profil Guru & Sekolah di aplikasi, otomatis sinkron ke Panel Admin */
+function syncTeacherProfileToAdmin(profile) {
+  if (!activeAccount || !profile) return;
+  loadPortalDb();
+  const acc = (portalDb.accounts || []).find(a => a.id === activeAccount.id);
+  if (!acc) return;
+
+  const nowIso = new Date().toISOString();
+  acc.teacherName = profile.teacherName || acc.teacherName;
+  acc.schoolName = profile.schoolName || acc.schoolName;
+  acc.mainSubject = profile.mainSubject || acc.mainSubject;
+  acc.updatedAt = nowIso;
+  activeAccount = { ...acc };
+  if (appState) {
+    appState._lastAccountSyncAt = nowIso;
+    saveState(false);
+  }
+
+  const ord = (portalDb.orders || []).find(o => o.orderCode === acc.orderCode);
+  if (ord) {
+    ord.teacherName = acc.teacherName;
+    ord.schoolName = acc.schoolName;
+  }
+
+  savePortalDb(true);
+  if (isPortalCloudConfigured()) {
+    window.SiAdminCloud.upsertAccount(acc).catch(err => {
+      console.warn('Gagal sinkron profil guru ke Cloud:', err);
+    });
+  }
+}
+
+/* Terapkan perbaikan dari Panel Admin (profil guru / status nonaktif) ke sesi guru yang sedang aktif */
+function applyAdminAccountUpdatesToActiveSession() {
+  if (!activeAccount || !portalDb || !Array.isArray(portalDb.accounts)) return;
+  const latestAcc = portalDb.accounts.find(a => a.id === activeAccount.id);
+  if (!latestAcc) return;
+
+  const appShell = document.getElementById('app-shell');
+  const isInDashboard = appShell && !appShell.classList.contains('hidden');
+
+  // Jika Admin menonaktifkan akun ini (selain akun demo)
+  if (latestAcc.id !== 'acc_demo' && latestAcc.status !== 'Aktif') {
+    setActiveSessionAccount(null);
+    activeAccount = null;
+    if (isInDashboard) {
+      showToast('Akun Anda sedang dinonaktifkan oleh Admin. Silakan hubungi Admin.', 'error');
+      showPortalView('masuk');
+    }
+    return;
+  }
+
+  // Jika Admin memperbaiki nama guru / sekolah / mata pelajaran di Panel Admin
+  const profileChanged = appState && appState.profile && (
+    (latestAcc.teacherName && latestAcc.teacherName !== appState.profile.teacherName) ||
+    (latestAcc.schoolName && latestAcc.schoolName !== appState.profile.schoolName) ||
+    (latestAcc.mainSubject && latestAcc.mainSubject !== appState.profile.mainSubject)
+  );
+
+  activeAccount = { ...latestAcc };
+  if (profileChanged && latestAcc.updatedAt && latestAcc.updatedAt !== appState._lastAccountSyncAt) {
+    if (latestAcc.teacherName) appState.profile.teacherName = latestAcc.teacherName;
+    if (latestAcc.schoolName) appState.profile.schoolName = latestAcc.schoolName;
+    if (latestAcc.mainSubject) appState.profile.mainSubject = latestAcc.mainSubject;
+    appState._lastAccountSyncAt = latestAcc.updatedAt;
+    saveState(false);
+    if (isInDashboard) {
+      if (typeof updateSidebarSummary === 'function') updateSidebarSummary();
+      if (typeof currentView !== 'undefined' && (currentView === 'dashboard' || currentView === 'profile')) {
+        if (typeof renderCurrentView === 'function') renderCurrentView();
+      }
+      showToast('Data profil guru Anda diperbarui langsung oleh Admin.', 'info');
+    }
+  }
+}
+
+function renderPortalPreservingForm() {
+  const formIds = [
+    'ord-teacher', 'ord-school', 'ord-level', 'ord-subject', 'ord-email',
+    'ord-phone', 'ord-password', 'ord-payment', 'ord-demo', 'ord-notes',
+    'login-identifier', 'login-password'
+  ];
+  const snapshot = {};
+  const activeElId = document.activeElement?.id || null;
+  formIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) snapshot[id] = el.value;
+  });
+
+  renderPortal();
+
+  formIds.forEach(id => {
+    if (snapshot[id] !== undefined) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (el.tagName === 'SELECT') {
+        const hasOpt = Array.from(el.options).some(o => o.value === snapshot[id]);
+        if (hasOpt) el.value = snapshot[id];
+      } else {
+        el.value = snapshot[id];
+      }
+    }
+  });
+  if (activeElId) {
+    const el = document.getElementById(activeElId);
+    if (el && typeof el.focus === 'function') el.focus();
+  }
+}
+
+function checkPortalSyncUpdates() {
+  const rawAcc = localStorage.getItem(PORTAL_STORAGE_KEY) || '';
+  const rawCfg = localStorage.getItem(PORTAL_CONFIG_KEY) || '';
+  const accChanged = rawAcc && rawAcc !== lastKnownPortalAccRaw;
+  const cfgChanged = rawCfg && rawCfg !== lastKnownPortalCfgRaw;
+
+  if (!accChanged && !cfgChanged) return;
+
+  const prevLastAcc = lastCreatedOrder && portalDb
+    ? (portalDb.accounts || []).find(a => a.orderCode === lastCreatedOrder.orderCode)
+    : null;
+  const wasPending = prevLastAcc && prevLastAcc.status !== 'Aktif';
+
+  if (accChanged) loadPortalDb();
+  if (cfgChanged) loadPortalConfig();
+
+  const portalRoot = document.getElementById('portal-shell');
+  const isPortalVisible = portalRoot && !portalRoot.classList.contains('hidden');
+
+  if (isPortalVisible) {
+    renderPortalPreservingForm();
+  }
+  if (accChanged) {
+    applyAdminAccountUpdatesToActiveSession();
+  }
+
+  if (accChanged && lastCreatedOrder) {
+    const newLastAcc = (portalDb.accounts || []).find(a => a.orderCode === lastCreatedOrder.orderCode);
+    if (wasPending && newLastAcc && newLastAcc.status === 'Aktif') {
+      showToast(`Selamat! Akun Anda (${newLastAcc.orderCode}) telah DIAKTIFKAN oleh Admin!`, 'success');
+    }
+  }
+  if (cfgChanged && isPortalVisible) {
+    showToast('Informasi paket, biaya & pembayaran diperbarui oleh Admin.', 'info');
+  }
+}
+
+let portalCloudSyncBusy = false;
+async function syncPortalFromCloud(silent = true) {
+  if (!isPortalCloudConfigured() || portalCloudSyncBusy) return false;
+  portalCloudSyncBusy = true;
+  try {
+    const [cloudAccounts, cloudConfig] = await Promise.all([
+      window.SiAdminCloud.fetchAllAccounts(),
+      window.SiAdminCloud.fetchPortalConfig()
+    ]);
+
+    const prevLastAcc = lastCreatedOrder && portalDb
+      ? (portalDb.accounts || []).find(a => a.orderCode === lastCreatedOrder.orderCode)
+      : null;
+    const wasPending = prevLastAcc && prevLastAcc.status !== 'Aktif';
+    let accChanged = false;
+    let cfgChanged = false;
+
+    if (Array.isArray(cloudAccounts) && cloudAccounts.length > 0) {
+      const nextDb = {
+        accounts: cloudAccounts,
+        orders: cloudAccounts.map(a => ({
+          orderCode: a.orderCode,
+          teacherName: a.teacherName,
+          schoolName: a.schoolName,
+          schoolLevel: a.schoolLevel,
+          email: a.email,
+          phone: a.phone,
+          packageName: a.packageName,
+          packagePrice: a.packagePrice,
+          paymentMethod: a.paymentMethod,
+          notes: a.notes,
+          status: a.status === 'Aktif' ? 'Aktif & Terverifikasi' : a.status,
+          createdAt: a.createdAt
+        }))
+      };
+      const nextRaw = JSON.stringify(nextDb);
+      if (nextRaw !== lastKnownPortalAccRaw) {
+        portalDb = nextDb;
+        localStorage.setItem(PORTAL_STORAGE_KEY, nextRaw);
+        lastKnownPortalAccRaw = nextRaw;
+        accChanged = true;
+      }
+    }
+
+    if (cloudConfig && Array.isArray(cloudConfig.packages) && cloudConfig.packages.length > 0) {
+      const def = createDefaultPortalConfig();
+      const mergedCfg = {
+        adminWa: cloudConfig.adminWa || def.adminWa,
+        payment: {
+          banks: Array.isArray(cloudConfig.payment?.banks) ? cloudConfig.payment.banks : def.payment.banks,
+          qris: { ...def.payment.qris, ...(cloudConfig.payment?.qris || {}) }
+        },
+        packages: cloudConfig.packages,
+        updatedAt: cloudConfig.updatedAt || def.updatedAt
+      };
+      const nextCfgRaw = JSON.stringify(mergedCfg);
+      if (nextCfgRaw !== lastKnownPortalCfgRaw) {
+        portalConfig = mergedCfg;
+        localStorage.setItem(PORTAL_CONFIG_KEY, nextCfgRaw);
+        lastKnownPortalCfgRaw = nextCfgRaw;
+        cfgChanged = true;
+      }
+    }
+
+    const portalRoot = document.getElementById('portal-shell');
+    const isPortalVisible = portalRoot && !portalRoot.classList.contains('hidden');
+
+    if ((accChanged || cfgChanged) && isPortalVisible) {
+      renderPortalPreservingForm();
+    }
+    if (accChanged) {
+      applyAdminAccountUpdatesToActiveSession();
+    }
+    if (accChanged && lastCreatedOrder) {
+      const newLastAcc = (portalDb.accounts || []).find(a => a.orderCode === lastCreatedOrder.orderCode);
+      if (wasPending && newLastAcc && newLastAcc.status === 'Aktif') {
+        showToast(`Selamat! Akun Anda (${newLastAcc.orderCode}) telah DIAKTIFKAN oleh Admin!`, 'success');
+      }
+    }
+    if (cfgChanged && isPortalVisible && !silent) {
+      showToast('Informasi paket & biaya diperbarui oleh Admin.', 'info');
+    }
+    return true;
+  } catch (err) {
+    console.warn('Sinkron Cloud Aplikasi Guru gagal:', err);
+    return false;
+  } finally {
+    portalCloudSyncBusy = false;
+  }
+}
+
+window.addEventListener('storage', e => {
+  if (e.key === PORTAL_STORAGE_KEY || e.key === PORTAL_CONFIG_KEY) {
+    checkPortalSyncUpdates();
+  }
+});
+
+if (portalSyncChannel) {
+  portalSyncChannel.onmessage = ev => {
+    if (ev.data && ev.data.source === 'panel-admin') {
+      checkPortalSyncUpdates();
+    }
+  };
+}
+
+window.addEventListener('focus', () => {
+  checkPortalSyncUpdates();
+  if (isPortalCloudConfigured()) syncPortalFromCloud(true);
+});
+
+// Polling ringan setiap 2 detik lokal & setiap 5 detik Cloud saat tab terlihat
+setInterval(() => {
+  if (!document.hidden) {
+    checkPortalSyncUpdates();
+  }
+}, 2000);
+
+setInterval(() => {
+  if (!document.hidden && isPortalCloudConfigured()) {
+    syncPortalFromCloud(true);
+  }
+}, 5000);

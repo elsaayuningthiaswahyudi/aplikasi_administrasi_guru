@@ -405,6 +405,9 @@ function saveProfileForm(e) {
     appState.subjects.unshift(mainSubj);
   }
   saveState();
+  if (typeof syncTeacherProfileToAdmin === 'function') {
+    syncTeacherProfileToAdmin(appState.profile);
+  }
   showToast('Profil Guru & Sekolah berhasil disimpan!', 'success');
   renderCurrentView();
 }

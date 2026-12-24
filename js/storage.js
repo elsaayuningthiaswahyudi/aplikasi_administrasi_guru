@@ -4,8 +4,10 @@
 
 const STORAGE_KEY = 'siadmin_guru_data_v1';
 const PORTAL_STORAGE_KEY = 'siadmin_portal_accounts_v1';
+const PORTAL_CONFIG_KEY = 'siadmin_portal_config_v1';
 const SESSION_STORAGE_KEY = 'siadmin_active_session_v1';
-const PORTAL_ADMIN_WA = '6281234567890'; // Nomor WA Admin penerima pesanan (ubah sesuai kebutuhan)
+const SYNC_CHANNEL_NAME = 'siadmin_realtime_sync_v1';
+const PORTAL_ADMIN_WA = '6281234567890'; // Nomor WA Admin default (otomatis mengikuti perubahan dari Panel Admin)
 
 const DAYS_LIST = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
@@ -312,6 +314,14 @@ function loadState(account = null) {
         ...parsed,
         profile: { ...base.profile, ...(parsed.profile || {}) }
       };
+      // Terapkan perbaikan profil guru dari Panel Admin jika ada perubahan lebih baru
+      if (activeAccount && activeAccount.updatedAt && activeAccount.updatedAt !== appState._lastAccountSyncAt) {
+        if (activeAccount.teacherName) appState.profile.teacherName = activeAccount.teacherName;
+        if (activeAccount.schoolName) appState.profile.schoolName = activeAccount.schoolName;
+        if (activeAccount.mainSubject) appState.profile.mainSubject = activeAccount.mainSubject;
+        appState._lastAccountSyncAt = activeAccount.updatedAt;
+        saveState(false);
+      }
       return appState;
     }
   } catch (e) {

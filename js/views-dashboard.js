@@ -263,33 +263,56 @@ function sendGradeWa(studentId, subject) {
    Profil Guru & Sekolah View (Dengan Foto Guru + Bobot & KKM per Kelas/Mapel)
    ============================================================================ */
 window.profileViewState = {
-  editingRuleId: ''
+  editingRuleId: '',
+  editingStandardId: ''
 };
+
+function ensureDefaultStandards() {
+  const p = appState.profile;
+  if (!Array.isArray(p.defaultStandards) || p.defaultStandards.length === 0) {
+    p.defaultStandards = [
+      {
+        id: 'std_default_1',
+        name: 'Standar Umum Utama',
+        kkm: Number(p.kkm) || 75,
+        weightDaily: Number(p.weightDaily) || 40,
+        weightUts: Number(p.weightUts) || 30,
+        weightUas: Number(p.weightUas) || 30
+      }
+    ];
+    p.activeStandardId = 'std_default_1';
+  }
+  if (!p.activeStandardId || !p.defaultStandards.some(s => s.id === p.activeStandardId)) {
+    p.activeStandardId = p.defaultStandards[0].id;
+  }
+  return p.defaultStandards;
+}
 
 function renderProfileView() {
   const p = appState.profile;
   if (!Array.isArray(p.gradingRules)) p.gradingRules = [];
   const rules = p.gradingRules;
+  const standards = ensureDefaultStandards();
   const initials = typeof getTeacherInitials === 'function' ? getTeacherInitials(p.teacherName) : 'GR';
-  const defaultTotal = (Number(p.weightDaily) || 0) + (Number(p.weightUts) || 0) + (Number(p.weightUas) || 0);
 
   const existingClasses = getUniqueClasses();
-  const classSuggestions = Array.from(new Set([
-    'Semua Kelas',
-    ...existingClasses,
-    'Kelas 1', 'Kelas 2', 'Kelas 3', 'Kelas 4', 'Kelas 5', 'Kelas 6',
-    'VII-A', 'VII-B', 'VIII-A', 'IX-A', 'X-A', 'XI-A', 'XII-A'
-  ]));
-  const subjectSuggestions = Array.from(new Set([
-    ...(appState.subjects || []),
-    'Matematika', 'Bahasa Indonesia', 'IPA', 'IPS', 'Bahasa Inggris', 'PPKn', 'PAI', 'PJOK', 'Seni Budaya', 'Informatika'
-  ]));
+
+  const editingStd = window.profileViewState.editingStandardId
+    ? standards.find(s => s.id === window.profileViewState.editingStandardId)
+    : null;
+  const activeStd = standards.find(s => s.id === p.activeStandardId) || standards[0];
+  const stdNameVal = editingStd ? editingStd.name : (activeStd?.name || 'Standar Umum Utama');
+  const stdKkmVal = editingStd ? editingStd.kkm : (p.kkm ?? 75);
+  const stdDailyVal = editingStd ? editingStd.weightDaily : (p.weightDaily ?? 40);
+  const stdUtsVal = editingStd ? editingStd.weightUts : (p.weightUts ?? 30);
+  const stdUasVal = editingStd ? editingStd.weightUas : (p.weightUas ?? 30);
+  const defaultTotal = (Number(stdDailyVal) || 0) + (Number(stdUtsVal) || 0) + (Number(stdUasVal) || 0);
 
   const editingRule = window.profileViewState.editingRuleId
     ? rules.find(r => r.id === window.profileViewState.editingRuleId)
     : null;
-  const ruleClassVal = editingRule ? editingRule.className : (existingClasses[0] || '');
-  const ruleSubjVal = editingRule ? editingRule.subject : (p.mainSubject || appState.subjects[0] || '');
+  const ruleClassVal = editingRule ? editingRule.className : '';
+  const ruleSubjVal = editingRule ? editingRule.subject : '';
   const ruleKkmVal = editingRule ? editingRule.kkm : (p.kkm ?? 75);
   const ruleDailyVal = editingRule ? editingRule.weightDaily : (p.weightDaily ?? 40);
   const ruleUtsVal = editingRule ? editingRule.weightUts : (p.weightUts ?? 30);
@@ -453,59 +476,104 @@ function renderProfileView() {
         </div>
 
         <div class="card-body stack" style="gap:20px;">
-          <!-- Bagian A: Pengaturan Standar Umum -->
+          <!-- Bagian A: Pengaturan Standar Umum (Bisa Tambah, Edit, Pilih & Hapus) -->
           <div class="grading-default-box">
-            <div class="grading-subhead">
-              <strong>1. Standar Umum (Default)</strong>
-              <span>Digunakan otomatis jika kelas &amp; mata pelajaran belum memiliki aturan khusus di bawah.</span>
+            <div class="row-between" style="margin-bottom:12px;">
+              <div class="grading-subhead" style="margin-bottom:0;">
+                <strong>1. Standar Umum (Default)</strong>
+                <span>Edit standar aktif atau tambahkan beberapa standar penilaian sesuai keinginan Anda, lalu pilih mana yang aktif.</span>
+              </div>
+              <button type="button" class="btn btn-outline btn-xs" onclick="prepareAddNewStandard()">
+                ${icon('plus')} Tambah Standar Baru
+              </button>
             </div>
-            <div class="grading-metrics-grid">
-              <div class="form-group">
-                <label class="form-label" for="prof-kkm">KKM / KKTP (0–100)</label>
-                <input id="prof-kkm" type="number" min="0" max="100" class="input" value="${escapeHtml(p.kkm)}" />
+
+            <!-- Daftar Standar Umum Tersimpan -->
+            <div class="default-standards-list">
+              ${standards.map(std => {
+                const isActive = std.id === p.activeStandardId;
+                const isEditingThis = editingStd && editingStd.id === std.id;
+                return `
+                  <div class="default-std-card ${isActive ? 'active' : ''} ${isEditingThis ? 'editing' : ''}">
+                    <div class="default-std-main">
+                      <div class="row" style="gap:7px;">
+                        <strong>${escapeHtml(std.name)}</strong>
+                        ${isActive ? `<span class="badge badge-success">Aktif</span>` : ''}
+                        ${isEditingThis ? `<span class="badge badge-indigo">Sedang Diedit</span>` : ''}
+                      </div>
+                      <div class="default-std-meta">
+                        KKM <strong>${escapeHtml(std.kkm)}</strong> • Harian <strong>${escapeHtml(std.weightDaily)}%</strong> • UTS <strong>${escapeHtml(std.weightUts)}%</strong> • UAS <strong>${escapeHtml(std.weightUas)}%</strong>
+                      </div>
+                    </div>
+                    <div class="row" style="gap:6px;">
+                      ${!isActive ? `<button type="button" class="btn btn-primary btn-xs" onclick="activateDefaultStandard('${escapeHtml(std.id)}')">Gunakan</button>` : ''}
+                      <button type="button" class="btn btn-outline btn-xs" onclick="editDefaultStandard('${escapeHtml(std.id)}')">${icon('edit')} Edit</button>
+                      ${standards.length > 1 ? `<button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteDefaultStandard('${escapeHtml(std.id)}')">${icon('trash')}</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Form Edit / Tambah Standar Umum -->
+            <div class="default-std-editor">
+              <div class="default-std-grid">
+                <div class="form-group">
+                  <label class="form-label" for="prof-stdName">Nama Standar Umum *</label>
+                  <input id="prof-stdName" type="text" class="input" value="${escapeHtml(stdNameVal)}" placeholder="Contoh: Standar Kurikulum Merdeka / Standar SD" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-kkm">KKM / KKTP (0–100)</label>
+                  <input id="prof-kkm" type="number" min="0" max="100" class="input" value="${escapeHtml(stdKkmVal)}" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-wDaily">Harian (%)</label>
+                  <input id="prof-wDaily" type="number" min="0" max="100" class="input" value="${escapeHtml(stdDailyVal)}" oninput="updateDefaultWeightTotalBadge()" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-wUts">UTS (%)</label>
+                  <input id="prof-wUts" type="number" min="0" max="100" class="input" value="${escapeHtml(stdUtsVal)}" oninput="updateDefaultWeightTotalBadge()" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-wUas">UAS (%)</label>
+                  <input id="prof-wUas" type="number" min="0" max="100" class="input" value="${escapeHtml(stdUasVal)}" oninput="updateDefaultWeightTotalBadge()" />
+                </div>
               </div>
-              <div class="form-group">
-                <label class="form-label" for="prof-wDaily">Bobot Nilai Harian (%)</label>
-                <input id="prof-wDaily" type="number" min="0" max="100" class="input" value="${escapeHtml(p.weightDaily)}" oninput="updateDefaultWeightTotalBadge()" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="prof-wUts">Bobot Nilai UTS (%)</label>
-                <input id="prof-wUts" type="number" min="0" max="100" class="input" value="${escapeHtml(p.weightUts)}" oninput="updateDefaultWeightTotalBadge()" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="prof-wUas">Bobot Nilai UAS (%)</label>
-                <input id="prof-wUas" type="number" min="0" max="100" class="input" value="${escapeHtml(p.weightUas)}" oninput="updateDefaultWeightTotalBadge()" />
+              <div class="row" style="margin-top:11px;gap:8px;">
+                <button type="button" class="btn btn-primary btn-xs" onclick="saveDefaultStandardItem(false)">
+                  ${icon('checkSquare')} ${editingStd ? 'Simpan Perubahan Standar' : 'Simpan & Terapkan Standar'}
+                </button>
+                ${!editingStd ? `
+                  <button type="button" class="btn btn-outline btn-xs" onclick="saveDefaultStandardItem(true)">
+                    ${icon('plus')} Simpan sebagai Standar Baru
+                  </button>
+                ` : `
+                  <button type="button" class="btn btn-outline btn-xs" onclick="cancelEditDefaultStandard()">Batal Edit</button>
+                `}
               </div>
             </div>
           </div>
 
-          <!-- Bagian B: Input Aturan per Jenjang Kelas & Mata Pelajaran -->
+          <!-- Bagian B: Input Aturan per Jenjang Kelas & Mata Pelajaran (Jenjang/Kelas Bebas Diisi) -->
           <div class="grading-rule-composer">
             <div class="row-between" style="margin-bottom:12px;">
               <div class="grading-subhead" style="margin-bottom:0;">
                 <strong>2. Aturan KKM &amp; Bobot per Kelas &amp; Mata Pelajaran</strong>
-                <span>Masukkan jenjang/kelas dan mata pelajaran agar KKM &amp; bobot dihitung spesifik di Rekap Nilai &amp; Rapor.</span>
+                <span>Ketik bebas nama jenjang/kelas dan mata pelajaran sesuai kebutuhan Anda (contoh: <em>Kelas 1A</em>, <em>VII-A</em>, <em>X IPA 2</em>, atau <em>Semua Kelas</em>).</span>
               </div>
               <span id="rule-weight-pill" class="weight-total-pill ${ruleTotal === 100 ? 'ok' : 'warn'}">
                 Total Bobot: ${ruleTotal}% ${ruleTotal === 100 ? '✓' : '(Harus 100%)'}
               </span>
             </div>
 
-            <datalist id="profile-class-suggestions">
-              ${classSuggestions.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}
-            </datalist>
-            <datalist id="profile-subject-suggestions">
-              ${subjectSuggestions.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}
-            </datalist>
-
             <div class="grading-rule-grid">
               <div class="form-group">
-                <label class="form-label" for="rule-className">Jenjang / Kelas *</label>
-                <input id="rule-className" list="profile-class-suggestions" class="input" value="${escapeHtml(ruleClassVal)}" placeholder="Contoh: VII-A / Kelas 5 / X IPA 1" />
+                <label class="form-label" for="rule-className">Jenjang / Kelas (Bebas Diisi) *</label>
+                <input id="rule-className" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleClassVal)}" placeholder="Ketik bebas: Kelas 4 SD, VII-A, X IPA 1..." />
               </div>
               <div class="form-group">
                 <label class="form-label" for="rule-subject">Mata Pelajaran *</label>
-                <input id="rule-subject" list="profile-subject-suggestions" class="input" value="${escapeHtml(ruleSubjVal)}" placeholder="Contoh: Matematika / IPA" />
+                <input id="rule-subject" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleSubjVal)}" placeholder="Ketik bebas: Matematika, IPA, PJOK..." />
               </div>
               <div class="form-group">
                 <label class="form-label" for="rule-kkm">KKM / KKTP</label>
@@ -524,6 +592,14 @@ function renderProfileView() {
                 <input id="rule-wUas" type="number" min="0" max="100" class="input" value="${escapeHtml(ruleUasVal)}" oninput="updateRuleWeightTotalBadge()" />
               </div>
             </div>
+
+            ${existingClasses.length > 0 ? `
+              <div class="quick-fill-row">
+                <span class="quick-fill-label">Isi cepat kelas (opsional):</span>
+                <button type="button" class="quick-fill-chip" onclick="fillRuleClassInput('Semua Kelas')">Semua Kelas</button>
+                ${existingClasses.slice(0, 6).map(c => `<button type="button" class="quick-fill-chip" onclick="fillRuleClassInput('${escapeHtml(c)}')">${escapeHtml(c)}</button>`).join('')}
+              </div>
+            ` : ''}
 
             <div class="row" style="margin-top:12px;gap:8px;">
               <button type="button" class="btn btn-primary btn-sm" onclick="saveGradingRuleItem()">
@@ -688,6 +764,145 @@ function removeTeacherPhoto() {
   renderCurrentView();
 }
 
+function fillRuleClassInput(val) {
+  const input = document.getElementById('rule-className');
+  if (input) {
+    input.value = val;
+    input.focus();
+  }
+}
+
+function prepareAddNewStandard() {
+  syncDraftProfileInputsFromDom();
+  window.profileViewState.editingStandardId = '';
+  renderCurrentView();
+  setTimeout(() => {
+    const nameEl = document.getElementById('prof-stdName');
+    if (nameEl) {
+      nameEl.value = '';
+      nameEl.placeholder = 'Ketik nama standar baru (mis. Standar Kelas Atas / Praktik)';
+      nameEl.focus();
+    }
+  }, 30);
+}
+
+function activateDefaultStandard(stdId) {
+  syncDraftProfileInputsFromDom();
+  const standards = ensureDefaultStandards();
+  const found = standards.find(s => s.id === stdId);
+  if (!found) return;
+  appState.profile.activeStandardId = found.id;
+  appState.profile.kkm = found.kkm;
+  appState.profile.weightDaily = found.weightDaily;
+  appState.profile.weightUts = found.weightUts;
+  appState.profile.weightUas = found.weightUas;
+  window.profileViewState.editingStandardId = '';
+  saveState();
+  showToast(`Standar Umum "${found.name}" diaktifkan!`, 'success');
+  renderCurrentView();
+}
+
+function editDefaultStandard(stdId) {
+  syncDraftProfileInputsFromDom();
+  window.profileViewState.editingStandardId = stdId;
+  renderCurrentView();
+  setTimeout(() => document.getElementById('prof-stdName')?.focus(), 30);
+}
+
+function cancelEditDefaultStandard() {
+  syncDraftProfileInputsFromDom();
+  window.profileViewState.editingStandardId = '';
+  renderCurrentView();
+}
+
+function deleteDefaultStandard(stdId) {
+  syncDraftProfileInputsFromDom();
+  const standards = ensureDefaultStandards();
+  if (standards.length <= 1) {
+    showToast('Minimal harus ada 1 Standar Umum.', 'error');
+    return;
+  }
+  appState.profile.defaultStandards = standards.filter(s => s.id !== stdId);
+  if (appState.profile.activeStandardId === stdId) {
+    const first = appState.profile.defaultStandards[0];
+    appState.profile.activeStandardId = first.id;
+    appState.profile.kkm = first.kkm;
+    appState.profile.weightDaily = first.weightDaily;
+    appState.profile.weightUts = first.weightUts;
+    appState.profile.weightUas = first.weightUas;
+  }
+  if (window.profileViewState.editingStandardId === stdId) {
+    window.profileViewState.editingStandardId = '';
+  }
+  saveState();
+  showToast('Standar Umum dihapus.', 'info');
+  renderCurrentView();
+}
+
+function saveDefaultStandardItem(forceCreateNew = false) {
+  syncDraftProfileInputsFromDom();
+  const standards = ensureDefaultStandards();
+  const name = (document.getElementById('prof-stdName')?.value || '').trim();
+  const kkm = Number(document.getElementById('prof-kkm')?.value);
+  const weightDaily = Number(document.getElementById('prof-wDaily')?.value);
+  const weightUts = Number(document.getElementById('prof-wUts')?.value);
+  const weightUas = Number(document.getElementById('prof-wUas')?.value);
+
+  if (!name) {
+    showToast('Mohon isi Nama Standar Umum terlebih dahulu.', 'error');
+    document.getElementById('prof-stdName')?.focus();
+    return;
+  }
+  if (Number.isNaN(kkm) || kkm < 0 || kkm > 100) {
+    showToast('Nilai KKM / KKTP harus antara 0 sampai 100.', 'error');
+    return;
+  }
+  const total = (weightDaily || 0) + (weightUts || 0) + (weightUas || 0);
+  if (total !== 100) {
+    showToast(`Total bobot Harian + UTS + UAS saat ini ${total}%. Pastikan totalnya tepat 100%.`, 'error');
+    return;
+  }
+
+  if (forceCreateNew) {
+    const newStd = { id: generateId('std'), name, kkm, weightDaily, weightUts, weightUas };
+    standards.push(newStd);
+    appState.profile.activeStandardId = newStd.id;
+    appState.profile.kkm = kkm;
+    appState.profile.weightDaily = weightDaily;
+    appState.profile.weightUts = weightUts;
+    appState.profile.weightUas = weightUas;
+    window.profileViewState.editingStandardId = '';
+    saveState();
+    showToast(`Standar Umum baru "${name}" berhasil ditambahkan & diaktifkan!`, 'success');
+    renderCurrentView();
+    return;
+  }
+
+  const targetId = window.profileViewState.editingStandardId || appState.profile.activeStandardId;
+  const idx = standards.findIndex(s => s.id === targetId);
+  if (idx >= 0) {
+    standards[idx] = { ...standards[idx], name, kkm, weightDaily, weightUts, weightUas };
+    if (standards[idx].id === appState.profile.activeStandardId) {
+      appState.profile.kkm = kkm;
+      appState.profile.weightDaily = weightDaily;
+      appState.profile.weightUts = weightUts;
+      appState.profile.weightUas = weightUas;
+    }
+  } else {
+    const newStd = { id: generateId('std'), name, kkm, weightDaily, weightUts, weightUas };
+    standards.push(newStd);
+    appState.profile.activeStandardId = newStd.id;
+    appState.profile.kkm = kkm;
+    appState.profile.weightDaily = weightDaily;
+    appState.profile.weightUts = weightUts;
+    appState.profile.weightUas = weightUas;
+  }
+  window.profileViewState.editingStandardId = '';
+  saveState();
+  showToast(`Standar Umum "${name}" berhasil disimpan!`, 'success');
+  renderCurrentView();
+}
+
 function saveGradingRuleItem() {
   syncDraftProfileInputsFromDom();
   const className = (document.getElementById('rule-className')?.value || '').trim() || 'Semua Kelas';
@@ -790,6 +1005,21 @@ function saveProfileForm(e) {
     return;
   }
 
+  const kkmVal = Number(document.getElementById('prof-kkm').value) || 75;
+  const stdNameVal = (document.getElementById('prof-stdName')?.value || '').trim();
+  const standards = ensureDefaultStandards();
+  const activeIdx = standards.findIndex(s => s.id === appState.profile.activeStandardId);
+  if (activeIdx >= 0 && !window.profileViewState.editingStandardId) {
+    standards[activeIdx] = {
+      ...standards[activeIdx],
+      name: stdNameVal || standards[activeIdx].name,
+      kkm: kkmVal,
+      weightDaily: wDaily,
+      weightUts: wUts,
+      weightUas: wUas
+    };
+  }
+
   appState.profile = {
     ...appState.profile,
     teacherName: document.getElementById('prof-teacherName').value.trim(),
@@ -805,10 +1035,11 @@ function saveProfileForm(e) {
     principalNip: document.getElementById('prof-principalNip').value.trim(),
     academicYear: document.getElementById('prof-academicYear').value.trim(),
     semester: document.getElementById('prof-semester').value,
-    kkm: Number(document.getElementById('prof-kkm').value) || 75,
+    kkm: kkmVal,
     weightDaily: wDaily,
     weightUts: wUts,
     weightUas: wUas,
+    defaultStandards: standards,
     gradingRules: Array.isArray(appState.profile.gradingRules) ? appState.profile.gradingRules : []
   };
   if (mainSubj && !appState.subjects.includes(mainSubj)) {

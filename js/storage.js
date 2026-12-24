@@ -126,6 +126,10 @@ function createEmptyState() {
       weightDaily: 40,
       weightUts: 30,
       weightUas: 30,
+      activeStandardId: 'std_default_1',
+      defaultStandards: [
+        { id: 'std_default_1', name: 'Standar Kurikulum Merdeka', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 }
+      ],
       gradingRules: []
     },
     subjects: ['Matematika', 'Bahasa Indonesia', 'IPA'],
@@ -282,6 +286,11 @@ function createDemoState() {
       weightDaily: 40,
       weightUts: 30,
       weightUas: 30,
+      activeStandardId: 'std_default_1',
+      defaultStandards: [
+        { id: 'std_default_1', name: 'Standar Kurikulum Merdeka', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 },
+        { id: 'std_default_2', name: 'Standar Mapel Eksakta / MIPA', kkm: 78, weightDaily: 35, weightUts: 30, weightUas: 35 }
+      ],
       gradingRules: [
         { id: 'rule_demo_1', className: 'VII-A', subject: 'Matematika', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 },
         { id: 'rule_demo_2', className: 'VII-A', subject: 'IPA', kkm: 78, weightDaily: 35, weightUts: 30, weightUas: 35 }

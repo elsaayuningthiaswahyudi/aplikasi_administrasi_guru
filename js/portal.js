@@ -715,32 +715,33 @@ function renderPortalHomeSection(loggedInAcc) {
   return `
     <!-- Hero Portal -->
     <section class="portal-hero">
-      <!-- Background Tematik Pendidikan (Watermark Garis Halus & Cahaya Akademik) -->
+      <!-- Background Tematik Pendidikan (Grid Buku Catatan, Ilustrasi Akademik & Cahaya Lembut) -->
       <div class="hero-edu-bg" aria-hidden="true">
         <div class="hero-edu-grid-pattern"></div>
         <div class="hero-edu-orb orb-teal"></div>
         <div class="hero-edu-orb orb-navy"></div>
         <div class="hero-edu-orb orb-gold"></div>
+        <div class="hero-device-halo"></div>
 
-        <!-- Motif Garis Pendidikan: Topi Toga (Kiri Atas) -->
-        <svg class="edu-motif motif-cap" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M60 22L108 44L60 66L12 44L60 22Z"/>
-          <path d="M28 52V77C28 86 42 93 60 93C78 93 92 86 92 77V52"/>
-          <path d="M102 47V78"/>
-          <circle cx="102" cy="82" r="4"/>
+        <!-- Motif Pendidikan: Topi Toga (Kiri Atas) -->
+        <svg class="edu-motif motif-cap" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 20L108 42L60 64L12 42L60 20Z" fill="currentColor" fill-opacity="0.14"/>
+          <path d="M28 50V76C28 85 42 92 60 92C78 92 92 85 92 76V50" fill="currentColor" fill-opacity="0.08"/>
+          <path d="M102 45V78"/>
+          <circle cx="102" cy="82" r="4.5" fill="currentColor" fill-opacity="0.28"/>
         </svg>
 
-        <!-- Motif Garis Pendidikan: Buku Terbuka (Kiri Bawah) -->
-        <svg class="edu-motif motif-book" viewBox="0 0 140 120" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M70 34C56 24 34 22 18 28V90C34 84 56 86 70 96C84 86 106 84 122 90V28C106 22 84 24 70 34Z"/>
-          <path d="M70 34V96"/>
-          <path d="M32 44H56M32 56H56M32 68H50"/>
-          <path d="M84 44H108M84 56H108M84 68H102"/>
+        <!-- Motif Pendidikan: Buku Terbuka (Kiri Bawah) -->
+        <svg class="edu-motif motif-book" viewBox="0 0 140 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M70 32C56 22 34 20 18 26V88C34 82 56 84 70 94C84 84 106 82 122 88V26C106 20 84 22 70 32Z" fill="currentColor" fill-opacity="0.12"/>
+          <path d="M70 32V94"/>
+          <path d="M32 43H56M32 55H56M32 67H50"/>
+          <path d="M84 43H108M84 55H108M84 67H102"/>
         </svg>
 
-        <!-- Motif Garis Pendidikan: Bola Dunia & Pena Akademik (Kanan Atas) -->
-        <svg class="edu-motif motif-globe" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="65" cy="58" r="36"/>
+        <!-- Motif Pendidikan: Bola Dunia Akademik (Kanan Atas) -->
+        <svg class="edu-motif motif-globe" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="65" cy="58" r="36" fill="currentColor" fill-opacity="0.12"/>
           <ellipse cx="65" cy="58" rx="17" ry="36"/>
           <path d="M29 58H101"/>
           <path d="M35 40H95M35 76H95"/>
@@ -748,11 +749,24 @@ function renderPortalHomeSection(loggedInAcc) {
           <path d="M96 24A45 45 0 0 1 65 103"/>
         </svg>
 
-        <!-- Motif Garis Pendidikan: Lencana Prestasi (Kanan Bawah) -->
-        <svg class="edu-motif motif-award" viewBox="0 0 110 110" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="55" cy="44" r="24"/>
-          <circle cx="55" cy="44" r="15"/>
-          <path d="M43 65L35 96L55 86L75 96L67 65"/>
+        <!-- Motif Pendidikan: Pena & Rumus Tengah Atas -->
+        <svg class="edu-motif motif-pencil" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M78 18L102 42L44 100L18 104L22 78L78 18Z" fill="currentColor" fill-opacity="0.12"/>
+          <path d="M68 28L92 52"/>
+          <path d="M22 78L44 100"/>
+          <path d="M18 32H38M28 22V42"/>
+        </svg>
+
+        <!-- Motif Pendidikan: Lencana Prestasi (Kanan Bawah) -->
+        <svg class="edu-motif motif-award" viewBox="0 0 110 110" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="55" cy="44" r="24" fill="currentColor" fill-opacity="0.14"/>
+          <circle cx="55" cy="44" r="14"/>
+          <path d="M43 65L35 96L55 86L75 96L67 65" fill="currentColor" fill-opacity="0.09"/>
+        </svg>
+
+        <!-- Gelombang Halus Pemisah Bawah Hero -->
+        <svg class="hero-edu-wave" viewBox="0 0 1440 72" preserveAspectRatio="none">
+          <path d="M0,36 C320,76 680,4 1080,42 C1260,58 1360,46 1440,34 L1440,72 L0,72 Z" fill="currentColor"/>
         </svg>
       </div>
 

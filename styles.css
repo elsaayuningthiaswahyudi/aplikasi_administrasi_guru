@@ -1218,7 +1218,7 @@ table.report-table th {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #fafbfc;
+  background: #f3f6fb;
   color: var(--text);
 }
 
@@ -1330,9 +1330,9 @@ table.report-table th {
 .portal-hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(165deg, #ffffff 0%, #f4f8fc 48%, #eef6f5 100%);
-  border-bottom: 1px solid var(--border);
-  padding: 72px 0 56px;
+  background: linear-gradient(148deg, #e8f1ff 0%, #f5f9ff 38%, #e4f7f3 76%, #fef6e4 100%);
+  border-bottom: 1px solid #d9e4f2;
+  padding: 76px 0 80px;
 }
 
 .hero-edu-bg {
@@ -1347,84 +1347,119 @@ table.report-table th {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgba(30, 58, 138, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 58, 138, 0.045) 1px, transparent 1px);
-  background-size: 40px 40px;
-  mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, rgba(0, 0, 0, 0.75) 20%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, rgba(0, 0, 0, 0.75) 20%, transparent 100%);
+    linear-gradient(to right, rgba(30, 58, 138, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 58, 138, 0.085) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 92% 86% at 50% 45%, rgba(0, 0, 0, 0.9) 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 92% 86% at 50% 45%, rgba(0, 0, 0, 0.9) 30%, transparent 100%);
 }
 
 .hero-edu-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(64px);
+  filter: blur(50px);
 }
 
 .hero-edu-orb.orb-teal {
-  width: 460px;
-  height: 460px;
-  top: -140px;
-  right: -80px;
-  background: radial-gradient(circle, rgba(13, 148, 136, 0.16) 0%, rgba(13, 148, 136, 0) 72%);
+  width: 500px;
+  height: 500px;
+  top: -120px;
+  right: -60px;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.28) 0%, rgba(13, 148, 136, 0) 70%);
 }
 
 .hero-edu-orb.orb-navy {
-  width: 420px;
-  height: 420px;
-  bottom: -150px;
-  left: -100px;
-  background: radial-gradient(circle, rgba(30, 58, 138, 0.11) 0%, rgba(30, 58, 138, 0) 72%);
+  width: 460px;
+  height: 460px;
+  bottom: -140px;
+  left: -80px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0) 70%);
 }
 
 .hero-edu-orb.orb-gold {
-  width: 340px;
-  height: 340px;
-  top: 26%;
-  right: 18%;
-  background: radial-gradient(circle, rgba(245, 158, 11, 0.1) 0%, rgba(245, 158, 11, 0) 72%);
+  width: 360px;
+  height: 360px;
+  top: 22%;
+  right: 20%;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0) 70%);
 }
 
-/* Watermark Garis Pendidikan Halus */
+.hero-device-halo {
+  position: absolute;
+  width: 500px;
+  height: 360px;
+  top: 12%;
+  right: 6%;
+  border-radius: 44% 56% 52% 48% / 46% 42% 58% 54%;
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.16) 0%, rgba(37, 99, 235, 0.13) 55%, rgba(245, 158, 11, 0.14) 100%);
+  border: 1.5px dashed rgba(13, 148, 136, 0.2);
+}
+
+/* Ilustrasi Garis & Aksen Pendidikan Terlihat Jelas namun Tetap Elegan */
 .edu-motif {
   position: absolute;
   color: #1e3a8a;
-  opacity: 0.065;
+  opacity: 0.22;
 }
 
 .edu-motif.motif-cap {
-  width: 138px;
-  height: 138px;
-  top: 24px;
-  left: 28px;
+  width: 142px;
+  height: 142px;
+  top: 18px;
+  left: 22px;
   transform: rotate(-12deg);
+  color: #1e40af;
 }
 
 .edu-motif.motif-book {
-  width: 164px;
-  height: 140px;
-  bottom: 92px;
-  left: 16px;
-  transform: rotate(8deg);
+  width: 168px;
+  height: 144px;
+  bottom: 84px;
+  left: 14px;
+  transform: rotate(7deg);
   color: #0f766e;
+  opacity: 0.22;
 }
 
 .edu-motif.motif-globe {
-  width: 148px;
-  height: 148px;
-  top: 18px;
-  right: 26px;
+  width: 150px;
+  height: 150px;
+  top: 14px;
+  right: 20px;
   transform: rotate(10deg);
-  color: #0f766e;
+  color: #0d9488;
+  opacity: 0.24;
+}
+
+.edu-motif.motif-pencil {
+  width: 96px;
+  height: 96px;
+  top: 26px;
+  left: 43%;
+  transform: rotate(-8deg);
+  color: #d97706;
+  opacity: 0.24;
 }
 
 .edu-motif.motif-award {
-  width: 122px;
-  height: 122px;
-  bottom: 96px;
-  right: 36px;
+  width: 124px;
+  height: 124px;
+  bottom: 88px;
+  right: 26px;
   transform: rotate(-8deg);
-  color: #b45309;
-  opacity: 0.06;
+  color: #d97706;
+  opacity: 0.22;
+}
+
+.hero-edu-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 54px;
+  color: #f3f6fb;
+  display: block;
 }
 
 .portal-hero > .portal-container {
@@ -1434,17 +1469,17 @@ table.report-table th {
 
 /* Strip Ringkasan 4 Pilar Pendidikan */
 .edu-highlights-bar {
-  margin-top: 44px;
+  margin-top: 46px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(203, 213, 225, 0.7);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid #d8e3f0;
   border-radius: 18px;
-  padding: 16px 20px;
-  box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.08);
+  padding: 18px 22px;
+  box-shadow: 0 18px 40px -16px rgba(19, 34, 64, 0.14);
 }
 
 .edu-hl-item {
@@ -2082,9 +2117,12 @@ table.report-table th {
 }
 
 .portal-section-alt {
-  background: #ffffff;
-  border-top: 1px solid #edf2f7;
-  border-bottom: 1px solid #edf2f7;
+  background:
+    radial-gradient(rgba(30, 58, 138, 0.055) 1px, transparent 1px),
+    linear-gradient(180deg, #ffffff 0%, #f5f9ff 100%);
+  background-size: 26px 26px, auto;
+  border-top: 1px solid #dde6f2;
+  border-bottom: 1px solid #dde6f2;
 }
 
 .portal-section-head {
@@ -2980,17 +3018,28 @@ table.report-table th {
 
 [data-theme="dark"] .edu-motif {
   color: #93c5fd;
-  opacity: 0.09;
+  opacity: 0.14;
 }
 
 [data-theme="dark"] .edu-motif.motif-book,
 [data-theme="dark"] .edu-motif.motif-globe {
   color: #5eead4;
+  opacity: 0.15;
 }
 
+[data-theme="dark"] .edu-motif.motif-pencil,
 [data-theme="dark"] .edu-motif.motif-award {
   color: #fcd34d;
-  opacity: 0.08;
+  opacity: 0.14;
+}
+
+[data-theme="dark"] .hero-device-halo {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.16) 0%, rgba(99, 102, 241, 0.14) 55%, rgba(251, 191, 36, 0.1) 100%);
+  border-color: rgba(45, 212, 191, 0.22);
+}
+
+[data-theme="dark"] .hero-edu-wave {
+  color: #070c17;
 }
 
 [data-theme="dark"] .edu-highlights-bar {

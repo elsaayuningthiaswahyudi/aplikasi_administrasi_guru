@@ -331,14 +331,14 @@ function getPortalAdminWa() {
 }
 
 function contactAdminViaWa() {
-  const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin bertanya mengenai Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
+  const msg = 'Halo Admin Aplikasi Administrasi Guru,\n\nSaya ingin bertanya mengenai Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
   window.open(buildWaLink(DIRECT_ADMIN_WA, msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin (0851-6806-9261)...', 'success');
 }
 
 function consultSchoolViaWa() {
   loadPortalConfig();
-  const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin berkonsultasi mengenai *Paket Sekolah (Lisensi Instansi)* dan fitur Coba Gratis 7 Hari Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
+  const msg = 'Halo Admin Aplikasi Administrasi Guru,\n\nSaya ingin berkonsultasi mengenai *Paket Sekolah (Lisensi Instansi)* dan fitur Coba Gratis 7 Hari Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
   window.open(buildWaLink(DIRECT_ADMIN_WA, msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin untuk konsultasi Paket Sekolah...', 'success');
 }
@@ -622,7 +622,7 @@ function renderPortal() {
               </svg>
             </div>
             <div>
-              <div class="portal-brand-title">SiAdmin Guru</div>
+              <div class="portal-brand-title">Aplikasi Administrasi Guru</div>
               <div class="portal-brand-sub">Administrasi Kelas Digital</div>
             </div>
           </a>
@@ -666,7 +666,7 @@ function renderPortal() {
       <footer class="portal-footer">
         <div class="portal-container portal-footer-inner">
           <div class="portal-footer-brand">
-            <strong>SiAdmin Guru</strong>
+            <strong>Aplikasi Administrasi Guru</strong>
             <div class="portal-footer-desc">Administrasi kelas, absensi, nilai, rapor PDF, WhatsApp wali murid &amp; Excel dalam satu tempat.</div>
           </div>
           <div class="portal-footer-actions">
@@ -744,7 +744,7 @@ function renderPortalHomeSection(loggedInAcc) {
         <div class="portal-preview-card">
           <div class="preview-header">
             <div class="preview-dots"><span></span><span></span><span></span></div>
-            <span class="preview-badge">siadmin-guru.app</span>
+            <span class="preview-badge">Aplikasi Administrasi Guru</span>
             <span class="preview-live-dot">Aktif</span>
           </div>
           <div class="preview-body">
@@ -976,7 +976,7 @@ function renderPortalOrderSection() {
         <div class="row-between" style="margin-bottom:18px;">
           <div>
             <span class="badge badge-teal">Pemesanan Aplikasi</span>
-            <h2 style="margin:6px 0 4px;font-size:24px;">Pesan Aplikasi SiAdmin Guru</h2>
+            <h2 style="margin:6px 0 4px;font-size:24px;">Pesan Aplikasi Administrasi Guru</h2>
             <p class="text-muted" style="margin:0;">Isi formulir di bawah ini untuk memesan aplikasi sekaligus membuat akun masuk guru Anda.</p>
           </div>
           <button class="btn btn-outline btn-sm" onclick="showPortalView('masuk')">Sudah memesan? Masuk di sini →</button>
@@ -1273,7 +1273,7 @@ function confirmOrderViaWa(orderCode) {
   const order = (portalDb.orders || []).find(o => o.orderCode === orderCode)
     || (portalDb.accounts || []).find(a => a.orderCode === orderCode);
   if (!order) return;
-  const msg = `Halo Admin SiAdmin Guru,\n\nSaya ingin mengonfirmasi pemesanan Aplikasi Administrasi Guru:\n• Kode Pesanan: *${order.orderCode}*\n• Nama Guru: *${order.teacherName}*\n• Sekolah: *${order.schoolName}* (${order.schoolLevel || '-'})\n• Paket: *${order.packageName}* (${order.packagePrice || '-'})\n• Metode Pembayaran: *${order.paymentMethod || 'Transfer Bank / QRIS'}*\n• Email: ${order.email}\n• No. WA: ${order.phone}\n${order.notes ? `• Catatan: ${order.notes}\n` : ''}\nSaya akan melampirkan bukti pembayaran. Mohon konfirmasinya. Terima kasih.`;
+  const msg = `Halo Admin Aplikasi Administrasi Guru,\n\nSaya ingin mengonfirmasi pemesanan Aplikasi Administrasi Guru:\n• Kode Pesanan: *${order.orderCode}*\n• Nama Guru: *${order.teacherName}*\n• Sekolah: *${order.schoolName}* (${order.schoolLevel || '-'})\n• Paket: *${order.packageName}* (${order.packagePrice || '-'})\n• Metode Pembayaran: *${order.paymentMethod || 'Transfer Bank / QRIS'}*\n• Email: ${order.email}\n• No. WA: ${order.phone}\n${order.notes ? `• Catatan: ${order.notes}\n` : ''}\nSaya akan melampirkan bukti pembayaran. Mohon konfirmasinya. Terima kasih.`;
   window.open(buildWaLink(getPortalAdminWa(), msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin untuk konfirmasi pesanan...', 'success');
 }
@@ -1330,7 +1330,7 @@ function renderPortalLoginSection() {
             <div class="portal-login-hero">
               <span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;margin-bottom:8px;">Akses Guru Terdaftar</span>
               <h2 style="margin:0 0 4px;font-size:21px;">Masuk ke Aplikasi Administrasi Guru</h2>
-              <p style="margin:0;font-size:13px;color:#ccfbf1;">Khusus bagi Bapak/Ibu guru yang sudah memesan aplikasi SiAdmin Guru.</p>
+              <p style="margin:0;font-size:13px;color:#ccfbf1;">Khusus bagi Bapak/Ibu guru yang sudah memesan Aplikasi Administrasi Guru.</p>
             </div>
 
             <div class="card-body">
@@ -1368,7 +1368,7 @@ function renderPortalLoginSection() {
               </div>
 
               <div style="text-align:center;margin-top:16px;font-size:13px;color:var(--text-muted);">
-                Belum memesan aplikasi SiAdmin Guru?
+                Belum memesan Aplikasi Administrasi Guru?
                 <a href="#" style="color:var(--primary);font-weight:700;" onclick="event.preventDefault(); showPortalView('pesan');">Pesan Aplikasi Sekarang</a>
               </div>
             </div>

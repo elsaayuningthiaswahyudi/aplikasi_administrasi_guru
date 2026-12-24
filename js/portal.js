@@ -698,6 +698,76 @@ function scrollToPortalAnchor(anchorId) {
 /* ============================================================================
    HALAMAN 1: BERANDA PORTAL
    ============================================================================ */
+function renderEduSectionBackdrop(variant = 'mint') {
+  const motifsByVariant = {
+    mint: `
+      <svg class="edu-motif sec-motif-tl" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="26" y="18" width="76" height="94" rx="10" fill="currentColor" fill-opacity="0.11"/>
+        <path d="M44 18V112"/>
+        <path d="M56 42H86M56 58H86M56 74H78"/>
+        <circle cx="35" cy="40" r="3" fill="currentColor"/>
+        <circle cx="35" cy="64" r="3" fill="currentColor"/>
+        <circle cx="35" cy="88" r="3" fill="currentColor"/>
+      </svg>
+      <svg class="edu-motif sec-motif-br" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 98L98 22L108 32L32 108L22 98Z" fill="currentColor" fill-opacity="0.12"/>
+        <path d="M42 78L48 84M56 64L62 70M70 50L76 56M84 36L90 42"/>
+        <circle cx="36" cy="36" r="14" fill="currentColor" fill-opacity="0.1"/>
+        <path d="M36 28V44M28 36H44"/>
+      </svg>
+    `,
+    sky: `
+      <svg class="edu-motif sec-motif-tr" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M60 20L108 42L60 64L12 42L60 20Z" fill="currentColor" fill-opacity="0.13"/>
+        <path d="M28 50V76C28 85 42 92 60 92C78 92 92 85 92 76V50" fill="currentColor" fill-opacity="0.08"/>
+        <path d="M102 45V78"/>
+        <circle cx="102" cy="82" r="4.5" fill="currentColor" fill-opacity="0.25"/>
+      </svg>
+      <svg class="edu-motif sec-motif-bl" viewBox="0 0 130 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="20" y="24" width="90" height="72" rx="10" fill="currentColor" fill-opacity="0.11"/>
+        <path d="M36 46H74M36 60H64M36 74H56"/>
+        <circle cx="88" cy="64" r="12" fill="currentColor" fill-opacity="0.16"/>
+        <path d="M83 64L87 68L94 60"/>
+      </svg>
+    `,
+    ivory: `
+      <svg class="edu-motif sec-motif-tl" viewBox="0 0 140 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M70 32C56 22 34 20 18 26V88C34 82 56 84 70 94C84 84 106 82 122 88V26C106 20 84 22 70 32Z" fill="currentColor" fill-opacity="0.12"/>
+        <path d="M70 32V94"/>
+        <path d="M32 43H56M32 55H56M32 67H50"/>
+        <path d="M84 43H108M84 55H108M84 67H102"/>
+      </svg>
+      <svg class="edu-motif sec-motif-tr" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 96H98" />
+        <path d="M30 96V48L60 24L90 48V96" fill="currentColor" fill-opacity="0.1"/>
+        <rect x="50" y="66" width="20" height="30" fill="currentColor" fill-opacity="0.14"/>
+        <circle cx="60" cy="48" r="6"/>
+      </svg>
+      <svg class="edu-motif sec-motif-bl" viewBox="0 0 110 110" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="55" cy="44" r="24" fill="currentColor" fill-opacity="0.13"/>
+        <circle cx="55" cy="44" r="14"/>
+        <path d="M43 65L35 96L55 86L75 96L67 65" fill="currentColor" fill-opacity="0.09"/>
+      </svg>
+      <svg class="edu-motif sec-motif-br" viewBox="0 0 130 130" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="65" cy="58" r="34" fill="currentColor" fill-opacity="0.11"/>
+        <ellipse cx="65" cy="58" rx="16" ry="34"/>
+        <path d="M31 58H99"/>
+        <path d="M37 41H93M37 75H93"/>
+        <path d="M49 104H81M65 92V104"/>
+      </svg>
+    `
+  };
+
+  return `
+    <div class="section-edu-bg" aria-hidden="true">
+      <div class="section-edu-grid"></div>
+      <div class="section-edu-orb orb-a"></div>
+      <div class="section-edu-orb orb-b"></div>
+      ${motifsByVariant[variant] || motifsByVariant.mint}
+    </div>
+  `;
+}
+
 function renderPortalHomeSection(loggedInAcc) {
   const features = [
     { icon: 'school', tone: 'teal', title: 'Profil Guru & Sekolah', desc: 'Identitas guru, sekolah, bobot nilai, dan KKM otomatis tampil di kop rapor.' },
@@ -974,7 +1044,8 @@ function renderPortalHomeSection(loggedInAcc) {
     </section>
 
     <!-- Fitur Utama -->
-    <section id="portal-fitur" class="portal-section">
+    <section id="portal-fitur" class="portal-section portal-section-edu edu-theme-mint">
+      ${renderEduSectionBackdrop('mint')}
       <div class="portal-container">
         <div class="portal-section-head">
           <span class="portal-eyebrow">Fitur Utama</span>
@@ -995,7 +1066,8 @@ function renderPortalHomeSection(loggedInAcc) {
     </section>
 
     <!-- Alur Penggunaan -->
-    <section class="portal-section portal-section-alt">
+    <section class="portal-section portal-section-alt portal-section-edu edu-theme-sky">
+      ${renderEduSectionBackdrop('sky')}
       <div class="portal-container">
         <div class="portal-section-head">
           <span class="portal-eyebrow">Cara Mulai</span>
@@ -1023,7 +1095,8 @@ function renderPortalHomeSection(loggedInAcc) {
     </section>
 
     <!-- Paket & Harga -->
-    <section id="portal-paket" class="portal-section">
+    <section id="portal-paket" class="portal-section portal-section-edu edu-theme-ivory">
+      ${renderEduSectionBackdrop('ivory')}
       <div class="portal-container">
         <div class="portal-section-head">
           <span class="portal-eyebrow">Daftar Paket &amp; Harga</span>
@@ -1152,7 +1225,8 @@ function renderPortalOrderSection() {
   ];
 
   return `
-    <section class="portal-section">
+    <section class="portal-section portal-section-edu edu-theme-sky">
+      ${renderEduSectionBackdrop('sky')}
       <div class="portal-container">
         <div class="row-between" style="margin-bottom:18px;">
           <div>
@@ -1504,7 +1578,8 @@ async function loginByOrderCode(orderCode) {
    ============================================================================ */
 function renderPortalLoginSection() {
   return `
-    <section class="portal-section">
+    <section class="portal-section portal-section-edu edu-theme-mint">
+      ${renderEduSectionBackdrop('mint')}
       <div class="portal-container">
         <div class="portal-login-wrap">
           <div class="card" style="overflow:hidden;">

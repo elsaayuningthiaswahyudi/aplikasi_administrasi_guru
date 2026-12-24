@@ -1458,7 +1458,7 @@ table.report-table th {
   bottom: -1px;
   width: 100%;
   height: 54px;
-  color: #f3f6fb;
+  color: #f2f8fc;
   display: block;
 }
 
@@ -2111,18 +2111,152 @@ table.report-table th {
   bottom: 62px;
 }
 
-/* Sections & Headings */
+/* Sections & Education-Themed Lower Section Backdrops */
 .portal-section {
   padding: 76px 0;
+  position: relative;
+}
+
+.portal-section-edu {
+  overflow: hidden;
+}
+
+.portal-section-edu > .portal-container {
+  position: relative;
+  z-index: 2;
+}
+
+.edu-theme-mint {
+  background: linear-gradient(160deg, #f2f8fc 0%, #f7fbff 48%, #e6f6f2 100%);
+}
+
+.edu-theme-sky {
+  background: linear-gradient(155deg, #e9f2ff 0%, #f6f9ff 48%, #fef7e8 100%);
+  border-top: 1px solid #d9e5f3;
+  border-bottom: 1px solid #d9e5f3;
+}
+
+.edu-theme-ivory {
+  background: linear-gradient(155deg, #eef5ff 0%, #f8fbff 36%, #e7f7f3 72%, #fef8ea 100%);
+}
+
+.section-edu-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.section-edu-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(30, 58, 138, 0.068) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 58, 138, 0.068) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: radial-gradient(ellipse 95% 90% at 50% 50%, rgba(0, 0, 0, 0.85) 28%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 95% 90% at 50% 50%, rgba(0, 0, 0, 0.85) 28%, transparent 100%);
+}
+
+.section-edu-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(56px);
+}
+
+.edu-theme-mint .section-edu-orb.orb-a {
+  width: 420px;
+  height: 420px;
+  top: -120px;
+  right: -80px;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.22) 0%, rgba(13, 148, 136, 0) 70%);
+}
+
+.edu-theme-mint .section-edu-orb.orb-b {
+  width: 380px;
+  height: 380px;
+  bottom: -120px;
+  left: -80px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0) 70%);
+}
+
+.edu-theme-sky .section-edu-orb.orb-a {
+  width: 420px;
+  height: 420px;
+  top: -110px;
+  left: -70px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.2) 0%, rgba(37, 99, 235, 0) 70%);
+}
+
+.edu-theme-sky .section-edu-orb.orb-b {
+  width: 380px;
+  height: 380px;
+  bottom: -120px;
+  right: -60px;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.2) 0%, rgba(245, 158, 11, 0) 70%);
+}
+
+.edu-theme-ivory .section-edu-orb.orb-a {
+  width: 480px;
+  height: 480px;
+  top: -120px;
+  right: -80px;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.22) 0%, rgba(13, 148, 136, 0) 70%);
+}
+
+.edu-theme-ivory .section-edu-orb.orb-b {
+  width: 440px;
+  height: 440px;
+  bottom: 8%;
+  left: -90px;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.19) 0%, rgba(245, 158, 11, 0) 70%);
+}
+
+/* Motif Pendidikan pada Seksi Bawah */
+.sec-motif-tl {
+  width: 132px;
+  height: 132px;
+  top: 26px;
+  left: 22px;
+  transform: rotate(-10deg);
+  color: #1e40af;
+  opacity: 0.19;
+}
+
+.sec-motif-tr {
+  width: 136px;
+  height: 136px;
+  top: 24px;
+  right: 24px;
+  transform: rotate(9deg);
+  color: #0d9488;
+  opacity: 0.2;
+}
+
+.sec-motif-bl {
+  width: 132px;
+  height: 132px;
+  bottom: 26px;
+  left: 24px;
+  transform: rotate(8deg);
+  color: #d97706;
+  opacity: 0.19;
+}
+
+.sec-motif-br {
+  width: 138px;
+  height: 138px;
+  bottom: 24px;
+  right: 24px;
+  transform: rotate(-8deg);
+  color: #0f766e;
+  opacity: 0.2;
 }
 
 .portal-section-alt {
-  background:
-    radial-gradient(rgba(30, 58, 138, 0.055) 1px, transparent 1px),
-    linear-gradient(180deg, #ffffff 0%, #f5f9ff 100%);
-  background-size: 26px 26px, auto;
-  border-top: 1px solid #dde6f2;
-  border-bottom: 1px solid #dde6f2;
+  border-top: 1px solid #d9e5f3;
+  border-bottom: 1px solid #d9e5f3;
 }
 
 .portal-section-head {
@@ -3039,8 +3173,48 @@ table.report-table th {
 }
 
 [data-theme="dark"] .hero-edu-wave {
-  color: #070c17;
+  color: #091224;
 }
+
+[data-theme="dark"] .edu-theme-mint {
+  background: linear-gradient(160deg, #091224 0%, #070d1b 52%, #081822 100%);
+}
+
+[data-theme="dark"] .edu-theme-sky {
+  background: linear-gradient(155deg, #0b152a 0%, #091122 54%, #101628 100%);
+  border-top-color: rgba(148, 163, 184, 0.14);
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+[data-theme="dark"] .edu-theme-ivory {
+  background: linear-gradient(155deg, #080f1f 0%, #070c18 44%, #091822 78%, #111524 100%);
+}
+
+[data-theme="dark"] .section-edu-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.075) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.075) 1px, transparent 1px);
+}
+
+[data-theme="dark"] .edu-theme-mint .section-edu-orb.orb-a,
+[data-theme="dark"] .edu-theme-ivory .section-edu-orb.orb-a {
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.2) 0%, rgba(20, 184, 166, 0) 70%);
+}
+
+[data-theme="dark"] .edu-theme-mint .section-edu-orb.orb-b,
+[data-theme="dark"] .edu-theme-sky .section-edu-orb.orb-a {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, rgba(99, 102, 241, 0) 70%);
+}
+
+[data-theme="dark"] .edu-theme-sky .section-edu-orb.orb-b,
+[data-theme="dark"] .edu-theme-ivory .section-edu-orb.orb-b {
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.12) 0%, rgba(251, 191, 36, 0) 70%);
+}
+
+[data-theme="dark"] .sec-motif-tl { color: #93c5fd; opacity: 0.13; }
+[data-theme="dark"] .sec-motif-tr { color: #5eead4; opacity: 0.14; }
+[data-theme="dark"] .sec-motif-bl { color: #fcd34d; opacity: 0.13; }
+[data-theme="dark"] .sec-motif-br { color: #5eead4; opacity: 0.14; }
 
 [data-theme="dark"] .edu-highlights-bar {
   background: rgba(15, 23, 42, 0.84);
@@ -3128,9 +3302,8 @@ table.report-table th {
 }
 
 [data-theme="dark"] .portal-section-alt {
-  background: #0b1220;
-  border-top-color: rgba(148, 163, 184, 0.12);
-  border-bottom-color: rgba(148, 163, 184, 0.12);
+  border-top-color: rgba(148, 163, 184, 0.14);
+  border-bottom-color: rgba(148, 163, 184, 0.14);
 }
 
 [data-theme="dark"] .portal-section-head h2,

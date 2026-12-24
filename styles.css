@@ -4165,9 +4165,16 @@ table.report-table th {
   border: 1.5px solid #99f6e4;
 }
 
-.grading-rule-grid {
+.grading-rule-identity-grid {
   display: grid;
-  grid-template-columns: 1.25fr 1.35fr repeat(4, minmax(84px, 0.75fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.grading-rule-comps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 11px;
 }
 
@@ -4249,7 +4256,7 @@ table.report-table th {
 }
 
 @media (max-width: 640px) {
-  .grading-rule-grid,
+  .grading-rule-identity-grid,
   .grading-metrics-grid {
     grid-template-columns: 1fr;
   }

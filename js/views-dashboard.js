@@ -279,6 +279,23 @@ function getStandardTotalWeight(comps) {
     .reduce((sum, c) => sum + (Number(c.value) || 0), 0);
 }
 
+function getRuleComponentValue(rule, comp) {
+  if (rule) {
+    if (rule.values && rule.values[comp.id] !== undefined) return Number(rule.values[comp.id]);
+    if (comp.key === 'kkm' && rule.kkm !== undefined) return Number(rule.kkm);
+    if (comp.key === 'daily' && rule.weightDaily !== undefined) return Number(rule.weightDaily);
+    if (comp.key === 'uts' && rule.weightUts !== undefined) return Number(rule.weightUts);
+    if (comp.key === 'uas' && rule.weightUas !== undefined) return Number(rule.weightUas);
+  }
+  return Number(comp.value) || 0;
+}
+
+function getRuleTotalWeight(rule, comps) {
+  return (comps || [])
+    .filter(c => c.type === 'weight')
+    .reduce((sum, c) => sum + getRuleComponentValue(rule, c), 0);
+}
+
 function renderProfileView() {
   const p = appState.profile;
   if (!Array.isArray(p.gradingRules)) p.gradingRules = [];
@@ -287,23 +304,12 @@ function renderProfileView() {
   const initials = typeof getTeacherInitials === 'function' ? getTeacherInitials(p.teacherName) : 'GR';
   const defaultTotal = getStandardTotalWeight(comps);
 
-  const lblKkm = getStandardComponentLabel('kkm', 'KKM / KKTP');
-  const lblDaily = getStandardComponentLabel('daily', 'Harian');
-  const lblUts = getStandardComponentLabel('uts', 'UTS');
-  const lblUas = getStandardComponentLabel('uas', 'UAS');
-
-  const existingClasses = getUniqueClasses();
-
   const editingRule = window.profileViewState.editingRuleId
     ? rules.find(r => r.id === window.profileViewState.editingRuleId)
     : null;
   const ruleClassVal = editingRule ? editingRule.className : '';
   const ruleSubjVal = editingRule ? editingRule.subject : '';
-  const ruleKkmVal = editingRule ? editingRule.kkm : (p.kkm ?? 75);
-  const ruleDailyVal = editingRule ? editingRule.weightDaily : (p.weightDaily ?? 40);
-  const ruleUtsVal = editingRule ? editingRule.weightUts : (p.weightUts ?? 30);
-  const ruleUasVal = editingRule ? editingRule.weightUas : (p.weightUas ?? 30);
-  const ruleTotal = (Number(ruleDailyVal) || 0) + (Number(ruleUtsVal) || 0) + (Number(ruleUasVal) || 0);
+  const ruleTotal = getRuleTotalWeight(editingRule, comps);
 
   return `
     <form id="profile-form" class="stack profile-studio" onsubmit="saveProfileForm(event)">
@@ -486,6 +492,7 @@ function renderProfileView() {
                       value="${escapeHtml(c.label)}"
                       title="Klik untuk edit nama jenis standar"
                       placeholder="Nama jenis standar..."
+                      oninput="liveSyncStandardComponentLabel('${escapeHtml(c.id)}', this.value)"
                       onchange="updateStandardComponentLabel('${escapeHtml(c.id)}', this.value)"
                     />
                     <span class="std-comp-unit ${c.type === 'weight' ? 'weight' : 'score'}">${c.type === 'weight' ? '%' : '0–100'}</span>
@@ -536,54 +543,54 @@ function renderProfileView() {
             ` : ''}
           </div>
 
-          <!-- Bagian B: Input Aturan per Jenjang Kelas & Mata Pelajaran (Jenjang/Kelas Bebas Diisi) -->
+          <!-- Bagian B: Input Aturan per Jenjang Kelas & Mata Pelajaran (Mengikuti Standar Umum di Atas) -->
           <div class="grading-rule-composer">
-            <div class="row-between" style="margin-bottom:12px;">
+            <div class="row-between" style="margin-bottom:14px;">
               <div class="grading-subhead" style="margin-bottom:0;">
                 <strong>2. Aturan KKM &amp; Bobot per Kelas &amp; Mata Pelajaran</strong>
-                <span>Ketik bebas nama jenjang/kelas dan mata pelajaran sesuai kebutuhan Anda (contoh: <em>Kelas 1A</em>, <em>VII-A</em>, <em>X IPA 2</em>, atau <em>Semua Kelas</em>).</span>
+                <span>Isi bebas jenjang/kelas dan mata pelajaran. Kolom jenis standar otomatis mengikuti <strong>Standar Umum</strong> yang Anda atur di atas.</span>
               </div>
               <span id="rule-weight-pill" class="weight-total-pill ${ruleTotal === 100 ? 'ok' : 'warn'}">
                 Total Bobot: ${ruleTotal}% ${ruleTotal === 100 ? '✓' : '(Harus 100%)'}
               </span>
             </div>
 
-            <div class="grading-rule-grid">
+            <div class="grading-rule-identity-grid">
               <div class="form-group">
-                <label class="form-label" for="rule-className">Jenjang / Kelas (Bebas Diisi) *</label>
-                <input id="rule-className" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleClassVal)}" placeholder="Ketik bebas: Kelas 4 SD, VII-A, X IPA 1..." />
+                <label class="form-label" for="rule-className">Jenjang / Kelas *</label>
+                <input id="rule-className" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleClassVal)}" placeholder="Isi bebas sesuai keinginan, mis: Kelas 1 SD, VII-A, X IPA 2..." />
               </div>
               <div class="form-group">
                 <label class="form-label" for="rule-subject">Mata Pelajaran *</label>
-                <input id="rule-subject" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleSubjVal)}" placeholder="Ketik bebas: Matematika, IPA, PJOK..." />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="rule-kkm">${escapeHtml(lblKkm)}</label>
-                <input id="rule-kkm" type="number" min="0" max="100" class="input" value="${escapeHtml(ruleKkmVal)}" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="rule-wDaily">${escapeHtml(lblDaily)} (%)</label>
-                <input id="rule-wDaily" type="number" min="0" max="100" class="input" value="${escapeHtml(ruleDailyVal)}" oninput="updateRuleWeightTotalBadge()" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="rule-wUts">${escapeHtml(lblUts)} (%)</label>
-                <input id="rule-wUts" type="number" min="0" max="100" class="input" value="${escapeHtml(ruleUtsVal)}" oninput="updateRuleWeightTotalBadge()" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="rule-wUas">${escapeHtml(lblUas)} (%)</label>
-                <input id="rule-wUas" type="number" min="0" max="100" class="input" value="${escapeHtml(ruleUasVal)}" oninput="updateRuleWeightTotalBadge()" />
+                <input id="rule-subject" type="text" class="input" autocomplete="off" value="${escapeHtml(ruleSubjVal)}" placeholder="Isi bebas mata pelajaran, mis: Matematika, IPA, PJOK..." />
               </div>
             </div>
 
-            ${existingClasses.length > 0 ? `
-              <div class="quick-fill-row">
-                <span class="quick-fill-label">Isi cepat kelas (opsional):</span>
-                <button type="button" class="quick-fill-chip" onclick="fillRuleClassInput('Semua Kelas')">Semua Kelas</button>
-                ${existingClasses.slice(0, 6).map(c => `<button type="button" class="quick-fill-chip" onclick="fillRuleClassInput('${escapeHtml(c)}')">${escapeHtml(c)}</button>`).join('')}
-              </div>
-            ` : ''}
+            <div class="grading-rule-comps-grid">
+              ${comps.map(c => {
+                const val = getRuleComponentValue(editingRule, c);
+                return `
+                  <div class="form-group">
+                    <label class="form-label" for="rule-comp-${escapeHtml(c.id)}" data-rule-comp-label="${escapeHtml(c.id)}">
+                      ${escapeHtml(c.label)}${c.type === 'weight' ? ' (%)' : ''}
+                    </label>
+                    <input
+                      id="rule-comp-${escapeHtml(c.id)}"
+                      type="number"
+                      min="0"
+                      max="100"
+                      class="input rule-comp-val-input"
+                      data-rule-comp-val="${escapeHtml(c.id)}"
+                      data-rule-comp-type="${escapeHtml(c.type)}"
+                      value="${escapeHtml(val)}"
+                      oninput="updateRuleWeightTotalBadge()"
+                    />
+                  </div>
+                `;
+              }).join('')}
+            </div>
 
-            <div class="row" style="margin-top:12px;gap:8px;">
+            <div class="row" style="margin-top:14px;gap:8px;">
               <button type="button" class="btn btn-primary btn-sm" onclick="saveGradingRuleItem()">
                 ${icon(editingRule ? 'checkSquare' : 'plus')} ${editingRule ? 'Simpan Perubahan Aturan' : 'Tambah Aturan Kelas & Mapel'}
               </button>
@@ -602,7 +609,7 @@ function renderProfileView() {
 
             ${rules.length === 0 ? `
               <div class="grading-empty-box">
-                Belum ada aturan khusus per kelas &amp; mata pelajaran. Semua mapel saat ini menggunakan <strong>Standar Umum (KKM ${escapeHtml(p.kkm)}, Bobot ${escapeHtml(p.weightDaily)}/${escapeHtml(p.weightUts)}/${escapeHtml(p.weightUas)}%)</strong>.
+                Belum ada aturan khusus per kelas &amp; mata pelajaran. Semua mapel saat ini menggunakan <strong>Standar Umum</strong> di atas.
               </div>
             ` : `
               <div class="table-wrap grading-rules-table-wrap">
@@ -611,26 +618,25 @@ function renderProfileView() {
                     <tr>
                       <th>Jenjang / Kelas</th>
                       <th>Mata Pelajaran</th>
-                      <th class="text-center">${escapeHtml(lblKkm)}</th>
-                      <th class="text-center">${escapeHtml(lblDaily)}</th>
-                      <th class="text-center">${escapeHtml(lblUts)}</th>
-                      <th class="text-center">${escapeHtml(lblUas)}</th>
+                      ${comps.map(c => `<th class="text-center" data-rule-th="${escapeHtml(c.id)}">${escapeHtml(c.label)}</th>`).join('')}
                       <th class="text-center">Total</th>
                       <th class="text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${rules.map(r => {
-                      const tot = (Number(r.weightDaily) || 0) + (Number(r.weightUts) || 0) + (Number(r.weightUas) || 0);
+                      const tot = getRuleTotalWeight(r, comps);
                       const isEditing = editingRule && editingRule.id === r.id;
                       return `
                         <tr class="${isEditing ? 'row-editing' : ''}">
                           <td><span class="badge badge-indigo">${escapeHtml(r.className || 'Semua Kelas')}</span></td>
                           <td><strong>${escapeHtml(r.subject)}</strong></td>
-                          <td class="text-center"><span class="badge badge-teal">${escapeHtml(r.kkm)}</span></td>
-                          <td class="text-center">${escapeHtml(r.weightDaily)}%</td>
-                          <td class="text-center">${escapeHtml(r.weightUts)}%</td>
-                          <td class="text-center">${escapeHtml(r.weightUas)}%</td>
+                          ${comps.map(c => {
+                            const val = getRuleComponentValue(r, c);
+                            return c.type === 'score'
+                              ? `<td class="text-center"><span class="badge badge-teal">${escapeHtml(val)}</span></td>`
+                              : `<td class="text-center">${escapeHtml(val)}%</td>`;
+                          }).join('')}
                           <td class="text-center"><span class="badge ${tot === 100 ? 'badge-success' : 'badge-warning'}">${tot}%</span></td>
                           <td class="text-right">
                             <div class="row" style="justify-content:flex-end;gap:6px;">
@@ -702,6 +708,21 @@ function updateDefaultWeightTotalBadge() {
   pill.textContent = `Total Standar: ${total}% ${total === 100 ? '✓' : '(Harus 100%)'}`;
 }
 
+function liveSyncStandardComponentLabel(compId, newLabel) {
+  const comps = getStandardComponents();
+  const target = comps.find(c => c.id === compId);
+  if (!target) return;
+  const text = String(newLabel || '').trim() || target.label;
+  const ruleLabelEl = document.querySelector(`[data-rule-comp-label="${compId}"]`);
+  if (ruleLabelEl) {
+    ruleLabelEl.textContent = target.type === 'weight' ? `${text} (%)` : text;
+  }
+  const thEl = document.querySelector(`[data-rule-th="${compId}"]`);
+  if (thEl) {
+    thEl.textContent = text;
+  }
+}
+
 function updateStandardComponentLabel(compId, newLabel) {
   const comps = getStandardComponents();
   const target = comps.find(c => c.id === compId);
@@ -709,6 +730,7 @@ function updateStandardComponentLabel(compId, newLabel) {
   const cleaned = String(newLabel || '').trim();
   if (!cleaned) return;
   target.label = cleaned;
+  liveSyncStandardComponentLabel(compId, cleaned);
   saveState();
   showToast(`Nama jenis standar diubah menjadi "${cleaned}".`, 'info');
 }
@@ -724,6 +746,14 @@ function handleStandardComponentValueInput(compId, val) {
     if (target.key === 'uas') appState.profile.weightUas = target.value;
   }
   updateDefaultWeightTotalBadge();
+  // Sinkronkan nilai bawaan di bagian 2 secara otomatis jika tidak sedang mengedit aturan lama
+  if (!window.profileViewState.editingRuleId) {
+    const ruleInput = document.querySelector(`[data-rule-comp-val="${compId}"]`);
+    if (ruleInput) {
+      ruleInput.value = val;
+      updateRuleWeightTotalBadge();
+    }
+  }
 }
 
 function toggleAddStandardComponent() {
@@ -779,10 +809,10 @@ function deleteStandardComponent(compId) {
 function updateRuleWeightTotalBadge() {
   const pill = document.getElementById('rule-weight-pill');
   if (!pill) return;
-  const total =
-    (Number(document.getElementById('rule-wDaily')?.value) || 0) +
-    (Number(document.getElementById('rule-wUts')?.value) || 0) +
-    (Number(document.getElementById('rule-wUas')?.value) || 0);
+  let total = 0;
+  document.querySelectorAll('.rule-comp-val-input[data-rule-comp-type="weight"]').forEach(el => {
+    total += Number(el.value) || 0;
+  });
   pill.className = `weight-total-pill ${total === 100 ? 'ok' : 'warn'}`;
   pill.textContent = `Total Bobot: ${total}% ${total === 100 ? '✓' : '(Harus 100%)'}`;
 }
@@ -831,45 +861,58 @@ function removeTeacherPhoto() {
   renderCurrentView();
 }
 
-function fillRuleClassInput(val) {
-  const input = document.getElementById('rule-className');
-  if (input) {
-    input.value = val;
-    input.focus();
-  }
-}
-
 function saveGradingRuleItem() {
   syncDraftProfileInputsFromDom();
-  const className = (document.getElementById('rule-className')?.value || '').trim() || 'Semua Kelas';
+  const comps = getStandardComponents();
+  const className = (document.getElementById('rule-className')?.value || '').trim();
   const subject = (document.getElementById('rule-subject')?.value || '').trim();
-  const kkm = Number(document.getElementById('rule-kkm')?.value);
-  const weightDaily = Number(document.getElementById('rule-wDaily')?.value);
-  const weightUts = Number(document.getElementById('rule-wUts')?.value);
-  const weightUas = Number(document.getElementById('rule-wUas')?.value);
 
+  if (!className) {
+    showToast('Mohon isi Jenjang / Kelas terlebih dahulu.', 'error');
+    document.getElementById('rule-className')?.focus();
+    return;
+  }
   if (!subject) {
     showToast('Mohon isi nama Mata Pelajaran terlebih dahulu.', 'error');
     document.getElementById('rule-subject')?.focus();
     return;
   }
-  if (Number.isNaN(kkm) || kkm < 0 || kkm > 100) {
-    showToast('Nilai KKM / KKTP harus berada di antara 0 sampai 100.', 'error');
-    return;
+
+  const values = {};
+  let totalWeight = 0;
+  let kkm = Number(appState.profile.kkm) || 75;
+  let weightDaily = Number(appState.profile.weightDaily) || 40;
+  let weightUts = Number(appState.profile.weightUts) || 30;
+  let weightUas = Number(appState.profile.weightUas) || 30;
+
+  for (const c of comps) {
+    const el = document.querySelector(`[data-rule-comp-val="${c.id}"]`);
+    const v = el ? Number(el.value) : Number(c.value);
+    if (Number.isNaN(v) || v < 0 || v > 100) {
+      showToast(`Nilai "${c.label}" harus berada di antara 0 sampai 100.`, 'error');
+      return;
+    }
+    values[c.id] = v;
+    if (c.type === 'weight') totalWeight += v;
+    if (c.key === 'kkm') kkm = v;
+    if (c.key === 'daily') weightDaily = v;
+    if (c.key === 'uts') weightUts = v;
+    if (c.key === 'uas') weightUas = v;
   }
-  const totalWeight = (weightDaily || 0) + (weightUts || 0) + (weightUas || 0);
+
   if (totalWeight !== 100) {
-    showToast(`Total bobot Harian + UTS + UAS saat ini ${totalWeight}%. Mohon pastikan totalnya tepat 100%.`, 'error');
+    showToast(`Total bobot seluruh komponen (%) saat ini ${totalWeight}%. Mohon pastikan totalnya tepat 100%.`, 'error');
     return;
   }
 
   if (!Array.isArray(appState.profile.gradingRules)) appState.profile.gradingRules = [];
   const rules = appState.profile.gradingRules;
+  const rulePayload = { className, subject, kkm, weightDaily, weightUts, weightUas, values };
 
   if (window.profileViewState.editingRuleId) {
     const idx = rules.findIndex(r => r.id === window.profileViewState.editingRuleId);
     if (idx >= 0) {
-      rules[idx] = { ...rules[idx], className, subject, kkm, weightDaily, weightUts, weightUas };
+      rules[idx] = { ...rules[idx], ...rulePayload };
     }
     window.profileViewState.editingRuleId = '';
     showToast(`Aturan KKM & bobot ${className} — ${subject} berhasil diperbarui!`, 'success');
@@ -879,18 +922,10 @@ function saveGradingRuleItem() {
       String(r.subject || '').trim().toLowerCase() === subject.toLowerCase()
     );
     if (dupIdx >= 0) {
-      rules[dupIdx] = { ...rules[dupIdx], className, subject, kkm, weightDaily, weightUts, weightUas };
+      rules[dupIdx] = { ...rules[dupIdx], ...rulePayload };
       showToast(`Aturan ${className} — ${subject} diperbarui!`, 'success');
     } else {
-      rules.push({
-        id: generateId('rule'),
-        className,
-        subject,
-        kkm,
-        weightDaily,
-        weightUts,
-        weightUas
-      });
+      rules.push({ id: generateId('rule'), ...rulePayload });
       showToast(`Aturan KKM & bobot ${className} — ${subject} berhasil ditambahkan!`, 'success');
     }
   }

@@ -180,6 +180,7 @@ function renderRecapAttendanceTab(classes) {
   const st = window.attendanceViewState;
   const list = appState.students.filter(s => st.className === 'ALL' || s.className === st.className);
   const monthPrefix = st.month || '';
+  const hasAnyRecap = list.some(s => getStudentAttendanceStats(s.id, monthPrefix).total > 0);
 
   return `
     <div class="card">
@@ -189,6 +190,7 @@ function renderRecapAttendanceTab(classes) {
           <p class="card-subtitle">Persentase kehadiran dihitung dari total hari yang diabsen</p>
         </div>
         <div class="row">
+          <button class="btn btn-danger-soft btn-sm" ${hasAnyRecap ? '' : 'disabled'} onclick="deleteAttendanceRecapByFilter()">${icon('trash')} Hapus Rekap</button>
           <button class="btn btn-outline btn-sm" onclick="printAttendanceRecap()">${icon('printer')} Cetak Rekap</button>
           <button class="btn btn-excel btn-sm" onclick="exportAttendanceToExcel()">${icon('sheet')} Export Excel</button>
         </div>
@@ -221,6 +223,7 @@ function renderRecapAttendanceTab(classes) {
                 <th class="text-center">Terlambat</th>
                 <th class="text-center">Total Hari</th>
                 <th>% Kehadiran</th>
+                <th class="text-right">Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -242,6 +245,11 @@ function renderRecapAttendanceTab(classes) {
                       <div class="progress-track"><div class="progress-fill" style="width:${stat.percent}%;background:${color};"></div></div>
                       <strong>${stat.percent}%</strong>
                     </td>
+                    <td class="text-right">
+                      <button type="button" class="btn btn-danger-soft btn-xs" ${stat.total > 0 ? '' : 'disabled'} title="Hapus rekap absensi ${escapeHtml(s.name)}" onclick="deleteStudentAttendanceRecap('${s.id}')">
+                        ${icon('trash')}
+                      </button>
+                    </td>
                   </tr>
                 `;
               }).join('')}
@@ -251,6 +259,86 @@ function renderRecapAttendanceTab(classes) {
       </div>
     </div>
   `;
+}
+
+function deleteAttendanceRecapByFilter() {
+  const st = window.attendanceViewState;
+  const monthPrefix = st.month || '';
+  const classFilter = st.className || 'ALL';
+  const targetStudents = appState.students.filter(s => classFilter === 'ALL' || s.className === classFilter);
+  const targetIds = new Set(targetStudents.map(s => s.id));
+
+  const periodText = monthPrefix ? `Bulan ${monthPrefix}` : 'Seluruh Semester';
+  const classText = classFilter === 'ALL' ? 'Semua Kelas' : `Kelas ${classFilter}`;
+
+  confirmAction(
+    'Hapus Rekap Absensi',
+    `Yakin ingin menghapus seluruh data rekapan absensi untuk ${periodText} (${classText})? Tindakan ini tidak dapat dibatalkan.`,
+    () => {
+      let removedCount = 0;
+      Object.keys(appState.attendance).forEach(dateKey => {
+        if (monthPrefix && !dateKey.startsWith(monthPrefix)) return;
+        const dayMap = appState.attendance[dateKey];
+        if (!dayMap) return;
+        Object.keys(dayMap).forEach(stuId => {
+          if (targetIds.has(stuId)) {
+            delete dayMap[stuId];
+            removedCount++;
+          }
+        });
+        if (Object.keys(dayMap).length === 0) {
+          delete appState.attendance[dateKey];
+        }
+      });
+
+      saveState();
+      showToast(
+        removedCount > 0
+          ? `Rekap absensi ${periodText} (${classText}) berhasil dihapus (${removedCount} catatan).`
+          : 'Tidak ada data absensi pada filter yang dipilih.',
+        'info'
+      );
+      renderCurrentView();
+    },
+    'Ya, Hapus Rekap',
+    true
+  );
+}
+
+function deleteStudentAttendanceRecap(studentId) {
+  const stu = appState.students.find(s => s.id === studentId);
+  if (!stu) return;
+  const monthPrefix = window.attendanceViewState.month || '';
+  const periodText = monthPrefix ? `Bulan ${monthPrefix}` : 'Seluruh Semester';
+
+  confirmAction(
+    `Hapus Rekap Absensi — ${stu.name}`,
+    `Yakin ingin menghapus seluruh riwayat kehadiran ananda "${stu.name}" untuk ${periodText}?`,
+    () => {
+      let removedCount = 0;
+      Object.keys(appState.attendance).forEach(dateKey => {
+        if (monthPrefix && !dateKey.startsWith(monthPrefix)) return;
+        if (appState.attendance[dateKey] && appState.attendance[dateKey][studentId]) {
+          delete appState.attendance[dateKey][studentId];
+          removedCount++;
+          if (Object.keys(appState.attendance[dateKey]).length === 0) {
+            delete appState.attendance[dateKey];
+          }
+        }
+      });
+
+      saveState();
+      showToast(
+        removedCount > 0
+          ? `Rekap absensi ${stu.name} (${periodText}) berhasil dihapus.`
+          : 'Tidak ada data absensi untuk dihapus.',
+        'info'
+      );
+      renderCurrentView();
+    },
+    'Hapus Rekap Siswa',
+    true
+  );
 }
 
 function printAttendanceRecap() {

@@ -83,11 +83,16 @@ function buildStudentsAoa() {
   ];
 }
 
-function buildAttendanceAoa() {
-  const dates = Object.keys(appState.attendance).sort();
+function buildAttendanceAoa(filter = null) {
+  const f = filter || {};
+  const dates = Object.keys(appState.attendance)
+    .filter(d => typeof matchesAttendanceDateFilter === 'function' ? matchesAttendanceDateFilter(d, f) : true)
+    .sort();
+  const classFilter = f.className || 'ALL';
+  const students = appState.students.filter(s => classFilter === 'ALL' || s.className === classFilter);
   const header = ['No', 'NIS', 'Nama Siswa', 'Kelas', ...dates, 'Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alfa (A)', 'Terlambat (T)', '% Kehadiran'];
-  const rows = appState.students.map((s, idx) => {
-    const stat = getStudentAttendanceStats(s.id);
+  const rows = students.map((s, idx) => {
+    const stat = getStudentAttendanceStats(s.id, f.month || '', f.startDate || '', f.endDate || '');
     const dailyStatuses = dates.map(d => appState.attendance[d]?.[s.id]?.status || '-');
     return [
       idx + 1, s.nis || '', s.name, s.className,
@@ -95,9 +100,10 @@ function buildAttendanceAoa() {
       stat.H, stat.S, stat.I, stat.A, stat.T, `${stat.percent}%`
     ];
   });
+  const periodNote = f.label ? ` | Periode: ${f.label}` : '';
   return [
     [`REKAP ABSENSI KELAS — ${appState.profile.schoolName || 'SEKOLAH'}`],
-    [`Guru: ${appState.profile.teacherName || '-'} | TA ${appState.profile.academicYear} (${appState.profile.semester})`],
+    [`Guru: ${appState.profile.teacherName || '-'} | TA ${appState.profile.academicYear} (${appState.profile.semester})${periodNote}`],
     [],
     header,
     ...rows
@@ -223,10 +229,15 @@ function exportStudentsToExcel() {
   showToast('Data siswa berhasil diekspor ke Excel.', 'success');
 }
 
-function exportAttendanceToExcel() {
+function exportAttendanceToExcel(useRecapFilter = false) {
   if (!ensureXlsxLoaded()) return;
+  let filter = null;
+  if (useRecapFilter && typeof getRecapFilterInfo === 'function' && window.attendanceViewState) {
+    const f = getRecapFilterInfo();
+    filter = { ...f, className: window.attendanceViewState.className || 'ALL' };
+  }
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildAttendanceAoa()), 'Rekap Absensi');
+  XLSX.utils.book_append_sheet(wb, makeSheet(buildAttendanceAoa(filter)), 'Rekap Absensi');
   XLSX.writeFile(wb, `Rekap_Absensi_${getTodayISO()}.xlsx`);
   showToast('Rekap absensi berhasil diekspor ke Excel.', 'success');
 }

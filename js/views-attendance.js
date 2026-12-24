@@ -6,8 +6,57 @@ window.attendanceViewState = {
   tab: 'daily',
   date: getTodayISO(),
   className: 'ALL',
-  month: getTodayISO().slice(0, 7) // YYYY-MM
+  month: getTodayISO().slice(0, 7), // YYYY-MM
+  startDate: '',
+  endDate: ''
 };
+
+function getRecapFilterInfo() {
+  const st = window.attendanceViewState;
+  let startDate = st.startDate || '';
+  let endDate = st.endDate || '';
+  if (startDate && endDate && startDate > endDate) {
+    const tmp = startDate;
+    startDate = endDate;
+    endDate = tmp;
+  }
+  const month = (startDate || endDate) ? '' : (st.month || '');
+  let label = 'Seluruh Semester';
+  if (startDate && endDate) {
+    label = `${formatShortDateID(startDate)} s/d ${formatShortDateID(endDate)}`;
+  } else if (startDate) {
+    label = `Mulai ${formatShortDateID(startDate)}`;
+  } else if (endDate) {
+    label = `Sampai ${formatShortDateID(endDate)}`;
+  } else if (month) {
+    label = `Bulan ${month}`;
+  }
+  return { month, startDate, endDate, label };
+}
+
+function setRecapDateRange(field, val) {
+  window.attendanceViewState[field] = val || '';
+  if (val) {
+    window.attendanceViewState.month = '';
+  }
+  renderCurrentView();
+}
+
+function setRecapMonth(val) {
+  window.attendanceViewState.month = val || '';
+  if (val) {
+    window.attendanceViewState.startDate = '';
+    window.attendanceViewState.endDate = '';
+  }
+  renderCurrentView();
+}
+
+function clearRecapDateFilters() {
+  window.attendanceViewState.month = '';
+  window.attendanceViewState.startDate = '';
+  window.attendanceViewState.endDate = '';
+  renderCurrentView();
+}
 
 function renderAttendanceView() {
   const st = window.attendanceViewState;
@@ -179,29 +228,34 @@ function markAllPresent(dateIso, classFilter) {
 function renderRecapAttendanceTab(classes) {
   const st = window.attendanceViewState;
   const list = appState.students.filter(s => st.className === 'ALL' || s.className === st.className);
-  const monthPrefix = st.month || '';
-  const hasAnyRecap = list.some(s => getStudentAttendanceStats(s.id, monthPrefix).total > 0);
+  const f = getRecapFilterInfo();
+  const hasAnyRecap = list.some(s => getStudentAttendanceStats(s.id, f.month, f.startDate, f.endDate).total > 0);
 
   return `
     <div class="card">
       <div class="card-header">
         <div>
-          <h3 class="card-title">Rekap Kehadiran Siswa ${monthPrefix ? `(Bulan ${monthPrefix})` : '(Seluruh Semester)'}</h3>
-          <p class="card-subtitle">Persentase kehadiran dihitung dari total hari yang diabsen</p>
+          <h3 class="card-title">Rekap Kehadiran Siswa (${escapeHtml(f.label)})</h3>
+          <p class="card-subtitle">Persentase kehadiran dihitung dari total hari yang diabsen pada periode terpilih</p>
         </div>
         <div class="row">
           <button class="btn btn-danger-soft btn-sm" ${hasAnyRecap ? '' : 'disabled'} onclick="deleteAttendanceRecapByFilter()">${icon('trash')} Hapus Rekap</button>
           <button class="btn btn-outline btn-sm" onclick="printAttendanceRecap()">${icon('printer')} Cetak Rekap</button>
-          <button class="btn btn-excel btn-sm" onclick="exportAttendanceToExcel()">${icon('sheet')} Export Excel</button>
+          <button class="btn btn-excel btn-sm" onclick="exportAttendanceToExcel(true)">${icon('sheet')} Export Excel</button>
         </div>
       </div>
 
       <div class="card-body">
         <div class="toolbar">
           <div class="toolbar-group">
+            <label class="form-label">Dari:</label>
+            <input type="date" class="input input-sm" style="width:auto;" value="${escapeHtml(st.startDate)}" title="Tanggal mulai rekap" onchange="setRecapDateRange('startDate', this.value)" />
+            <label class="form-label">s/d:</label>
+            <input type="date" class="input input-sm" style="width:auto;" value="${escapeHtml(st.endDate)}" title="Tanggal akhir rekap" onchange="setRecapDateRange('endDate', this.value)" />
+            <span class="text-muted" style="font-size:12px;">|</span>
             <label class="form-label">Bulan:</label>
-            <input type="month" class="input input-sm" style="width:auto;" value="${st.month}" onchange="window.attendanceViewState.month=this.value; renderCurrentView();" />
-            <button class="btn btn-outline btn-xs" onclick="window.attendanceViewState.month=''; renderCurrentView();">Semua Bulan</button>
+            <input type="month" class="input input-sm" style="width:auto;" value="${escapeHtml(st.month)}" onchange="setRecapMonth(this.value)" />
+            <button type="button" class="btn btn-outline btn-xs" onclick="clearRecapDateFilters()">Semua Periode</button>
             <select class="select select-sm" style="width:auto;" onchange="window.attendanceViewState.className=this.value; renderCurrentView();">
               <option value="ALL" ${st.className === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
               ${classes.map(c => `<option value="${escapeHtml(c)}" ${st.className === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
@@ -228,7 +282,7 @@ function renderRecapAttendanceTab(classes) {
             </thead>
             <tbody>
               ${list.map((s, idx) => {
-                const stat = getStudentAttendanceStats(s.id, monthPrefix);
+                const stat = getStudentAttendanceStats(s.id, f.month, f.startDate, f.endDate);
                 const color = stat.percent >= 85 ? '#059669' : stat.percent >= 70 ? '#d97706' : '#dc2626';
                 return `
                   <tr>
@@ -263,21 +317,20 @@ function renderRecapAttendanceTab(classes) {
 
 function deleteAttendanceRecapByFilter() {
   const st = window.attendanceViewState;
-  const monthPrefix = st.month || '';
+  const f = getRecapFilterInfo();
   const classFilter = st.className || 'ALL';
   const targetStudents = appState.students.filter(s => classFilter === 'ALL' || s.className === classFilter);
   const targetIds = new Set(targetStudents.map(s => s.id));
 
-  const periodText = monthPrefix ? `Bulan ${monthPrefix}` : 'Seluruh Semester';
   const classText = classFilter === 'ALL' ? 'Semua Kelas' : `Kelas ${classFilter}`;
 
   confirmAction(
     'Hapus Rekap Absensi',
-    `Yakin ingin menghapus seluruh data rekapan absensi untuk ${periodText} (${classText})? Tindakan ini tidak dapat dibatalkan.`,
+    `Yakin ingin menghapus seluruh data rekapan absensi untuk ${f.label} (${classText})? Tindakan ini tidak dapat dibatalkan.`,
     () => {
       let removedCount = 0;
       Object.keys(appState.attendance).forEach(dateKey => {
-        if (monthPrefix && !dateKey.startsWith(monthPrefix)) return;
+        if (!matchesAttendanceDateFilter(dateKey, f)) return;
         const dayMap = appState.attendance[dateKey];
         if (!dayMap) return;
         Object.keys(dayMap).forEach(stuId => {
@@ -294,7 +347,7 @@ function deleteAttendanceRecapByFilter() {
       saveState();
       showToast(
         removedCount > 0
-          ? `Rekap absensi ${periodText} (${classText}) berhasil dihapus (${removedCount} catatan).`
+          ? `Rekap absensi ${f.label} (${classText}) berhasil dihapus (${removedCount} catatan).`
           : 'Tidak ada data absensi pada filter yang dipilih.',
         'info'
       );
@@ -308,16 +361,15 @@ function deleteAttendanceRecapByFilter() {
 function deleteStudentAttendanceRecap(studentId) {
   const stu = appState.students.find(s => s.id === studentId);
   if (!stu) return;
-  const monthPrefix = window.attendanceViewState.month || '';
-  const periodText = monthPrefix ? `Bulan ${monthPrefix}` : 'Seluruh Semester';
+  const f = getRecapFilterInfo();
 
   confirmAction(
     `Hapus Rekap Absensi — ${stu.name}`,
-    `Yakin ingin menghapus seluruh riwayat kehadiran ananda "${stu.name}" untuk ${periodText}?`,
+    `Yakin ingin menghapus seluruh riwayat kehadiran ananda "${stu.name}" untuk ${f.label}?`,
     () => {
       let removedCount = 0;
       Object.keys(appState.attendance).forEach(dateKey => {
-        if (monthPrefix && !dateKey.startsWith(monthPrefix)) return;
+        if (!matchesAttendanceDateFilter(dateKey, f)) return;
         if (appState.attendance[dateKey] && appState.attendance[dateKey][studentId]) {
           delete appState.attendance[dateKey][studentId];
           removedCount++;
@@ -330,7 +382,7 @@ function deleteStudentAttendanceRecap(studentId) {
       saveState();
       showToast(
         removedCount > 0
-          ? `Rekap absensi ${stu.name} (${periodText}) berhasil dihapus.`
+          ? `Rekap absensi ${stu.name} (${f.label}) berhasil dihapus.`
           : 'Tidak ada data absensi untuk dihapus.',
         'info'
       );
@@ -345,10 +397,11 @@ function printAttendanceRecap() {
   const st = window.attendanceViewState;
   const list = appState.students.filter(s => st.className === 'ALL' || s.className === st.className);
   const p = appState.profile;
-  const periodLabel = st.month ? `Bulan ${st.month}` : `Semester ${p.semester} TA ${p.academicYear}`;
+  const f = getRecapFilterInfo();
+  const periodLabel = f.label === 'Seluruh Semester' ? `Semester ${p.semester} TA ${p.academicYear}` : f.label;
 
   const rows = list.map((s, i) => {
-    const stat = getStudentAttendanceStats(s.id, st.month || '');
+    const stat = getStudentAttendanceStats(s.id, f.month, f.startDate, f.endDate);
     return `
       <tr>
         <td class="text-center">${i + 1}</td>

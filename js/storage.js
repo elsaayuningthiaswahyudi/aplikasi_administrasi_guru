@@ -568,11 +568,28 @@ function calculateGradeSummary(gradeRec, subject = '', className = '') {
   };
 }
 
-/* Rekap Kehadiran 1 Siswa (Opsional filter bulan YYYY-MM) */
-function getStudentAttendanceStats(studentId, monthPrefix = '') {
+/* Cek apakah tanggal absensi (YYYY-MM-DD) cocok dengan filter rentang tanggal / bulan */
+function matchesAttendanceDateFilter(dateKey, filter = {}) {
+  const startDate = filter?.startDate || '';
+  const endDate = filter?.endDate || '';
+  const monthPrefix = filter?.month || '';
+  if (startDate || endDate) {
+    if (startDate && dateKey < startDate) return false;
+    if (endDate && dateKey > endDate) return false;
+    return true;
+  }
+  if (monthPrefix) {
+    return dateKey.startsWith(monthPrefix);
+  }
+  return true;
+}
+
+/* Rekap Kehadiran 1 Siswa (Mendukung filter rentang tanggal startDate..endDate atau bulan YYYY-MM) */
+function getStudentAttendanceStats(studentId, monthPrefix = '', startDate = '', endDate = '') {
   const counts = { H: 0, S: 0, I: 0, A: 0, T: 0, total: 0 };
+  const filter = { month: monthPrefix, startDate, endDate };
   Object.keys(appState.attendance).forEach(dateKey => {
-    if (monthPrefix && !dateKey.startsWith(monthPrefix)) return;
+    if (!matchesAttendanceDateFilter(dateKey, filter)) return;
     const rec = appState.attendance[dateKey]?.[studentId];
     if (rec && rec.status && counts[rec.status] !== undefined) {
       counts[rec.status]++;

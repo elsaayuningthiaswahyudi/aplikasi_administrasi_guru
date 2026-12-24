@@ -340,7 +340,105 @@ function createDefaultPortalDb() {
 let portalDb = null;
 let portalActiveSection = 'beranda'; // 'beranda' | 'pesan' | 'masuk'
 let selectedOrderPackage = 'individu_semester';
+let schoolBillingCycle = 'tahun'; // 'tahun' | 'semester'
 let lastCreatedOrder = null;
+
+function getSchoolPricingRows() {
+  const allPkgs = getPackagesList();
+  const sekolahPkgs = allPkgs.filter(p => p.category === 'sekolah');
+  const tierMap = new Map();
+  sekolahPkgs.forEach(p => {
+    const tierKey = p.tier || p.name.split('—')[0].trim();
+    if (!tierMap.has(tierKey)) {
+      tierMap.set(tierKey, { tier: tierKey, capacity: p.capacity || p.period || '-', semester: null, tahun: null });
+    }
+    const entry = tierMap.get(tierKey);
+    if (p.capacity) entry.capacity = p.capacity;
+    if (p.billingCycle === 'tahun' || /tahun/i.test(p.name)) entry.tahun = p;
+    else entry.semester = p;
+  });
+  return Array.from(tierMap.values());
+}
+
+function renderSchoolPricingContent(schoolRows) {
+  const isSemester = schoolBillingCycle === 'semester';
+  const hasBothCycles = schoolRows.some(r => r.semester && r.tahun);
+
+  return `
+    <div class="pricing-group-head school-pricing-head">
+      <div>
+        <h3>2. Paket Sekolah (Lisensi Instansi / Dana BOS)</h3>
+        <p>Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk memantau kelengkapan administrasi seluruh dewan guru dalam satu sistem terintegrasi.</p>
+      </div>
+      ${hasBothCycles ? `
+        <div class="billing-toggle" role="tablist" aria-label="Pilih periode paket sekolah">
+          <button type="button" role="tab" aria-selected="${isSemester ? 'true' : 'false'}" class="billing-toggle-btn ${isSemester ? 'active' : ''}" onclick="setSchoolBillingCycle('semester')">
+            Per Semester
+          </button>
+          <button type="button" role="tab" aria-selected="${!isSemester ? 'true' : 'false'}" class="billing-toggle-btn ${!isSemester ? 'active' : ''}" onclick="setSchoolBillingCycle('tahun')">
+            Per Tahun <span class="billing-toggle-pill">Hemat</span>
+          </button>
+        </div>
+      ` : ''}
+    </div>
+    <div class="grid-3">
+      ${schoolRows.map((row, i) => {
+        const activePkg = isSemester ? (row.semester || row.tahun) : (row.tahun || row.semester);
+        const altPkg = isSemester ? row.tahun : row.semester;
+        if (!activePkg) return '';
+        const isFeatured = activePkg.featured || /menengah/i.test(row.tier) || (schoolRows.length === 3 && i === 1);
+        const durationLabel = (activePkg.billingCycle === 'semester' || /semester/i.test(activePkg.name)) ? '6 Bulan' : '12 Bulan';
+        const badgeLabel = isFeatured
+          ? (isSemester ? 'Paling Populer • BOS' : 'Paling Populer • Hemat')
+          : (activePkg.badge || (isSemester ? 'Lisensi Sekolah • BOS' : 'Hemat Tahunan • BOS'));
+        const periodLabel = durationLabel === '6 Bulan' ? '/ semester (6 bulan)' : '/ tahun (12 bulan • Hemat)';
+        const altLabel = altPkg
+          ? `${durationLabel === '6 Bulan' ? 'Per Tahun (Hemat)' : 'Per Semester'}: ${altPkg.price}`
+          : '';
+        const features = Array.isArray(activePkg.features) && activePkg.features.length > 0
+          ? activePkg.features
+          : [row.capacity];
+
+        return `
+          <div class="pricing-card ${isFeatured ? 'featured' : ''}">
+            <div class="row-between" style="margin-bottom:10px;gap:6px;">
+              <span class="badge ${isFeatured ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(badgeLabel)}</span>
+              <span class="text-muted" style="font-size:12px;font-weight:600;">${escapeHtml(durationLabel)}</span>
+            </div>
+            <h4 style="margin:0 0 6px;font-size:18px;">${escapeHtml(row.tier)}</h4>
+            <div class="pricing-price">${escapeHtml(activePkg.price)}</div>
+            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">${escapeHtml(periodLabel)}</div>
+            ${altLabel ? `<div class="school-alt-price">${escapeHtml(altLabel)}</div>` : '<div style="margin-bottom:8px;"></div>'}
+            <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">${escapeHtml(activePkg.desc || row.capacity)}</p>
+            <ul class="pricing-features">
+              ${features.map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
+            </ul>
+            <div class="pricing-card-actions">
+              <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(activePkg.id)}')">
+                Pesan ${escapeHtml(row.tier)} (${durationLabel === '6 Bulan' ? 'Semester' : 'Tahunan'})
+              </button>
+              ${altPkg ? `
+                <button type="button" class="btn-link-subtle" onclick="showPortalView('pesan', '${escapeHtml(altPkg.id)}')">
+                  Atau pesan ${durationLabel === '6 Bulan' ? 'Per Tahun (Hemat)' : 'Per Semester'} • ${escapeHtml(altPkg.price)}
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function setSchoolBillingCycle(cycle) {
+  schoolBillingCycle = cycle === 'semester' ? 'semester' : 'tahun';
+  const wrap = document.getElementById('school-pricing-group');
+  if (wrap) {
+    wrap.innerHTML = renderSchoolPricingContent(getSchoolPricingRows());
+  } else {
+    renderPortal();
+  }
+}
 
 function loadPortalDb() {
   try {
@@ -684,23 +782,10 @@ function renderPortalHomeSection(loggedInAcc) {
         ${(() => {
           const allPkgs = getPackagesList();
           const individuPkgs = allPkgs.filter(p => (p.category || 'individu') === 'individu');
-          const sekolahPkgs = allPkgs.filter(p => p.category === 'sekolah');
           const facilities = getSchoolFacilities();
           const cfg = portalConfig || loadPortalConfig();
 
-          // Kelompokkan paket sekolah per kategori (Sekolah Kecil, Menengah, Besar) untuk tabel Semester vs Tahunan
-          const tierMap = new Map();
-          sekolahPkgs.forEach(p => {
-            const tierKey = p.tier || p.name.split('—')[0].trim();
-            if (!tierMap.has(tierKey)) {
-              tierMap.set(tierKey, { tier: tierKey, capacity: p.capacity || p.period || '-', semester: null, tahun: null });
-            }
-            const entry = tierMap.get(tierKey);
-            if (p.capacity) entry.capacity = p.capacity;
-            if (p.billingCycle === 'tahun' || /tahun/i.test(p.name)) entry.tahun = p;
-            else entry.semester = p;
-          });
-          const schoolRows = Array.from(tierMap.values());
+          const schoolRows = getSchoolPricingRows();
 
           return `
             <!-- 1. Paket Guru Individu (Lisensi Personal) -->
@@ -736,49 +821,8 @@ function renderPortalHomeSection(loggedInAcc) {
 
             <!-- 2. Paket Sekolah (Lisensi Instansi / Dana BOS) -->
             ${schoolRows.length > 0 ? `
-              <div class="pricing-group" style="margin-top:34px;">
-                <div class="pricing-group-head">
-                  <h3>2. Paket Sekolah (Lisensi Instansi / Dana BOS)</h3>
-                  <p>Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk memantau kelengkapan administrasi seluruh dewan guru dalam satu sistem terintegrasi.</p>
-                </div>
-                <div class="card" style="overflow:hidden;">
-                  <div class="table-wrap">
-                    <table class="school-pricing-table">
-                      <thead>
-                        <tr>
-                          <th>Kategori Paket</th>
-                          <th>Kapasitas Akun</th>
-                          <th>Harga per Semester</th>
-                          <th>Harga per Tahun (Hemat)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${schoolRows.map(row => `
-                          <tr>
-                            <td><strong>${escapeHtml(row.tier)}</strong></td>
-                            <td>${escapeHtml(row.capacity)}</td>
-                            <td>
-                              ${row.semester ? `
-                                <div class="school-price-cell">
-                                  <span class="school-price-val">${escapeHtml(row.semester.price)}</span>
-                                  <button class="btn btn-outline btn-xs" onclick="showPortalView('pesan', '${escapeHtml(row.semester.id)}')">Pesan Semester</button>
-                                </div>
-                              ` : '-'}
-                            </td>
-                            <td>
-                              ${row.tahun ? `
-                                <div class="school-price-cell">
-                                  <span class="school-price-val primary">${escapeHtml(row.tahun.price)}</span>
-                                  <button class="btn btn-primary btn-xs" onclick="showPortalView('pesan', '${escapeHtml(row.tahun.id)}')">Pesan Tahunan</button>
-                                </div>
-                              ` : '-'}
-                            </td>
-                          </tr>
-                        `).join('')}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+              <div id="school-pricing-group" class="pricing-group" style="margin-top:34px;">
+                ${renderSchoolPricingContent(schoolRows)}
               </div>
             ` : ''}
 

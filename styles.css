@@ -1526,43 +1526,101 @@ table.report-table th {
   color: var(--text-muted);
 }
 
-.school-pricing-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13.5px;
+.school-pricing-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.school-pricing-table thead th {
+.school-pricing-head > div:first-child {
+  flex: 1;
+  min-width: 260px;
+}
+
+.billing-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+.billing-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.billing-toggle-btn:hover {
+  color: var(--primary);
+}
+.billing-toggle-btn.active {
   background: var(--primary);
   color: #ffffff;
-  text-align: left;
-  padding: 13px 16px;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.22);
+}
+.billing-toggle-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
   font-weight: 700;
-  font-size: 13px;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
 }
-.school-pricing-table tbody td {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
+.billing-toggle-btn.active .billing-toggle-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
-.school-pricing-table tbody tr:last-child td {
-  border-bottom: none;
+
+.school-alt-price {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-tint);
+  border: 1px solid #ccfbf1;
+  border-radius: 7px;
+  padding: 4px 9px;
+  margin-bottom: 12px;
+  display: inline-block;
+  align-self: flex-start;
 }
-.school-pricing-table tbody tr:hover {
-  background: var(--surface-alt);
-}
-.school-price-cell {
+
+.pricing-card-actions {
+  margin-top: auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  gap: 7px;
 }
-.school-price-val {
-  font-size: 16px;
-  font-weight: 800;
-  color: var(--text);
+
+.btn-link-subtle {
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: center;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.school-price-val.primary {
+.btn-link-subtle:hover {
   color: var(--primary);
+  background: var(--primary-tint);
 }
 
 .school-facilities-list {

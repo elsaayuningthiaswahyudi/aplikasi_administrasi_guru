@@ -183,11 +183,21 @@ function openStudentModal(studentId = null) {
                 <button type="button" id="stu-photo-upload-btn" class="btn btn-outline btn-xs" onclick="document.getElementById('stu-photo-file').click()">
                   ${icon('upload')} ${window.studentModalPhotoDraft ? 'Ganti Foto' : 'Upload Foto Siswa'}
                 </button>
+                <button type="button" class="btn btn-primary btn-xs" onclick="startStudentModalCamera()">
+                  ${icon('camera')} Ambil dari Kamera
+                </button>
                 <button type="button" id="stu-photo-remove-btn" class="btn btn-danger-soft btn-xs ${window.studentModalPhotoDraft ? '' : 'hidden'}" onclick="removeStudentModalPhoto()">
                   ${icon('trash')} Hapus Foto
                 </button>
               </div>
               <input id="stu-photo-file" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleStudentPhotoUpload(event)" />
+            </div>
+          </div>
+          <div id="stu-cam-box" class="stu-cam-box hidden">
+            <video id="stu-cam-video" autoplay muted playsinline></video>
+            <div class="row" style="justify-content:center;gap:8px;margin-top:8px;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="captureStudentModalCamera()">${icon('camera')} Jepret Foto Wajah</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="stopStudentModalCamera()">Batal Kamera</button>
             </div>
           </div>
         </div>
@@ -321,7 +331,11 @@ function saveStudentModal(e, studentId) {
 
   if (studentId) {
     const idx = appState.students.findIndex(s => s.id === studentId);
-    if (idx !== -1) appState.students[idx] = { ...appState.students[idx], ...payload };
+    if (idx !== -1) {
+      const photoChanged = (appState.students[idx].photo || '') !== (payload.photo || '');
+      appState.students[idx] = { ...appState.students[idx], ...payload };
+      if (photoChanged) delete appState.students[idx].faceDescriptor;
+    }
     showToast(`Data siswa ${payload.name} diperbarui.`, 'success');
   } else {
     appState.students.push({ id: generateId('stu'), ...payload });

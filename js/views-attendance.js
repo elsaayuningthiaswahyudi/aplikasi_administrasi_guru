@@ -16,15 +16,22 @@ function renderAttendanceView() {
   return `
     <div class="stack">
       <div class="tabs">
-        <button class="tab-btn ${st.tab === 'daily' ? 'active' : ''}" onclick="window.attendanceViewState.tab='daily'; renderCurrentView();">
+        <button class="tab-btn ${st.tab === 'daily' ? 'active' : ''}" onclick="if(typeof stopFaceScanner==='function')stopFaceScanner(false); window.attendanceViewState.tab='daily'; renderCurrentView();">
           ${icon('checkSquare')} Input Absensi Harian
         </button>
-        <button class="tab-btn ${st.tab === 'recap' ? 'active' : ''}" onclick="window.attendanceViewState.tab='recap'; renderCurrentView();">
+        <button class="tab-btn ${st.tab === 'face' ? 'active' : ''}" onclick="window.attendanceViewState.tab='face'; renderCurrentView();">
+          ${icon('camera')} Scan Wajah Siswa
+        </button>
+        <button class="tab-btn ${st.tab === 'recap' ? 'active' : ''}" onclick="if(typeof stopFaceScanner==='function')stopFaceScanner(false); window.attendanceViewState.tab='recap'; renderCurrentView();">
           ${icon('fileText')} Rekap Absensi Bulanan / Semester
         </button>
       </div>
 
-      ${st.tab === 'daily' ? renderDailyAttendanceTab(classes) : renderRecapAttendanceTab(classes)}
+      ${st.tab === 'daily'
+        ? renderDailyAttendanceTab(classes)
+        : st.tab === 'face'
+          ? renderFaceAttendanceTab(classes)
+          : renderRecapAttendanceTab(classes)}
     </div>
   `;
 }

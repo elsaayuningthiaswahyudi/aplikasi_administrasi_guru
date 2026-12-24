@@ -17,6 +17,7 @@ const VIEW_META = {
 };
 
 function navigateTo(viewName) {
+  if (typeof stopFaceScanner === 'function') stopFaceScanner(false);
   if (!VIEW_META[viewName]) viewName = 'dashboard';
   currentView = viewName;
 

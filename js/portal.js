@@ -556,6 +556,7 @@ function generateOrderCode() {
    NAVIGASI PORTAL HALAMAN DEPAN
    ============================================================================ */
 function showPortalView(section = 'beranda', packageId = null) {
+  if (typeof stopFaceScanner === 'function') stopFaceScanner(false);
   loadPortalConfig();
   loadPortalDb();
   portalActiveSection = section;

@@ -122,12 +122,12 @@ function buildStudentReportHtml(student) {
 
   const gradeRows = appState.subjects.map((subj, idx) => {
     const rec = appState.grades[`${subj}__${student.id}`] || {};
-    const sum = calculateGradeSummary(rec);
+    const sum = calculateGradeSummary(rec, subj, student.className);
     return `
       <tr>
         <td class="text-center">${idx + 1}</td>
         <td><strong>${escapeHtml(subj)}</strong></td>
-        <td class="text-center">${p.kkm}</td>
+        <td class="text-center">${sum.kkm}</td>
         <td class="text-center">${sum.avgDaily ?? '-'}</td>
         <td class="text-center">${sum.uts ?? '-'}</td>
         <td class="text-center">${sum.uas ?? '-'}</td>

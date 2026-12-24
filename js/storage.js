@@ -112,6 +112,7 @@ function createEmptyState() {
       teacherName: '',
       teacherNip: '',
       teacherRole: 'Wali Kelas & Guru Mata Pelajaran',
+      teacherPhoto: '',
       mainSubject: 'Matematika',
       schoolName: '',
       schoolNpsn: '',
@@ -124,7 +125,8 @@ function createEmptyState() {
       kkm: 75,
       weightDaily: 40,
       weightUts: 30,
-      weightUas: 30
+      weightUas: 30,
+      gradingRules: []
     },
     subjects: ['Matematika', 'Bahasa Indonesia', 'IPA'],
     students: [],
@@ -266,6 +268,7 @@ function createDemoState() {
       teacherName: 'Ibu Siti Rahmawati, S.Pd.',
       teacherNip: '19880514 201503 2 004',
       teacherRole: 'Wali Kelas VII-A & Guru Matematika',
+      teacherPhoto: '',
       mainSubject: 'Matematika',
       schoolName: 'SMP Negeri 1 Harapan Nusantara',
       schoolNpsn: '20219876',
@@ -278,7 +281,11 @@ function createDemoState() {
       kkm: 75,
       weightDaily: 40,
       weightUts: 30,
-      weightUas: 30
+      weightUas: 30,
+      gradingRules: [
+        { id: 'rule_demo_1', className: 'VII-A', subject: 'Matematika', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 },
+        { id: 'rule_demo_2', className: 'VII-A', subject: 'IPA', kkm: 78, weightDaily: 35, weightUts: 30, weightUas: 35 }
+      ]
     },
     subjects: ['Matematika', 'IPA', 'Bahasa Indonesia'],
     students,
@@ -398,16 +405,81 @@ function saveState(showIndicator = true) {
   }
 }
 
+/* Helper Inisial Nama Guru untuk Avatar */
+function getTeacherInitials(name) {
+  const cleaned = String(name || '')
+    .replace(/\b(ibu|bpk|bapak|drs|dr|prof|hj|h)\.?\s+/gi, '')
+    .replace(/,.*$/, '')
+    .trim();
+  if (!cleaned) return 'GR';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 /* Helper Daftar Kelas Unik */
 function getUniqueClasses() {
   const set = new Set();
   appState.students.forEach(s => { if (s.className) set.add(s.className.trim()); });
   appState.schedule.forEach(s => { if (s.className) set.add(s.className.trim()); });
+  const rules = Array.isArray(appState.profile?.gradingRules) ? appState.profile.gradingRules : [];
+  rules.forEach(r => {
+    if (r.className && !/^semua/i.test(r.className.trim())) set.add(r.className.trim());
+  });
   return Array.from(set).sort();
 }
 
-/* Kalkulasi Nilai Siswa untuk 1 Mapel */
-function calculateGradeSummary(gradeRec) {
+/* Ambil Aturan KKM & Bobot berdasarkan Kelas & Mata Pelajaran (fallback ke standar profil) */
+function getGradingRule(subject = '', className = '') {
+  const p = appState.profile || {};
+  const fallback = {
+    kkm: Number(p.kkm) || 75,
+    weightDaily: Number(p.weightDaily) || 40,
+    weightUts: Number(p.weightUts) || 30,
+    weightUas: Number(p.weightUas) || 30,
+    isCustom: false
+  };
+  const rules = Array.isArray(p.gradingRules) ? p.gradingRules : [];
+  if (rules.length === 0) return fallback;
+
+  const normSubj = String(subject || '').trim().toLowerCase();
+  const normCls = String(className || '').trim().toLowerCase();
+  const isAllCls = !normCls || normCls === 'all' || normCls === 'semua kelas';
+
+  let matched = null;
+  if (normSubj && !isAllCls) {
+    matched = rules.find(r =>
+      String(r.subject || '').trim().toLowerCase() === normSubj &&
+      String(r.className || '').trim().toLowerCase() === normCls
+    );
+  }
+  if (!matched && normSubj) {
+    matched = rules.find(r =>
+      String(r.subject || '').trim().toLowerCase() === normSubj &&
+      (!r.className || /^semua/i.test(String(r.className).trim()))
+    );
+  }
+  if (!matched && !isAllCls) {
+    matched = rules.find(r =>
+      String(r.className || '').trim().toLowerCase() === normCls &&
+      (!r.subject || /^semua/i.test(String(r.subject).trim()))
+    );
+  }
+  if (!matched) return fallback;
+
+  return {
+    kkm: Number(matched.kkm) >= 0 ? Number(matched.kkm) : fallback.kkm,
+    weightDaily: Number(matched.weightDaily) >= 0 ? Number(matched.weightDaily) : fallback.weightDaily,
+    weightUts: Number(matched.weightUts) >= 0 ? Number(matched.weightUts) : fallback.weightUts,
+    weightUas: Number(matched.weightUas) >= 0 ? Number(matched.weightUas) : fallback.weightUas,
+    isCustom: true,
+    className: matched.className,
+    subject: matched.subject
+  };
+}
+
+/* Kalkulasi Nilai Siswa untuk 1 Mapel & Kelas */
+function calculateGradeSummary(gradeRec, subject = '', className = '') {
   const g = gradeRec || {};
   const nhValues = [g.nh1, g.nh2, g.nh3, g.nh4]
     .map(v => (v === '' || v === null || v === undefined ? null : Number(v)))
@@ -421,9 +493,10 @@ function calculateGradeSummary(gradeRec) {
   const uas = (g.uas === '' || g.uas === null || g.uas === undefined || Number.isNaN(Number(g.uas))) ? null : Number(g.uas);
   const praktik = (g.praktik === '' || g.praktik === null || g.praktik === undefined || Number.isNaN(Number(g.praktik))) ? null : Number(g.praktik);
 
-  const wD = Number(appState.profile.weightDaily) || 40;
-  const wUts = Number(appState.profile.weightUts) || 30;
-  const wUas = Number(appState.profile.weightUas) || 30;
+  const rule = getGradingRule(subject, className);
+  const wD = rule.weightDaily;
+  const wUts = rule.weightUts;
+  const wUas = rule.weightUas;
 
   let weightedSum = 0;
   let totalWeight = 0;
@@ -432,7 +505,7 @@ function calculateGradeSummary(gradeRec) {
   if (uas !== null) { weightedSum += uas * wUas; totalWeight += wUas; }
 
   const finalScore = totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 10) / 10 : null;
-  const kkm = Number(appState.profile.kkm) || 75;
+  const kkm = rule.kkm;
 
   let predicate = '-';
   let status = 'Belum Dinilai';
@@ -461,7 +534,11 @@ function calculateGradeSummary(gradeRec) {
     finalScore,
     predicate,
     status,
-    statusBadge
+    statusBadge,
+    kkm,
+    weightDaily: wD,
+    weightUts: wUts,
+    weightUas: wUas
   };
 }
 
@@ -509,7 +586,7 @@ function generateAttendanceWaMessage(student, dateIso, statusCode, note) {
 
 function generateGradeWaMessage(student, subject, gradeRec) {
   const p = appState.profile;
-  const sum = calculateGradeSummary(gradeRec);
+  const sum = calculateGradeSummary(gradeRec, subject, student.className);
   const parentName = student.parentName || 'Bapak/Ibu Orang Tua/Wali';
   const noteLine = gradeRec?.note ? `\nCatatan Guru: ${gradeRec.note}` : '';
 
@@ -527,7 +604,7 @@ function generateFullReportWaMessage(student) {
   appState.subjects.forEach(subj => {
     const rec = appState.grades[`${subj}__${student.id}`];
     if (rec) {
-      const s = calculateGradeSummary(rec);
+      const s = calculateGradeSummary(rec, subj, student.className);
       if (s.finalScore !== null) {
         gradeLines += `• ${subj}: *${s.finalScore}* (${s.predicate} / ${s.status}) [Harian: ${s.avgDaily ?? '-'}, UTS: ${s.uts ?? '-'}, UAS: ${s.uas ?? '-'}]\n`;
       }

@@ -58,10 +58,18 @@ function updateSidebarSummary() {
   const p = appState.profile;
   const card = document.getElementById('sidebar-profile-card');
   if (card) {
+    const initials = typeof getTeacherInitials === 'function' ? getTeacherInitials(p.teacherName) : 'GR';
     card.innerHTML = `
-      <div class="spc-teacher">${escapeHtml(p.teacherName || 'Isi Nama Guru →')}</div>
-      <div class="spc-school">${escapeHtml(p.schoolName || 'Isi Nama Sekolah')}</div>
-      <div class="spc-meta">TA ${escapeHtml(p.academicYear || '-')} • Sem. ${escapeHtml(p.semester || '-')}</div>
+      <div class="spc-row">
+        <div class="spc-avatar">
+          ${p.teacherPhoto ? `<img src="${escapeHtml(p.teacherPhoto)}" alt="Foto Guru" />` : `<span>${escapeHtml(initials)}</span>`}
+        </div>
+        <div class="spc-info">
+          <div class="spc-teacher">${escapeHtml(p.teacherName || 'Isi Nama Guru →')}</div>
+          <div class="spc-school">${escapeHtml(p.schoolName || 'Isi Nama Sekolah')}</div>
+          <div class="spc-meta">TA ${escapeHtml(p.academicYear || '-')} • Sem. ${escapeHtml(p.semester || '-')}</div>
+        </div>
+      </div>
     `;
   }
   const badge = document.getElementById('badge-students');

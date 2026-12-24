@@ -136,7 +136,7 @@ function buildGradesAoa(filterSubject = null) {
   subjects.forEach(subj => {
     appState.students.forEach(s => {
       const rec = appState.grades[`${subj}__${s.id}`] || {};
-      const sum = calculateGradeSummary(rec);
+      const sum = calculateGradeSummary(rec, subj, s.className);
       rows.push([
         no++, subj, s.nis || '', s.name, s.className,
         rec.nh1 ?? '', rec.nh2 ?? '', rec.nh3 ?? '', rec.nh4 ?? '',
@@ -291,7 +291,7 @@ function exportStudentReportExcel(studentId) {
     ['Mata Pelajaran', 'Rata NH', 'UTS', 'UAS', 'Praktik', 'Nilai Akhir', 'Predikat', 'Status'],
     ...appState.subjects.map(subj => {
       const rec = appState.grades[`${subj}__${s.id}`] || {};
-      const sum = calculateGradeSummary(rec);
+      const sum = calculateGradeSummary(rec, subj, s.className);
       return [subj, sum.avgDaily ?? '-', sum.uts ?? '-', sum.uas ?? '-', sum.praktik ?? '-', sum.finalScore ?? '-', sum.predicate, sum.status];
     }),
     [],

@@ -18,11 +18,13 @@ function renderGradesView() {
 
   const students = appState.students.filter(s => cls === 'ALL' || s.className === cls);
 
+  const activeRule = getGradingRule(subj, cls === 'ALL' ? '' : cls);
+
   // Hitung skor akhir & ranking
   const rowsData = students.map(student => {
     const key = `${subj}__${student.id}`;
     const rec = appState.grades[key] || {};
-    const sum = calculateGradeSummary(rec);
+    const sum = calculateGradeSummary(rec, subj, student.className);
     return { student, key, rec, sum };
   });
 
@@ -50,7 +52,7 @@ function renderGradesView() {
           <div>
             <div class="stat-label">Mata Pelajaran Aktif</div>
             <div class="stat-value" style="font-size:19px;">${escapeHtml(subj)}</div>
-            <div class="stat-desc">KKM: ${p.kkm} • Bobot ${p.weightDaily}/${p.weightUts}/${p.weightUas}%</div>
+            <div class="stat-desc">KKM: ${activeRule.kkm} • Bobot ${activeRule.weightDaily}/${activeRule.weightUts}/${activeRule.weightUas}%</div>
           </div>
           <div class="stat-icon indigo">${ICONS.award}</div>
         </div>
@@ -66,7 +68,7 @@ function renderGradesView() {
           <div>
             <div class="stat-label">Tuntas KKM</div>
             <div class="stat-value" style="color:var(--success);">${tuntasCount}</div>
-            <div class="stat-desc">Nilai Akhir ≥ ${p.kkm}</div>
+            <div class="stat-desc">Nilai Akhir ≥ ${activeRule.kkm}</div>
           </div>
           <div class="stat-icon green">${ICONS.checkSquare}</div>
         </div>
@@ -74,7 +76,7 @@ function renderGradesView() {
           <div>
             <div class="stat-label">Perlu Remedial</div>
             <div class="stat-value" style="color:var(--danger);">${remedialCount}</div>
-            <div class="stat-desc">Nilai Akhir &lt; ${p.kkm}</div>
+            <div class="stat-desc">Nilai Akhir &lt; ${activeRule.kkm}</div>
           </div>
           <div class="stat-icon rose">${ICONS.alert}</div>
         </div>
@@ -107,7 +109,7 @@ function renderGradesView() {
                 ${classes.map(c => `<option value="${escapeHtml(c)}" ${c === cls ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
               </select>
             </div>
-            <div class="form-hint">Bobot: Harian ${p.weightDaily}% • UTS ${p.weightUts}% • UAS ${p.weightUas}% (<a href="#" onclick="event.preventDefault();navigateTo('profile');">ubah di Profil</a>)</div>
+            <div class="form-hint">Bobot: Harian ${activeRule.weightDaily}% • UTS ${activeRule.weightUts}% • UAS ${activeRule.weightUas}% (KKM ${activeRule.kkm}${activeRule.isCustom ? ' • Khusus' : ''}) (<a href="#" onclick="event.preventDefault();navigateTo('profile');">ubah di Profil</a>)</div>
           </div>
 
           ${students.length === 0 ? `
@@ -231,7 +233,7 @@ function printGradesTable() {
 
   const rows = students.map((s, i) => {
     const rec = appState.grades[`${subj}__${s.id}`] || {};
-    const sum = calculateGradeSummary(rec);
+    const sum = calculateGradeSummary(rec, subj, s.className);
     return `
       <tr>
         <td class="text-center">${i + 1}</td>

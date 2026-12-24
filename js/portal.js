@@ -454,7 +454,7 @@ function renderSchoolPricingContent(schoolRows) {
           : [row.capacity];
 
         return `
-          <div class="pricing-card ${isFeatured ? 'featured' : ''}">
+          <div class="pricing-card">
             <div class="pricing-card-top">
               <span class="badge ${isFeatured ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(badgeLabel)}</span>
               <span class="pricing-duration">${escapeHtml(durationLabel)}</span>
@@ -469,7 +469,7 @@ function renderSchoolPricingContent(schoolRows) {
               ${features.map(ft => `<li><span class="check-dot" aria-hidden="true">✓</span><span>${escapeHtml(ft)}</span></li>`).join('')}
             </ul>
             <div class="pricing-card-actions">
-              <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(activePkg.id)}')">
+              <button class="btn btn-outline btn-block pricing-cta-btn" onclick="showPortalView('pesan', '${escapeHtml(activePkg.id)}')">
                 Pesan ${escapeHtml(row.tier)} (${durationLabel === '6 Bulan' ? 'Semester' : 'Tahunan'})
               </button>
               ${altPkg ? `
@@ -1122,7 +1122,7 @@ function renderPortalHomeSection(loggedInAcc) {
                 ${individuPkgs.map((pkg, i) => {
                   const isFeatured = pkg.featured || pkg.id === 'individu_semester' || (individuPkgs.length === 3 && i === 1);
                   return `
-                    <div class="pricing-card ${isFeatured ? 'featured' : ''}">
+                    <div class="pricing-card">
                       <div class="pricing-card-top">
                         <span class="badge ${isFeatured ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(pkg.badge || pkg.duration || 'Personal')}</span>
                         ${pkg.duration ? `<span class="pricing-duration">${escapeHtml(pkg.duration)}</span>` : ''}
@@ -1136,7 +1136,7 @@ function renderPortalHomeSection(loggedInAcc) {
                         ${(pkg.features || []).map(ft => `<li><span class="check-dot" aria-hidden="true">✓</span><span>${escapeHtml(ft)}</span></li>`).join('')}
                       </ul>
                       <div class="pricing-card-actions">
-                        <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(pkg.id)}')">
+                        <button class="btn btn-outline btn-block pricing-cta-btn" onclick="showPortalView('pesan', '${escapeHtml(pkg.id)}')">
                           Pesan ${escapeHtml(pkg.name)}
                         </button>
                       </div>

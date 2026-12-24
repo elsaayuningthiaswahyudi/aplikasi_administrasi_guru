@@ -1511,6 +1511,91 @@ table.report-table th {
   flex: 1;
 }
 
+.pricing-group-head {
+  margin-bottom: 16px;
+}
+.pricing-group-head h3 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  color: var(--primary);
+  font-weight: 800;
+}
+.pricing-group-head p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.school-pricing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.school-pricing-table thead th {
+  background: var(--primary);
+  color: #ffffff;
+  text-align: left;
+  padding: 13px 16px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.school-pricing-table tbody td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.school-pricing-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.school-pricing-table tbody tr:hover {
+  background: var(--surface-alt);
+}
+.school-price-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.school-price-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+.school-price-val.primary {
+  color: var(--primary);
+}
+
+.school-facilities-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.trial-callout-box {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-left: 5px solid var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.trial-callout-text {
+  font-size: 13.5px;
+  color: #134e4a;
+  line-height: 1.6;
+  flex: 1;
+  min-width: 240px;
+}
+
 .portal-order-grid {
   display: grid;
   grid-template-columns: 1.4fr 1fr;

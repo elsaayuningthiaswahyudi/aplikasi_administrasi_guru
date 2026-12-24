@@ -126,9 +126,11 @@ function createEmptyState() {
       weightDaily: 40,
       weightUts: 30,
       weightUas: 30,
-      activeStandardId: 'std_default_1',
-      defaultStandards: [
-        { id: 'std_default_1', name: 'Standar Kurikulum Merdeka', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 }
+      standardComponents: [
+        { id: 'std_kkm', key: 'kkm', label: 'KKM / KKTP', type: 'score', value: 75 },
+        { id: 'std_daily', key: 'daily', label: 'Nilai Harian', type: 'weight', value: 40 },
+        { id: 'std_uts', key: 'uts', label: 'UTS', type: 'weight', value: 30 },
+        { id: 'std_uas', key: 'uas', label: 'UAS', type: 'weight', value: 30 }
       ],
       gradingRules: []
     },
@@ -286,10 +288,11 @@ function createDemoState() {
       weightDaily: 40,
       weightUts: 30,
       weightUas: 30,
-      activeStandardId: 'std_default_1',
-      defaultStandards: [
-        { id: 'std_default_1', name: 'Standar Kurikulum Merdeka', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 },
-        { id: 'std_default_2', name: 'Standar Mapel Eksakta / MIPA', kkm: 78, weightDaily: 35, weightUts: 30, weightUas: 35 }
+      standardComponents: [
+        { id: 'std_kkm', key: 'kkm', label: 'KKM / KKTP', type: 'score', value: 75 },
+        { id: 'std_daily', key: 'daily', label: 'Nilai Harian', type: 'weight', value: 40 },
+        { id: 'std_uts', key: 'uts', label: 'UTS', type: 'weight', value: 30 },
+        { id: 'std_uas', key: 'uas', label: 'UAS', type: 'weight', value: 30 }
       ],
       gradingRules: [
         { id: 'rule_demo_1', className: 'VII-A', subject: 'Matematika', kkm: 75, weightDaily: 40, weightUts: 30, weightUas: 30 },
@@ -436,6 +439,20 @@ function getUniqueClasses() {
     if (r.className && !/^semua/i.test(r.className.trim())) set.add(r.className.trim());
   });
   return Array.from(set).sort();
+}
+
+/* Helper Komponen Standar Penilaian Umum (Bisa diedit labelnya & ditambah komponen baru) */
+function getStandardComponents() {
+  const p = appState?.profile || {};
+  if (!Array.isArray(p.standardComponents) || p.standardComponents.length === 0) {
+    p.standardComponents = [
+      { id: 'std_kkm', key: 'kkm', label: 'KKM / KKTP', type: 'score', value: Number(p.kkm ?? 75) },
+      { id: 'std_daily', key: 'daily', label: 'Nilai Harian', type: 'weight', value: Number(p.weightDaily ?? 40) },
+      { id: 'std_uts', key: 'uts', label: 'UTS', type: 'weight', value: Number(p.weightUts ?? 30) },
+      { id: 'std_uas', key: 'uas', label: 'UAS', type: 'weight', value: Number(p.weightUas ?? 30) }
+    ];
+  }
+  return p.standardComponents;
 }
 
 /* Ambil Aturan KKM & Bobot berdasarkan Kelas & Mata Pelajaran (fallback ke standar profil) */

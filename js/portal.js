@@ -12,7 +12,7 @@ const DEFAULT_PAYMENT_INFO = {
     imagePath: 'assets/qris-edutech.png',
     downloadName: 'QRIS_edutech_SiAdmin_Guru.png'
   },
-  bosNote: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan Dana BOS.'
+  bosNote: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan administrasi sekolah.'
 };
 
 const DEFAULT_SCHOOL_FACILITIES = [
@@ -33,8 +33,8 @@ const DEFAULT_SCHOOL_FACILITIES = [
     desc: 'Termasuk sesi panduan penggunaan aplikasi bagi dewan guru.'
   },
   {
-    title: 'Administrasi Pembayaran BOS',
-    desc: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan Dana BOS.'
+    title: 'Administrasi Pembayaran Resmi',
+    desc: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan administrasi sekolah.'
   }
 ];
 
@@ -98,13 +98,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Semester (6 Bulan)',
     price: 'Rp499.000',
     period: 'Hingga 20 Guru + 1 Admin / Kepsek',
-    badge: 'Lisensi Sekolah • BOS',
+    badge: 'Lisensi Sekolah',
     desc: 'Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk hingga 20 guru selama 1 semester.',
     features: [
       'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring kelengkapan administrasi guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   },
   {
@@ -117,13 +117,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Tahun (12 Bulan)',
     price: 'Rp899.000',
     period: 'Hingga 20 Guru + 1 Admin / Kepsek',
-    badge: 'Hemat Tahunan • BOS',
+    badge: 'Hemat Tahunan',
     desc: 'Lisensi tahunan hemat untuk sekolah kecil hingga 20 guru + 1 Admin/Kepsek selama 1 tahun ajaran penuh.',
     features: [
       'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah (1 Tahun)',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring kelengkapan administrasi guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   },
   {
@@ -136,13 +136,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Semester (6 Bulan)',
     price: 'Rp899.000',
     period: 'Hingga 40 Guru + 2 Admin / Kepsek',
-    badge: 'Lisensi Sekolah • BOS',
+    badge: 'Lisensi Sekolah',
     desc: 'Solusi terpusat bagi sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 semester.',
     features: [
       'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   },
   {
@@ -155,13 +155,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Tahun (12 Bulan)',
     price: 'Rp1.599.000',
     period: 'Hingga 40 Guru + 2 Admin / Kepsek',
-    badge: 'Hemat Tahunan • BOS',
+    badge: 'Hemat Tahunan',
     desc: 'Lisensi tahunan hemat untuk sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 tahun ajaran.',
     features: [
       'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah (1 Tahun)',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   },
   {
@@ -174,13 +174,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Semester (6 Bulan)',
     price: 'Mulai Rp1.399.000',
     period: '> 40 Guru (Custom)',
-    badge: 'Custom Instansi • BOS',
+    badge: 'Custom Instansi',
     desc: 'Untuk sekolah besar (> 40 guru) atau yayasan dengan penyesuaian kapasitas dan fitur khusus per semester.',
     features: [
       'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring kelengkapan administrasi seluruh guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   },
   {
@@ -193,13 +193,13 @@ const DEFAULT_PACKAGES_LIST = [
     duration: 'Per Tahun (12 Bulan)',
     price: 'Mulai Rp2.499.000',
     period: '> 40 Guru (Custom)',
-    badge: 'Custom Tahunan • BOS',
+    badge: 'Custom Tahunan',
     desc: 'Lisensi tahunan hemat untuk sekolah besar (> 40 guru) / yayasan dengan dukungan penuh selama 1 tahun ajaran.',
     features: [
       'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek (1 Tahun)',
       'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
       'Dashboard Monitoring kelengkapan administrasi seluruh guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
     ]
   }
 ];
@@ -224,6 +224,50 @@ function createDefaultPortalConfig() {
   };
 }
 
+function stripBosPhrases(text) {
+  if (typeof text !== 'string') return text;
+  return text
+    .replace(/\s*\/\s*Dana\s+BOS/gi, '')
+    .replace(/\s*•\s*Dana\s+BOS/gi, '')
+    .replace(/\s*•\s*BOS\b/gi, '')
+    .replace(/\buntuk kebutuhan pelaporan Dana\s+BOS\b/gi, 'untuk kebutuhan pelaporan administrasi sekolah')
+    .replace(/\bAdministrasi Pembayaran\s+BOS\b/gi, 'Administrasi Pembayaran Resmi')
+    .replace(/\bPembayaran Dana\s+BOS\b/gi, 'Pembayaran Instansi')
+    .replace(/\s*\bDana\s+BOS\b/gi, '')
+    .replace(/\s*\bBOS\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim();
+}
+
+function sanitizePortalConfig(cfg) {
+  if (!cfg) return cfg;
+  return {
+    ...cfg,
+    payment: {
+      ...(cfg.payment || {}),
+      bosNote: stripBosPhrases(cfg.payment?.bosNote || '')
+    },
+    schoolFacilities: Array.isArray(cfg.schoolFacilities)
+      ? cfg.schoolFacilities.map(f => ({
+          ...f,
+          title: stripBosPhrases(f.title || ''),
+          desc: stripBosPhrases(f.desc || '')
+        }))
+      : cfg.schoolFacilities,
+    packages: Array.isArray(cfg.packages)
+      ? cfg.packages.map(p => ({
+          ...p,
+          name: stripBosPhrases(p.name || ''),
+          badge: stripBosPhrases(p.badge || ''),
+          desc: stripBosPhrases(p.desc || ''),
+          period: stripBosPhrases(p.period || ''),
+          features: Array.isArray(p.features) ? p.features.map(ft => stripBosPhrases(ft)) : p.features
+        }))
+      : cfg.packages
+  };
+}
+
 function loadPortalConfig() {
   try {
     const raw = localStorage.getItem(PORTAL_CONFIG_KEY);
@@ -231,7 +275,7 @@ function loadPortalConfig() {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.packages) && parsed.packages.length > 0) {
         const def = createDefaultPortalConfig();
-        portalConfig = {
+        portalConfig = sanitizePortalConfig({
           adminWa: parsed.adminWa || def.adminWa,
           consultUrl: parsed.consultUrl || def.consultUrl,
           trialNote: parsed.trialNote || def.trialNote,
@@ -245,7 +289,7 @@ function loadPortalConfig() {
             : def.schoolFacilities,
           packages: parsed.packages,
           updatedAt: parsed.updatedAt || def.updatedAt
-        };
+        });
         lastKnownPortalCfgRaw = raw;
         return portalConfig;
       }
@@ -284,7 +328,7 @@ function getPortalAdminWa() {
 
 function consultSchoolViaWa() {
   loadPortalConfig();
-  const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin berkonsultasi mengenai *Paket Sekolah (Lisensi Instansi / Dana BOS)* dan fitur Coba Gratis 7 Hari Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
+  const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin berkonsultasi mengenai *Paket Sekolah (Lisensi Instansi)* dan fitur Coba Gratis 7 Hari Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
   window.open(buildWaLink(getPortalAdminWa(), msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin untuk konsultasi Paket Sekolah...', 'success');
 }
@@ -367,7 +411,7 @@ function renderSchoolPricingContent(schoolRows) {
   return `
     <div class="pricing-group-head school-pricing-head">
       <div>
-        <h3>2. Paket Sekolah (Lisensi Instansi / Dana BOS)</h3>
+        <h3>2. Paket Sekolah (Lisensi Instansi)</h3>
         <p>Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk memantau kelengkapan administrasi seluruh dewan guru dalam satu sistem terintegrasi.</p>
       </div>
       ${hasBothCycles ? `
@@ -389,8 +433,8 @@ function renderSchoolPricingContent(schoolRows) {
         const isFeatured = activePkg.featured || /menengah/i.test(row.tier) || (schoolRows.length === 3 && i === 1);
         const durationLabel = (activePkg.billingCycle === 'semester' || /semester/i.test(activePkg.name)) ? '6 Bulan' : '12 Bulan';
         const badgeLabel = isFeatured
-          ? (isSemester ? 'Paling Populer • BOS' : 'Paling Populer • Hemat')
-          : (activePkg.badge || (isSemester ? 'Lisensi Sekolah • BOS' : 'Hemat Tahunan • BOS'));
+          ? (isSemester ? 'Paling Populer • Instansi' : 'Paling Populer • Hemat')
+          : (activePkg.badge || (isSemester ? 'Lisensi Sekolah' : 'Hemat Tahunan'));
         const periodLabel = durationLabel === '6 Bulan' ? '/ semester (6 bulan)' : '/ tahun (12 bulan • Hemat)';
         const altLabel = altPkg
           ? `${durationLabel === '6 Bulan' ? 'Per Tahun (Hemat)' : 'Per Semester'}: ${altPkg.price}`
@@ -819,7 +863,7 @@ function renderPortalHomeSection(loggedInAcc) {
               </div>
             </div>
 
-            <!-- 2. Paket Sekolah (Lisensi Instansi / Dana BOS) -->
+            <!-- 2. Paket Sekolah (Lisensi Instansi) -->
             ${schoolRows.length > 0 ? `
               <div id="school-pricing-group" class="pricing-group" style="margin-top:34px;">
                 ${renderSchoolPricingContent(schoolRows)}
@@ -890,8 +934,8 @@ function renderPortalOrderSection() {
       label: `Scan QRIS — ${paymentInfo.qris.merchant}`
     }] : []),
     {
-      value: 'Pembayaran Dana BOS (Kwitansi / Invoice Resmi)',
-      label: 'Pembayaran Dana BOS — Kwitansi / Invoice Resmi (Paket Sekolah)'
+      value: 'Pembayaran Instansi (Kwitansi / Invoice Resmi)',
+      label: 'Pembayaran Instansi — Kwitansi / Invoice Resmi (Paket Sekolah)'
     }
   ];
 
@@ -970,7 +1014,7 @@ function renderPortalOrderSection() {
                       </optgroup>
                     ` : ''}
                     ${sekolahPkgs.length > 0 ? `
-                      <optgroup label="2. Paket Sekolah (Lisensi Instansi / Dana BOS)">
+                      <optgroup label="2. Paket Sekolah (Lisensi Instansi)">
                         ${sekolahPkgs.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === selectedOrderPackage ? 'selected' : ''}>${escapeHtml(p.name)} — ${escapeHtml(p.price)} (${escapeHtml(p.period)})</option>`).join('')}
                       </optgroup>
                     ` : ''}
@@ -1080,7 +1124,7 @@ function renderPortalOrderSection() {
               </div>
               <div class="payment-note">
                 Setelah melakukan pembayaran via rekening di atas atau QRIS, kirim pesanan lalu klik <strong>Konfirmasi via WA Admin</strong> beserta bukti transfer.
-                ${paymentInfo.bosNote ? `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);"><strong>Administrasi Pembayaran BOS:</strong> ${escapeHtml(paymentInfo.bosNote)}</div>` : ''}
+                ${paymentInfo.bosNote ? `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);"><strong>Administrasi Pembayaran Resmi:</strong> ${escapeHtml(paymentInfo.bosNote)}</div>` : ''}
               </div>
             </div>
 
@@ -1574,7 +1618,7 @@ async function syncPortalFromCloud(silent = true) {
 
     if (cloudConfig && Array.isArray(cloudConfig.packages) && cloudConfig.packages.length > 0) {
       const def = createDefaultPortalConfig();
-      const mergedCfg = {
+      const mergedCfg = sanitizePortalConfig({
         adminWa: cloudConfig.adminWa || def.adminWa,
         consultUrl: cloudConfig.consultUrl || def.consultUrl,
         trialNote: cloudConfig.trialNote || def.trialNote,
@@ -1588,7 +1632,7 @@ async function syncPortalFromCloud(silent = true) {
           : def.schoolFacilities,
         packages: cloudConfig.packages,
         updatedAt: cloudConfig.updatedAt || def.updatedAt
-      };
+      });
       const nextCfgRaw = JSON.stringify(mergedCfg);
       if (nextCfgRaw !== lastKnownPortalCfgRaw) {
         portalConfig = mergedCfg;

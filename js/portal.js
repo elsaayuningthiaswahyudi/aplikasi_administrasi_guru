@@ -718,80 +718,167 @@ function renderPortalHomeSection(loggedInAcc) {
       <div class="portal-container portal-hero-grid">
         <div class="portal-hero-copy">
           <span class="portal-pill">
-            <span class="pill-dot" aria-hidden="true"></span>
-            Administrasi Guru Digital • Siap Pakai
+            <svg class="pill-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2l2.2 6.4L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.6L12 2zm7.5 13l1 2.8 2.8 1-2.8 1-1 2.7-1-2.7-2.7-1 2.7-1 1-2.8z"/>
+            </svg>
+            Solusi Digitalisasi Administrasi Sekolah &amp; Guru
           </span>
           <h1 class="portal-hero-title">
-            Kelola Administrasi Kelas <span class="text-accent-gradient">Lebih Cepat &amp; Rapi</span>
+            Urus Administrasi Mengajar Lebih Cepat, Rapi, &amp; Siap Cetak
           </h1>
           <p class="portal-hero-desc">
-            Satu aplikasi terpadu untuk guru SD, SMP, dan SMA/SMK. Atur absensi, rekap nilai, jurnal mengajar, cetak rapor A4, kirim WhatsApp wali murid, hingga export Excel otomatis.
+            Kelola absensi, jurnal mengajar, daftar nilai, dan perangkat ajar Kurikulum Merdeka dalam satu aplikasi praktis dari HP &amp; laptop. Dirancang khusus untuk guru Indonesia.
           </p>
           <div class="portal-hero-cta">
-            <button class="btn btn-primary portal-btn-lg" onclick="showPortalView('pesan')">
-              Pesan Aplikasi Sekarang
+            <button class="btn btn-primary portal-btn-lg" onclick="${loggedInAcc ? 'enterAppWithAccount(getActiveSessionAccount())' : 'quickDemoLogin()'}">
+              ${loggedInAcc ? 'Buka Dashboard Guru' : 'Coba Gratis 7 Hari'}
             </button>
-            <button class="btn btn-outline portal-btn-lg" onclick="${loggedInAcc ? 'enterAppWithAccount(getActiveSessionAccount())' : "showPortalView('masuk')"}">
-              ${loggedInAcc ? 'Buka Dashboard' : 'Masuk Guru'}
-            </button>
-            <button class="btn btn-wa-soft portal-btn-lg" onclick="contactAdminViaWa()">
-              ${icon('wa')} Hubungi Admin
+            <button class="btn btn-outline portal-btn-lg" onclick="consultSchoolViaWa()">
+              Konsultasi Paket Sekolah
             </button>
           </div>
           <div class="portal-trust-row">
-            <span>✓ Akses HP &amp; Laptop</span>
-            <span>✓ Export Excel 7 Sheet</span>
-            <span>✓ Terhubung WhatsApp</span>
+            <span><strong class="trust-check">✓</strong> Tanpa kartu kredit</span>
+            <span class="trust-sep">•</span>
+            <span>Akses HP &amp; Laptop</span>
+            <span class="trust-sep">•</span>
+            <span>Sesuai Kurikulum Merdeka</span>
+          </div>
+          <div class="portal-rating-row">
+            <svg class="rating-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2.5l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.4l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.5z"/>
+            </svg>
+            <strong>4.9/5</strong>
+            <span>Rating oleh 2.500+ Guru di Indonesia</span>
           </div>
         </div>
 
-        <!-- Preview Card Mockup -->
-        <div class="portal-preview-card">
-          <div class="preview-header">
-            <div class="preview-dots"><span></span><span></span><span></span></div>
-            <span class="preview-badge">Aplikasi Administrasi Guru</span>
-            <span class="preview-live-dot">Aktif</span>
+        <!-- Laptop + Smartphone Interactive Device Showcase -->
+        <div class="hero-device-stage" aria-label="Pratinjau Aplikasi Administrasi Guru di Laptop dan HP">
+          <!-- Floating Feature Pills -->
+          <div class="hero-float-pill float-pill-top">
+            <span class="float-check">✓</span> Kurikulum Merdeka
           </div>
-          <div class="preview-body">
-            <div class="preview-mini-hero">
-              <div>
-                <div class="preview-kicker">Dashboard Guru</div>
-                <div class="preview-teacher">Ibu Siti Rahmawati, S.Pd.</div>
-                <div class="preview-school">SMPN 1 Harapan Nusantara • TA 2026/2027</div>
+          <div class="hero-float-pill float-pill-mid">
+            <span class="float-check">✓</span> Jurnal Mengajar
+          </div>
+          <div class="hero-float-pill float-pill-low">
+            <span class="float-check">✓</span> Rekap Nilai Otomatis
+          </div>
+
+          <!-- Realistic Laptop Mockup -->
+          <div class="hero-laptop" onclick="quickDemoLogin()" title="Klik untuk mencoba Demo Aplikasi">
+            <div class="laptop-lid">
+              <div class="laptop-cam" aria-hidden="true"></div>
+              <div class="laptop-screen">
+                <!-- Laptop App Topbar -->
+                <div class="mock-topbar">
+                  <div class="mock-brand">
+                    <span class="mock-brand-icon" aria-hidden="true"></span>
+                    <span>Aplikasi Administrasi Guru</span>
+                  </div>
+                  <div class="mock-top-right">
+                    <span class="mock-bell" aria-hidden="true"></span>
+                    <span class="mock-avatar">SR</span>
+                  </div>
+                </div>
+
+                <!-- Laptop App Body -->
+                <div class="mock-body">
+                  <!-- Deep Navy Sidebar -->
+                  <div class="mock-sidebar">
+                    <div class="mock-nav active"><span class="mock-nav-dot"></span>Dashboard</div>
+                    <div class="mock-nav"><span class="mock-nav-dot"></span>Kehadiran</div>
+                    <div class="mock-nav"><span class="mock-nav-dot"></span>Penilaian</div>
+                    <div class="mock-nav"><span class="mock-nav-dot"></span>Jurnal</div>
+                    <div class="mock-nav"><span class="mock-nav-dot"></span>Data Siswa</div>
+                    <div class="mock-nav"><span class="mock-nav-dot"></span>Laporan</div>
+                  </div>
+
+                  <!-- Main Content -->
+                  <div class="mock-main">
+                    <div class="mock-page-title">Dashboard</div>
+                    <div class="mock-kpi-row">
+                      <div class="mock-kpi">
+                        <div class="mock-kpi-label">Total Siswa</div>
+                        <div class="mock-kpi-val navy">35</div>
+                        <div class="mock-kpi-sub">Siswa Aktif</div>
+                      </div>
+                      <div class="mock-kpi">
+                        <div class="mock-kpi-label">Kehadiran</div>
+                        <div class="mock-kpi-val teal">97%</div>
+                        <div class="mock-kpi-sub">Hari Ini</div>
+                      </div>
+                      <div class="mock-kpi">
+                        <div class="mock-kpi-label">Jurnal Mengajar</div>
+                        <div class="mock-kpi-val emerald">Selesai</div>
+                        <div class="mock-kpi-sub">Terupdate</div>
+                      </div>
+                    </div>
+
+                    <div class="mock-bottom-grid">
+                      <!-- Mini Bar Chart -->
+                      <div class="mock-widget">
+                        <div class="mock-widget-title">Absensi Mingguan</div>
+                        <div class="mock-bars" aria-hidden="true">
+                          <span class="bar navy" style="height:68%"></span>
+                          <span class="bar gold" style="height:48%"></span>
+                          <span class="bar navy" style="height:82%"></span>
+                          <span class="bar gold" style="height:60%"></span>
+                          <span class="bar navy" style="height:92%"></span>
+                          <span class="bar gold" style="height:74%"></span>
+                          <span class="bar navy" style="height:86%"></span>
+                          <span class="bar gold" style="height:64%"></span>
+                        </div>
+                      </div>
+
+                      <!-- Mini Attendance List + Export Pills -->
+                      <div class="mock-widget">
+                        <div class="mock-widget-title">Rekap Kehadiran</div>
+                        <div class="mock-mini-list">
+                          <div class="mock-mini-row"><span class="mini-av av1"></span><span>Alya Putri</span><span class="mini-ok">✓</span></div>
+                          <div class="mock-mini-row"><span class="mini-av av2"></span><span>Budi Pratama</span><span class="mini-ok">✓</span></div>
+                          <div class="mock-mini-row"><span class="mini-av av3"></span><span>Citra Dewi</span><span class="mini-ok">✓</span></div>
+                        </div>
+                        <div class="mock-mini-btns">
+                          <span class="mock-pill-btn indigo">Cetak PDF</span>
+                          <span class="mock-pill-btn green">Export Excel</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <span class="preview-status-pill">Siap Pakai</span>
             </div>
-            <div class="preview-stats">
-              <div class="preview-stat">
-                <div class="preview-stat-label">Kehadiran</div>
-                <div class="preview-stat-val teal">96%</div>
+            <div class="laptop-base">
+              <div class="laptop-notch"></div>
+            </div>
+            <div class="laptop-shadow"></div>
+          </div>
+
+          <!-- Overlapping Smartphone Mockup -->
+          <div class="hero-phone" onclick="quickDemoLogin()" title="Akses praktis dari HP">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-screen">
+              <div class="phone-header">
+                <span>Absensi &amp; Jurnal Kelas</span>
               </div>
-              <div class="preview-stat">
-                <div class="preview-stat-label">WA Wali</div>
-                <div class="preview-stat-val green">1 Klik</div>
+              <div class="phone-body">
+                <div class="phone-select">Kelas VII-A • Matematika ▾</div>
+                <div class="phone-list">
+                  <div class="phone-row"><span class="mini-av av1"></span><div class="phone-row-info"><strong>Alya Putri</strong><span>Hadir · 07:15</span></div><span class="phone-dot">✓</span></div>
+                  <div class="phone-row"><span class="mini-av av2"></span><div class="phone-row-info"><strong>Budi Pratama</strong><span>Hadir · 07:16</span></div><span class="phone-dot">✓</span></div>
+                  <div class="phone-row"><span class="mini-av av3"></span><div class="phone-row-info"><strong>Citra Dewi</strong><span>Hadir · 07:18</span></div><span class="phone-dot">✓</span></div>
+                  <div class="phone-row"><span class="mini-av av4"></span><div class="phone-row-info"><strong>Dimas Akbar</strong><span>Hadir · 07:19</span></div><span class="phone-dot">✓</span></div>
+                </div>
               </div>
-              <div class="preview-stat">
-                <div class="preview-stat-label">Excel</div>
-                <div class="preview-stat-val slate">7 Sheet</div>
+              <div class="phone-tabbar" aria-hidden="true">
+                <span class="active">Beranda</span>
+                <span>Absen</span>
+                <span>Nilai</span>
+                <span>Profil</span>
               </div>
             </div>
-            <div class="preview-list">
-              <div class="preview-list-item">
-                <span><strong>Absensi VII-A</strong> · Notif WA wali murid</span>
-                <span class="badge badge-success">Otomatis</span>
-              </div>
-              <div class="preview-list-item">
-                <span><strong>Rekap Nilai</strong> · Harian, UTS, UAS &amp; Ranking</span>
-                <span class="badge badge-indigo">Tuntas</span>
-              </div>
-              <div class="preview-list-item">
-                <span><strong>Laporan Belajar</strong> · Cetak PDF A4</span>
-                <span class="badge badge-teal">Siap Cetak</span>
-              </div>
-            </div>
-            <button class="btn btn-outline btn-block btn-sm preview-demo-btn" onclick="quickDemoLogin()">
-              ${icon('dashboard')} Coba Masuk Akun Demo
-            </button>
           </div>
         </div>
       </div>

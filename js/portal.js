@@ -321,15 +321,25 @@ function getSchoolFacilities() {
   return portalConfig.schoolFacilities || DEFAULT_SCHOOL_FACILITIES;
 }
 
+const DIRECT_ADMIN_WA = '6285168069261'; // Nomor WA resmi Admin (085168069261)
+
 function getPortalAdminWa() {
   if (!portalConfig) loadPortalConfig();
-  return portalConfig.adminWa || PORTAL_ADMIN_WA;
+  const wa = portalConfig.adminWa;
+  if (!wa || wa === '6281234567890') return DIRECT_ADMIN_WA;
+  return wa;
+}
+
+function contactAdminViaWa() {
+  const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin bertanya mengenai Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
+  window.open(buildWaLink(DIRECT_ADMIN_WA, msg), '_blank', 'noopener,noreferrer');
+  showToast('Membuka WhatsApp Admin (0851-6806-9261)...', 'success');
 }
 
 function consultSchoolViaWa() {
   loadPortalConfig();
   const msg = 'Halo Admin SiAdmin Guru,\n\nSaya ingin berkonsultasi mengenai *Paket Sekolah (Lisensi Instansi)* dan fitur Coba Gratis 7 Hari Aplikasi Administrasi Guru. Mohon informasinya. Terima kasih.';
-  window.open(buildWaLink(getPortalAdminWa(), msg), '_blank', 'noopener,noreferrer');
+  window.open(buildWaLink(DIRECT_ADMIN_WA, msg), '_blank', 'noopener,noreferrer');
   showToast('Membuka WhatsApp Admin untuk konsultasi Paket Sekolah...', 'success');
 }
 
@@ -445,17 +455,18 @@ function renderSchoolPricingContent(schoolRows) {
 
         return `
           <div class="pricing-card ${isFeatured ? 'featured' : ''}">
-            <div class="row-between" style="margin-bottom:10px;gap:6px;">
+            <div class="pricing-card-top">
               <span class="badge ${isFeatured ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(badgeLabel)}</span>
-              <span class="text-muted" style="font-size:12px;font-weight:600;">${escapeHtml(durationLabel)}</span>
+              <span class="pricing-duration">${escapeHtml(durationLabel)}</span>
             </div>
-            <h4 style="margin:0 0 6px;font-size:18px;">${escapeHtml(row.tier)}</h4>
+            <h4 class="pricing-title">${escapeHtml(row.tier)}</h4>
             <div class="pricing-price">${escapeHtml(activePkg.price)}</div>
-            <div class="text-muted" style="font-size:12px;margin-bottom:4px;">${escapeHtml(periodLabel)}</div>
-            ${altLabel ? `<div class="school-alt-price">${escapeHtml(altLabel)}</div>` : '<div style="margin-bottom:8px;"></div>'}
-            <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">${escapeHtml(activePkg.desc || row.capacity)}</p>
+            <div class="pricing-period">${escapeHtml(periodLabel)}</div>
+            ${altLabel ? `<div class="school-alt-price">${escapeHtml(altLabel)}</div>` : ''}
+            <p class="pricing-desc">${escapeHtml(activePkg.desc || row.capacity)}</p>
+            <div class="pricing-divider"></div>
             <ul class="pricing-features">
-              ${features.map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
+              ${features.map(ft => `<li><span class="check-dot" aria-hidden="true">✓</span><span>${escapeHtml(ft)}</span></li>`).join('')}
             </ul>
             <div class="pricing-card-actions">
               <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(activePkg.id)}')">
@@ -612,28 +623,31 @@ function renderPortal() {
             </div>
             <div>
               <div class="portal-brand-title">SiAdmin Guru</div>
-              <div class="portal-brand-sub">Portal Administrasi Guru Indonesia</div>
+              <div class="portal-brand-sub">Administrasi Kelas Digital</div>
             </div>
           </a>
 
           <nav class="portal-nav-links" aria-label="Menu Portal">
             <button class="portal-nav-link ${portalActiveSection === 'beranda' ? 'active' : ''}" onclick="showPortalView('beranda')">Beranda</button>
-            <button class="portal-nav-link" onclick="scrollToPortalAnchor('portal-fitur')">Fitur Utama</button>
+            <button class="portal-nav-link" onclick="scrollToPortalAnchor('portal-fitur')">Fitur</button>
             <button class="portal-nav-link" onclick="scrollToPortalAnchor('portal-paket')">Paket</button>
             <button class="portal-nav-link ${portalActiveSection === 'pesan' ? 'active' : ''}" onclick="showPortalView('pesan')">Pesan Aplikasi</button>
+            <button class="portal-nav-link portal-nav-wa" onclick="contactAdminViaWa()">
+              ${icon('wa')} Hubungi Admin
+            </button>
           </nav>
 
           <div class="portal-nav-actions">
             ${loggedInAcc ? `
               <button class="btn btn-primary btn-sm" onclick="enterAppWithAccount(getActiveSessionAccount())">
-                ${icon('dashboard')} Buka Dashboard (${escapeHtml((loggedInAcc.teacherName || 'Guru').split(' ')[0])})
+                ${icon('dashboard')} Dashboard (${escapeHtml((loggedInAcc.teacherName || 'Guru').split(' ')[0])})
               </button>
             ` : `
               <button class="btn btn-outline btn-sm" onclick="showPortalView('masuk')">
-                ${icon('users')} Masuk
+                Masuk
               </button>
               <button class="btn btn-primary btn-sm" onclick="showPortalView('pesan')">
-                ${icon('checkSquare')} Pesan Aplikasi
+                Pesan Aplikasi
               </button>
             `}
           </div>
@@ -650,13 +664,14 @@ function renderPortal() {
       <!-- Portal Footer -->
       <footer class="portal-footer">
         <div class="portal-container portal-footer-inner">
-          <div>
-            <strong>SiAdmin Guru</strong> — Portal Aplikasi Absensi &amp; Administrasi Guru Digital.
-            <div class="text-muted" style="font-size:12px;margin-top:2px;">Mempermudah absensi kelas, rekap nilai, laporan belajar, WhatsApp wali murid, dan ekspor Excel.</div>
+          <div class="portal-footer-brand">
+            <strong>SiAdmin Guru</strong>
+            <div class="portal-footer-desc">Administrasi kelas, absensi, nilai, rapor PDF, WhatsApp wali murid &amp; Excel dalam satu tempat.</div>
           </div>
-          <div class="row" style="gap:10px;">
-            <button class="btn btn-outline btn-xs" onclick="showPortalView('pesan')">Pesan Aplikasi</button>
-            <button class="btn btn-primary btn-xs" onclick="showPortalView('masuk')">Masuk Guru</button>
+          <div class="portal-footer-actions">
+            <button class="btn btn-wa-soft btn-sm" onclick="contactAdminViaWa()">${icon('wa')} Hubungi Admin</button>
+            <button class="btn btn-outline btn-sm" onclick="showPortalView('pesan')">Pesan Aplikasi</button>
+            <button class="btn btn-primary btn-sm" onclick="showPortalView('masuk')">Masuk Guru</button>
           </div>
         </div>
       </footer>
@@ -679,39 +694,48 @@ function scrollToPortalAnchor(anchorId) {
    ============================================================================ */
 function renderPortalHomeSection(loggedInAcc) {
   const features = [
-    { icon: 'school', title: 'Profil Guru & Sekolah', desc: 'Atur identitas guru, sekolah, kepala sekolah, bobot nilai, dan KKM yang otomatis tampil di kop rapor & Excel.' },
-    { icon: 'users', title: 'Data Siswa & WA Orang Tua', desc: 'Simpan biodata siswa lengkap beserta nomor WA wali murid yang otomatis terformat dan siap dihubungi 1 klik.' },
-    { icon: 'checkSquare', title: 'Absensi Kelas + Notif WA', desc: 'Catat Hadir, Sakit, Izin, Alfa, Terlambat harian, rekap bulanan, dan kirim pemberitahuan otomatis ke WA orang tua.' },
-    { icon: 'calendar', title: 'Jadwal & Jurnal Mengajar', desc: 'Susun jadwal mengajar Senin–Sabtu serta jurnal materi harian dan evaluasi kelas secara terstruktur.' },
-    { icon: 'award', title: 'Rekap Nilai Otomatis', desc: 'Input nilai Harian, UTS, UAS, dan Praktik dengan kalkulasi otomatis Nilai Akhir, Predikat, KKM, & Ranking kelas.' },
-    { icon: 'fileText', title: 'Laporan Belajar & Cetak PDF', desc: 'Rapor ringkas per siswa siap cetak A4 dengan kop sekolah & tanda tangan resmi, atau kirim langsung via WhatsApp.' },
-    { icon: 'clipboard', title: 'Ekskul & Buku Catatan', desc: 'Dokumentasikan nilai ekstrakurikuler, prestasi, bimbingan belajar, kasus kedisiplinan, dan checklist administrasi.' },
-    { icon: 'sheet', title: 'Terhubung Penuh ke Excel', desc: 'Export seluruh administrasi ke 1 workbook Excel (.xlsx) 7 sheet sekaligus & impor massal data siswa dari Excel.' }
+    { icon: 'school', title: 'Profil Guru & Sekolah', desc: 'Identitas guru, sekolah, bobot nilai, dan KKM otomatis tampil di kop rapor.' },
+    { icon: 'users', title: 'Data Siswa & WA Ortu', desc: 'Biodata siswa dan nomor WhatsApp wali murid rapi, siap dihubungi 1 klik.' },
+    { icon: 'checkSquare', title: 'Absensi + Notif WA', desc: 'Catat kehadiran harian, rekap bulanan, dan kirim info otomatis ke orang tua.' },
+    { icon: 'calendar', title: 'Jadwal & Jurnal Mengajar', desc: 'Kelola jadwal Senin–Sabtu serta jurnal materi dan evaluasi harian kelas.' },
+    { icon: 'award', title: 'Rekap Nilai Otomatis', desc: 'Hitung nilai akhir, predikat, ketuntasan KKM, dan peringkat secara otomatis.' },
+    { icon: 'fileText', title: 'Rapor & Cetak PDF A4', desc: 'Laporan belajar per siswa siap cetak lengkap dengan kop sekolah & tanda tangan.' },
+    { icon: 'clipboard', title: 'Ekskul & Buku Catatan', desc: 'Catat prestasi, ekstrakurikuler, bimbingan, dan checklist administrasi kelas.' },
+    { icon: 'sheet', title: 'Terhubung ke Excel', desc: 'Export seluruh data ke 1 file Excel (.xlsx) 7 sheet dan impor data massal.' }
   ];
+
+  const facilityIcons = ['school', 'dashboard', 'users', 'clipboard', 'fileText'];
 
   return `
     <!-- Hero Portal -->
     <section class="portal-hero">
       <div class="portal-container portal-hero-grid">
-        <div>
-          <span class="portal-pill">Portal Administrasi Guru Digital • Siap Pakai &amp; Terhubung Excel + WA</span>
-          <h1 class="portal-hero-title">Kelola Absensi, Nilai, &amp; Administrasi Kelas Lebih Cepat dan Rapi</h1>
+        <div class="portal-hero-copy">
+          <span class="portal-pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            Administrasi Guru Digital • Siap Pakai
+          </span>
+          <h1 class="portal-hero-title">
+            Kelola Administrasi Kelas <span class="text-accent-gradient">Lebih Cepat &amp; Rapi</span>
+          </h1>
           <p class="portal-hero-desc">
-            Dirancang khusus untuk mempermudah pekerjaan guru SD, SMP, dan SMA/SMK. Catat kehadiran siswa, rekap nilai Harian/UTS/UAS, cetak laporan belajar, hubungi WhatsApp orang tua otomatis, hingga ekspor langsung ke Microsoft Excel.
+            Satu aplikasi terpadu untuk guru SD, SMP, dan SMA/SMK. Atur absensi, rekap nilai, jurnal mengajar, cetak rapor A4, kirim WhatsApp wali murid, hingga export Excel otomatis.
           </p>
           <div class="portal-hero-cta">
             <button class="btn btn-primary portal-btn-lg" onclick="showPortalView('pesan')">
-              ${icon('checkSquare')} Pesan Aplikasi Sekarang
+              Pesan Aplikasi Sekarang
             </button>
             <button class="btn btn-outline portal-btn-lg" onclick="${loggedInAcc ? 'enterAppWithAccount(getActiveSessionAccount())' : "showPortalView('masuk')"}">
-              ${icon('users')} ${loggedInAcc ? 'Lanjut ke Dashboard' : 'Masuk (Sudah Memesan)'}
+              ${loggedInAcc ? 'Buka Dashboard' : 'Masuk Guru'}
+            </button>
+            <button class="btn btn-wa-soft portal-btn-lg" onclick="contactAdminViaWa()">
+              ${icon('wa')} Hubungi Admin
             </button>
           </div>
           <div class="portal-trust-row">
-            <span>✓ Tanpa instalasi rumit</span>
-            <span>✓ Data tersimpan aman</span>
-            <span>✓ Export Excel (.xlsx) 7 Sheet</span>
-            <span>✓ Koneksi WhatsApp Wali Murid</span>
+            <span>✓ Akses HP &amp; Laptop</span>
+            <span>✓ Export Excel 7 Sheet</span>
+            <span>✓ Terhubung WhatsApp</span>
           </div>
         </div>
 
@@ -719,47 +743,48 @@ function renderPortalHomeSection(loggedInAcc) {
         <div class="portal-preview-card">
           <div class="preview-header">
             <div class="preview-dots"><span></span><span></span><span></span></div>
-            <span class="preview-badge">Pratinjau Aplikasi SiAdmin Guru</span>
+            <span class="preview-badge">siadmin-guru.app</span>
+            <span class="preview-live-dot">Aktif</span>
           </div>
           <div class="preview-body">
             <div class="preview-mini-hero">
               <div>
-                <div style="font-size:11px;opacity:.85;">Dashboard Administrasi</div>
-                <div style="font-weight:700;font-size:15px;">Ibu Siti Rahmawati, S.Pd.</div>
-                <div style="font-size:11.5px;color:#99f6e4;">SMPN 1 Harapan Nusantara • TA 2026/2027</div>
+                <div class="preview-kicker">Dashboard Guru</div>
+                <div class="preview-teacher">Ibu Siti Rahmawati, S.Pd.</div>
+                <div class="preview-school">SMPN 1 Harapan Nusantara • TA 2026/2027</div>
               </div>
-              <span class="badge badge-success">Online / Offline</span>
+              <span class="preview-status-pill">Siap Pakai</span>
             </div>
             <div class="preview-stats">
               <div class="preview-stat">
-                <div class="text-muted" style="font-size:11px;">Kehadiran</div>
-                <div style="font-weight:800;font-size:18px;color:var(--primary);">96%</div>
+                <div class="preview-stat-label">Kehadiran</div>
+                <div class="preview-stat-val teal">96%</div>
               </div>
               <div class="preview-stat">
-                <div class="text-muted" style="font-size:11px;">WA Ortu</div>
-                <div style="font-weight:800;font-size:18px;color:var(--wa);">Terhubung</div>
+                <div class="preview-stat-label">WA Wali</div>
+                <div class="preview-stat-val green">1 Klik</div>
               </div>
               <div class="preview-stat">
-                <div class="text-muted" style="font-size:11px;">File Excel</div>
-                <div style="font-weight:800;font-size:18px;color:var(--excel);">7 Sheet</div>
+                <div class="preview-stat-label">Excel</div>
+                <div class="preview-stat-val slate">7 Sheet</div>
               </div>
             </div>
             <div class="preview-list">
               <div class="preview-list-item">
-                <span><strong>Absensi Kelas VII-A</strong> — 1 klik notif WA wali murid</span>
+                <span><strong>Absensi VII-A</strong> · Notif WA wali murid</span>
                 <span class="badge badge-success">Otomatis</span>
               </div>
               <div class="preview-list-item">
-                <span><strong>Rekap Nilai</strong> — Harian, UTS, UAS + Ranking</span>
-                <span class="badge badge-indigo">Tuntas/Rem.</span>
+                <span><strong>Rekap Nilai</strong> · Harian, UTS, UAS &amp; Ranking</span>
+                <span class="badge badge-indigo">Tuntas</span>
               </div>
               <div class="preview-list-item">
-                <span><strong>Laporan Belajar</strong> — Cetak PDF A4 &amp; Kirim WA</span>
+                <span><strong>Laporan Belajar</strong> · Cetak PDF A4</span>
                 <span class="badge badge-teal">Siap Cetak</span>
               </div>
             </div>
-            <button class="btn btn-wa-soft btn-block btn-sm" style="margin-top:12px;" onclick="quickDemoLogin()">
-              ${icon('dashboard')} Coba Masuk dengan Akun Demo
+            <button class="btn btn-outline btn-block btn-sm preview-demo-btn" onclick="quickDemoLogin()">
+              ${icon('dashboard')} Coba Masuk Akun Demo
             </button>
           </div>
         </div>
@@ -770,15 +795,15 @@ function renderPortalHomeSection(loggedInAcc) {
     <section id="portal-fitur" class="portal-section">
       <div class="portal-container">
         <div class="portal-section-head">
-          <span class="badge badge-teal">Fitur Lengkap Administrasi Guru</span>
-          <h2>Semua Kebutuhan Administrasi Mengajar dalam Satu Aplikasi</h2>
-          <p>Dirancang agar guru dapat fokus mendidik siswa tanpa direpotkan pekerjaan administrasi manual yang berulang.</p>
+          <span class="portal-eyebrow">Fitur Utama</span>
+          <h2>Semua Kebutuhan Mengajar dalam Satu Aplikasi</h2>
+          <p>Ringkas, terstruktur, dan memudahkan guru fokus mendidik tanpa repot administrasi manual.</p>
         </div>
 
         <div class="portal-feature-grid">
           ${features.map(f => `
             <div class="portal-feature-card">
-              <div class="stat-icon teal" style="margin-bottom:12px;">${ICONS[f.icon] || ''}</div>
+              <div class="feature-icon-wrap">${ICONS[f.icon] || ''}</div>
               <h3>${f.title}</h3>
               <p>${f.desc}</p>
             </div>
@@ -791,36 +816,37 @@ function renderPortalHomeSection(loggedInAcc) {
     <section class="portal-section portal-section-alt">
       <div class="portal-container">
         <div class="portal-section-head">
-          <span class="badge badge-indigo">Cara Mulai Menggunakan</span>
-          <h2>3 Langkah Mudah Mengaktifkan Aplikasi</h2>
+          <span class="portal-eyebrow">Cara Mulai</span>
+          <h2>Aktif dalam 3 Langkah Sederhana</h2>
+          <p>Proses pendaftaran cepat, tanpa instalasi rumit di HP maupun laptop.</p>
         </div>
         <div class="grid-3">
           <div class="portal-step-card">
-            <div class="step-num">1</div>
-            <h3>Pesan Aplikasi</h3>
-            <p>Pilih paket sesuai kebutuhan Anda (Individu atau Sekolah) melalui menu <strong>Pesan Aplikasi</strong> dan isi data guru serta nama sekolah.</p>
+            <div class="step-num">01</div>
+            <h3>Pilih Paket &amp; Pesan</h3>
+            <p>Pilih paket Individu atau Sekolah melalui menu <strong>Pesan Aplikasi</strong> lalu lengkapi data guru.</p>
           </div>
           <div class="portal-step-card">
-            <div class="step-num">2</div>
-            <h3>Konfirmasi &amp; Aktivasi Admin</h3>
-            <p>Lakukan pembayaran melalui <strong>BRI, BSI, atau QRIS</strong> lalu konfirmasi ke WhatsApp admin untuk proses verifikasi &amp; aktivasi akun.</p>
+            <div class="step-num">02</div>
+            <h3>Konfirmasi ke Admin</h3>
+            <p>Selesaikan pembayaran via <strong>BRI, BSI, atau QRIS</strong> dan konfirmasi langsung ke WhatsApp Admin.</p>
           </div>
           <div class="portal-step-card">
-            <div class="step-num">3</div>
+            <div class="step-num">03</div>
             <h3>Masuk &amp; Kelola Kelas</h3>
-            <p>Setelah akun diaktifkan admin, klik menu <strong>Masuk</strong> dengan email/kode akses Anda dan seluruh modul administrasi siap digunakan.</p>
+            <p>Setelah akun diaktifkan, klik <strong>Masuk</strong> dan seluruh fitur administrasi langsung siap digunakan.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Paket & Harga (Sesuai Daftar Harga Resmi) -->
+    <!-- Paket & Harga -->
     <section id="portal-paket" class="portal-section">
       <div class="portal-container">
         <div class="portal-section-head">
-          <span class="badge badge-success">PENAWARAN &amp; INFORMASI PAKET</span>
-          <h2>Daftar Harga Aplikasi Administrasi Guru</h2>
-          <p>Kelola seluruh administrasi mengajar, absensi, jurnal, dan rekap nilai dalam satu tempat. Praktis, otomatis, dan siap cetak.</p>
+          <span class="portal-eyebrow">Daftar Paket &amp; Harga</span>
+          <h2>Investasi Praktis untuk Administrasi Rapi</h2>
+          <p>Tersedia lisensi personal untuk guru individu maupun lisensi terpusat untuk sekolah.</p>
         </div>
 
         ${(() => {
@@ -828,7 +854,6 @@ function renderPortalHomeSection(loggedInAcc) {
           const individuPkgs = allPkgs.filter(p => (p.category || 'individu') === 'individu');
           const facilities = getSchoolFacilities();
           const cfg = portalConfig || loadPortalConfig();
-
           const schoolRows = getSchoolPricingRows();
 
           return `
@@ -836,27 +861,30 @@ function renderPortalHomeSection(loggedInAcc) {
             <div class="pricing-group">
               <div class="pricing-group-head">
                 <h3>1. Paket Guru Individu (Lisensi Personal)</h3>
-                <p>Dirancang untuk guru yang ingin mengelola administrasi kelas secara mandiri, cepat, dan rapi. Seluruh paket dapat diakses langsung melalui HP maupun laptop.</p>
+                <p>Untuk guru yang ingin mengelola administrasi kelas mandiri lewat HP maupun laptop.</p>
               </div>
               <div class="grid-3">
                 ${individuPkgs.map((pkg, i) => {
                   const isFeatured = pkg.featured || pkg.id === 'individu_semester' || (individuPkgs.length === 3 && i === 1);
                   return `
                     <div class="pricing-card ${isFeatured ? 'featured' : ''}">
-                      <div class="row-between" style="margin-bottom:10px;gap:6px;">
+                      <div class="pricing-card-top">
                         <span class="badge ${isFeatured ? 'badge-teal' : 'badge-neutral'}">${escapeHtml(pkg.badge || pkg.duration || 'Personal')}</span>
-                        ${pkg.duration ? `<span class="text-muted" style="font-size:12px;font-weight:600;">${escapeHtml(pkg.duration)}</span>` : ''}
+                        ${pkg.duration ? `<span class="pricing-duration">${escapeHtml(pkg.duration)}</span>` : ''}
                       </div>
-                      <h4 style="margin:0 0 6px;font-size:18px;">${escapeHtml(pkg.name)}</h4>
+                      <h4 class="pricing-title">${escapeHtml(pkg.name)}</h4>
                       <div class="pricing-price">${escapeHtml(pkg.price)}</div>
-                      <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${escapeHtml(pkg.period)}</div>
-                      <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">${escapeHtml(pkg.desc)}</p>
+                      <div class="pricing-period">${escapeHtml(pkg.period)}</div>
+                      <p class="pricing-desc">${escapeHtml(pkg.desc)}</p>
+                      <div class="pricing-divider"></div>
                       <ul class="pricing-features">
-                        ${(pkg.features || []).map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
+                        ${(pkg.features || []).map(ft => `<li><span class="check-dot" aria-hidden="true">✓</span><span>${escapeHtml(ft)}</span></li>`).join('')}
                       </ul>
-                      <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" style="margin-top:auto;" onclick="showPortalView('pesan', '${escapeHtml(pkg.id)}')">
-                        Pesan ${escapeHtml(pkg.name)}
-                      </button>
+                      <div class="pricing-card-actions">
+                        <button class="btn ${isFeatured ? 'btn-primary' : 'btn-outline'} btn-block" onclick="showPortalView('pesan', '${escapeHtml(pkg.id)}')">
+                          Pesan ${escapeHtml(pkg.name)}
+                        </button>
+                      </div>
                     </div>
                   `;
                 }).join('')}
@@ -865,38 +893,40 @@ function renderPortalHomeSection(loggedInAcc) {
 
             <!-- 2. Paket Sekolah (Lisensi Instansi) -->
             ${schoolRows.length > 0 ? `
-              <div id="school-pricing-group" class="pricing-group" style="margin-top:34px;">
+              <div id="school-pricing-group" class="pricing-group pricing-group-spaced">
                 ${renderSchoolPricingContent(schoolRows)}
               </div>
             ` : ''}
 
             <!-- 3. Fasilitas Khusus Paket Sekolah -->
-            <div class="pricing-group" style="margin-top:30px;">
+            <div class="pricing-group pricing-group-spaced">
               <div class="pricing-group-head">
                 <h3>3. Fasilitas Khusus Paket Sekolah</h3>
+                <p>Dukungan penuh untuk kelancaran penerapan aplikasi bagi seluruh dewan guru.</p>
               </div>
-              <div class="card">
-                <div class="card-body">
-                  <ul class="school-facilities-list">
-                    ${facilities.map(f => `
-                      <li>
-                        <strong>${escapeHtml(f.title)}:</strong> ${escapeHtml(f.desc)}
-                      </li>
-                    `).join('')}
-                  </ul>
-                </div>
+              <div class="school-facilities-grid">
+                ${facilities.map((f, idx) => `
+                  <div class="facility-card">
+                    <div class="facility-icon">${ICONS[facilityIcons[idx % facilityIcons.length]] || ''}</div>
+                    <div>
+                      <h4>${escapeHtml(f.title)}</h4>
+                      <p>${escapeHtml(f.desc)}</p>
+                    </div>
+                  </div>
+                `).join('')}
               </div>
             </div>
 
-            <!-- Info Coba Gratis 7 Hari & Konsultasi Paket Sekolah -->
-            <div class="trial-callout-box">
-              <div class="trial-callout-text">
-                <div><strong>Coba Gratis 7 Hari:</strong> ${escapeHtml(cfg.trialNote || 'Guru maupun pihak sekolah dapat mencoba fitur aplikasi terlebih dahulu sebelum memilih paket berlangganan.')}</div>
-                <div style="margin-top:6px;"><strong>Pemesanan &amp; Konsultasi Paket Sekolah:</strong> Hubungi kontak WhatsApp admin atau kunjungi <strong>${escapeHtml(cfg.consultUrl || 'aplikasiadministrasiguru-nine.vercel.app')}</strong>.</div>
+            <!-- Luxury CTA Banner: Demo & Hubungi Admin -->
+            <div class="luxury-cta-card">
+              <div class="luxury-cta-content">
+                <span class="luxury-cta-eyebrow">Coba Gratis 7 Hari &amp; Bantuan Langsung</span>
+                <h3>Ingin Mencoba Dulu atau Konsultasi Paket Sekolah?</h3>
+                <p>${escapeHtml(cfg.trialNote || 'Coba langsung seluruh fitur aplikasi sebelum berlangganan, atau hubungi admin kami via WhatsApp untuk bantuan cepat.')}</p>
               </div>
-              <div class="row" style="gap:8px;flex-shrink:0;">
-                <button class="btn btn-outline btn-sm" onclick="quickDemoLogin()">Coba Demo Gratis</button>
-                <button class="btn btn-wa btn-sm" onclick="consultSchoolViaWa()">${icon('wa')} Konsultasi WA Admin</button>
+              <div class="luxury-cta-actions">
+                <button class="btn btn-white portal-btn-lg" onclick="quickDemoLogin()">Coba Demo Gratis</button>
+                <button class="btn btn-wa portal-btn-lg" onclick="contactAdminViaWa()">${icon('wa')} Hubungi Admin</button>
               </div>
             </div>
           `;
@@ -1141,7 +1171,7 @@ function renderPortalOrderSection() {
                 <div style="font-size:24px;font-weight:800;color:var(--primary);margin:4px 0;">${escapeHtml(pkgObj.price)}</div>
                 <div class="text-muted" style="font-size:12px;margin-bottom:12px;">${escapeHtml(pkgObj.period)}</div>
                 <ul class="pricing-features" style="margin-bottom:0;">
-                  ${(pkgObj.features || []).map(ft => `<li>✓ ${escapeHtml(ft)}</li>`).join('')}
+                  ${(pkgObj.features || []).map(ft => `<li><span class="check-dot" aria-hidden="true">✓</span><span>${escapeHtml(ft)}</span></li>`).join('')}
                 </ul>
               </div>
             </div>

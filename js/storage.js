@@ -7,7 +7,7 @@ const PORTAL_STORAGE_KEY = 'siadmin_portal_accounts_v1';
 const PORTAL_CONFIG_KEY = 'siadmin_portal_config_v1';
 const SESSION_STORAGE_KEY = 'siadmin_active_session_v1';
 const SYNC_CHANNEL_NAME = 'siadmin_realtime_sync_v1';
-const PORTAL_ADMIN_WA = '6281234567890'; // Nomor WA Admin default (otomatis mengikuti perubahan dari Panel Admin)
+const PORTAL_ADMIN_WA = '6285168069261'; // Nomor WA Admin default (085168069261)
 
 const DAYS_LIST = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 

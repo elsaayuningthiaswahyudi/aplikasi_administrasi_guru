@@ -1,0 +1,89 @@
+/* ============================================================================
+   app.js — Router Utama, Navigasi Sidebar & Inisialisasi Aplikasi
+   ============================================================================ */
+
+let currentView = 'dashboard';
+
+const VIEW_META = {
+  dashboard: { title: 'Dashboard Administrasi Guru', subtitle: 'Ringkasan kehadiran, jadwal mengajar, dan status kelas hari ini' },
+  profile: { title: 'Profil Guru & Identitas Sekolah', subtitle: 'Atur nama guru, nama sekolah, kepala sekolah, bobot nilai, dan KKM' },
+  students: { title: 'Data Siswa & WhatsApp Orang Tua', subtitle: 'Kelola biodata siswa lengkap beserta nomor WA wali murid otomatis' },
+  attendance: { title: 'Absensi Kelas', subtitle: 'Catat kehadiran harian, rekap bulanan, dan kirim notifikasi WA ke orang tua' },
+  schedule: { title: 'Jadwal & Jurnal Mengajar', subtitle: 'Susun jadwal mengajar mingguan serta jurnal materi harian kelas' },
+  grades: { title: 'Rekap Nilai Siswa', subtitle: 'Input nilai harian, UTS, UAS, praktik dengan perhitungan akhir & ranking otomatis' },
+  reports: { title: 'Laporan Belajar Siswa', subtitle: 'Pratinjau rapor ringkas, cetak PDF A4, dan kirim langsung ke WhatsApp wali murid' },
+  notes: { title: 'Ekstrakurikuler & Catatan Lain', subtitle: 'Catat ekstrakurikuler, prestasi, bimbingan konseling, dan checklist administrasi' },
+  excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' }
+};
+
+function navigateTo(viewName) {
+  if (!VIEW_META[viewName]) viewName = 'dashboard';
+  currentView = viewName;
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
+  });
+
+  const meta = VIEW_META[viewName];
+  document.getElementById('page-title').textContent = meta.title;
+  document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+  toggleSidebar(false);
+  renderCurrentView();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderCurrentView() {
+  const container = document.getElementById('app-content');
+  if (!container) return;
+
+  let html = '';
+  switch (currentView) {
+    case 'dashboard': html = renderDashboardView(); break;
+    case 'profile': html = renderProfileView(); break;
+    case 'students': html = renderStudentsView(); break;
+    case 'attendance': html = renderAttendanceView(); break;
+    case 'schedule': html = renderScheduleView(); break;
+    case 'grades': html = renderGradesView(); break;
+    case 'reports': html = renderReportsView(); break;
+    case 'notes': html = renderNotesView(); break;
+    case 'excel': html = renderExcelView(); break;
+    default: html = renderDashboardView();
+  }
+  container.innerHTML = html;
+  updateSidebarSummary();
+}
+
+function updateSidebarSummary() {
+  const p = appState.profile;
+  const card = document.getElementById('sidebar-profile-card');
+  if (card) {
+    card.innerHTML = `
+      <div class="spc-teacher">${escapeHtml(p.teacherName || 'Isi Nama Guru →')}</div>
+      <div class="spc-school">${escapeHtml(p.schoolName || 'Isi Nama Sekolah')}</div>
+      <div class="spc-meta">TA ${escapeHtml(p.academicYear || '-')} • Sem. ${escapeHtml(p.semester || '-')}</div>
+    `;
+  }
+  const badge = document.getElementById('badge-students');
+  if (badge) badge.textContent = String(appState.students.length);
+}
+
+function toggleSidebar(open) {
+  const sb = document.getElementById('sidebar');
+  const bd = document.getElementById('sidebar-backdrop');
+  if (!sb || !bd) return;
+  sb.classList.toggle('open', open);
+  bd.classList.toggle('show', open);
+}
+
+/* Bootstrap on DOM Ready */
+document.addEventListener('DOMContentLoaded', () => {
+  loadPortalDb();
+  hydrateStaticIcons();
+  const sessionAcc = getActiveSessionAccount();
+  if (sessionAcc) {
+    enterAppWithAccount(sessionAcc);
+  } else {
+    showPortalView('beranda');
+  }
+});

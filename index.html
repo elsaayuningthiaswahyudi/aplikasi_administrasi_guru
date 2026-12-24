@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiAdmin Guru — Aplikasi Absensi &amp; Administrasi Guru</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Portal Halaman Depan (Landing, Pesan Aplikasi & Masuk) -->
+  <div id="portal-shell" class="portal-shell"></div>
+
+  <!-- Aplikasi Utama Administrasi Guru (Tampil setelah Masuk) -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+            <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">SiAdmin Guru</div>
+          <div class="brand-subtitle">Administrasi &amp; Absensi</div>
+        </div>
+        <button class="icon-btn mobile-only" onclick="toggleSidebar(false)" aria-label="Tutup menu">✕</button>
+      </div>
+
+      <div id="sidebar-profile-card" class="sidebar-profile-card" onclick="navigateTo('profile')" title="Klik untuk ubah profil guru & sekolah">
+        <!-- Populated dynamically -->
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Navigasi Utama">
+        <div class="nav-group-label">Menu Utama</div>
+        <button class="nav-item active" data-view="dashboard" onclick="navigateTo('dashboard')">
+          <span class="nav-icon" data-icon="dashboard"></span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="profile" onclick="navigateTo('profile')">
+          <span class="nav-icon" data-icon="school"></span>
+          <span>Profil Guru &amp; Sekolah</span>
+        </button>
+        <button class="nav-item" data-view="students" onclick="navigateTo('students')">
+          <span class="nav-icon" data-icon="users"></span>
+          <span>Data Siswa &amp; WA Ortu</span>
+          <span id="badge-students" class="nav-badge">0</span>
+        </button>
+
+        <div class="nav-group-label">Kegiatan Kelas</div>
+        <button class="nav-item" data-view="attendance" onclick="navigateTo('attendance')">
+          <span class="nav-icon" data-icon="checkSquare"></span>
+          <span>Absensi Kelas</span>
+        </button>
+        <button class="nav-item" data-view="schedule" onclick="navigateTo('schedule')">
+          <span class="nav-icon" data-icon="calendar"></span>
+          <span>Jadwal &amp; Jurnal Mengajar</span>
+        </button>
+        <button class="nav-item" data-view="grades" onclick="navigateTo('grades')">
+          <span class="nav-icon" data-icon="award"></span>
+          <span>Rekap Nilai Siswa</span>
+        </button>
+
+        <div class="nav-group-label">Laporan &amp; Catatan</div>
+        <button class="nav-item" data-view="reports" onclick="navigateTo('reports')">
+          <span class="nav-icon" data-icon="fileText"></span>
+          <span>Laporan Belajar Siswa</span>
+        </button>
+        <button class="nav-item" data-view="notes" onclick="navigateTo('notes')">
+          <span class="nav-icon" data-icon="clipboard"></span>
+          <span>Ekskul &amp; Catatan Lain</span>
+        </button>
+
+        <div class="nav-group-label">Integrasi &amp; Data</div>
+        <button class="nav-item" data-view="excel" onclick="navigateTo('excel')">
+          <span class="nav-icon" data-icon="sheet"></span>
+          <span>Export / Import Excel</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-excel btn-block btn-sm" onclick="exportAllToExcel()">
+          <span class="btn-icon" data-icon="download"></span>
+          <span>Export Semua ke Excel</span>
+        </button>
+        <div class="row" style="gap:6px;margin-top:8px;">
+          <button class="btn btn-light btn-xs" style="flex:1;" onclick="returnToPortalKeepSession()">Portal Depan</button>
+          <button class="btn btn-danger-soft btn-xs" style="flex:1;" onclick="logoutToPortal()">Keluar</button>
+        </div>
+        <div class="save-status">
+          <span class="status-dot"></span>
+          <span id="save-status-text">Tersimpan otomatis</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" onclick="toggleSidebar(true)" aria-label="Buka menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Dashboard</h1>
+            <p id="page-subtitle" class="page-subtitle">Ringkasan administrasi mengajar hari ini</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div id="topbar-date" class="topbar-chip"></div>
+          <button class="btn btn-outline btn-sm" onclick="navigateTo('attendance')">
+            <span class="btn-icon" data-icon="checkSquare"></span>
+            <span class="hide-sm">Absen Hari Ini</span>
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="exportAllToExcel()">
+            <span class="btn-icon" data-icon="sheet"></span>
+            <span class="hide-sm">Excel Lengkap</span>
+          </button>
+        </div>
+      </header>
+
+      <main id="app-content" class="app-content">
+        <!-- Rendered dynamically by active view -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Overlay -->
+  <div id="modal-overlay" class="modal-overlay hidden" onclick="handleModalOverlayClick(event)">
+    <div id="modal-dialog" class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modal-title" class="modal-title">Judul Modal</h3>
+        <button class="icon-btn" onclick="closeModal()" aria-label="Tutup">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Dedicated Print Container -->
+  <div id="print-area" class="print-area"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Local SheetJS library for full offline .xlsx support -->
+  <script src="vendor/xlsx.full.min.js"></script>
+
+  <!-- Application Modules -->
+  <script src="js/storage.js"></script>
+  <script src="js/ui-core.js"></script>
+  <script src="js/excel.js"></script>
+  <script src="js/views-dashboard.js"></script>
+  <script src="js/views-students.js"></script>
+  <script src="js/views-attendance.js"></script>
+  <script src="js/views-schedule.js"></script>
+  <script src="js/views-grades.js"></script>
+  <script src="js/views-reports-notes.js"></script>
+  <script src="js/views-excel.js"></script>
+  <script src="js/portal.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

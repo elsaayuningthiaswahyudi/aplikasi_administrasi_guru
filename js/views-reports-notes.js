@@ -144,16 +144,23 @@ function buildStudentReportHtml(student) {
       ${buildKopSekolahHtml()}
       <div class="report-title">LAPORAN PERKEMBANGAN BELAJAR SISWA</div>
 
-      <div class="report-meta-grid">
-        <div>
-          <div class="report-meta-row"><span class="label">Nama Siswa</span><span>: <strong>${escapeHtml(student.name)}</strong></span></div>
-          <div class="report-meta-row"><span class="label">NIS / NISN</span><span>: ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Kelas</span><span>: ${escapeHtml(student.className || '-')}</span></div>
-        </div>
-        <div>
-          <div class="report-meta-row"><span class="label">Tahun Ajaran</span><span>: ${escapeHtml(p.academicYear || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Semester</span><span>: ${escapeHtml(p.semester || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Orang Tua / Wali</span><span>: ${escapeHtml(student.parentName || '-')}</span></div>
+      <div class="report-meta-wrap">
+        ${student.photo ? `
+          <div class="report-student-photo">
+            <img src="${escapeHtml(student.photo)}" alt="Foto ${escapeHtml(student.name)}" />
+          </div>
+        ` : ''}
+        <div class="report-meta-grid" style="flex:1;margin-bottom:0;">
+          <div>
+            <div class="report-meta-row"><span class="label">Nama Siswa</span><span>: <strong>${escapeHtml(student.name)}</strong></span></div>
+            <div class="report-meta-row"><span class="label">NIS / NISN</span><span>: ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</span></div>
+            <div class="report-meta-row"><span class="label">Kelas</span><span>: ${escapeHtml(student.className || '-')}</span></div>
+          </div>
+          <div>
+            <div class="report-meta-row"><span class="label">Tahun Ajaran</span><span>: ${escapeHtml(p.academicYear || '-')}</span></div>
+            <div class="report-meta-row"><span class="label">Semester</span><span>: ${escapeHtml(p.semester || '-')}</span></div>
+            <div class="report-meta-row"><span class="label">Orang Tua / Wali</span><span>: ${escapeHtml(student.parentName || '-')}</span></div>
+          </div>
         </div>
       </div>
 

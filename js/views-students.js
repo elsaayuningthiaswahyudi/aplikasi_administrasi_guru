@@ -7,6 +7,14 @@ window.studentViewState = {
   classFilter: 'ALL',
   genderFilter: 'ALL'
 };
+window.studentModalPhotoDraft = '';
+
+function getStudentInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'SW';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 function renderStudentsView() {
   const classes = getUniqueClasses();
@@ -99,8 +107,17 @@ function renderStudentsView() {
                           <div class="text-muted">${escapeHtml(s.nisn || '')}</div>
                         </td>
                         <td>
-                          <div class="font-bold">${escapeHtml(s.name)}</div>
-                          ${s.specialNote ? `<div class="text-muted" style="font-size:11.5px;">${escapeHtml(s.specialNote)}</div>` : ''}
+                          <div class="student-cell">
+                            <div class="student-avatar ${s.gender === 'P' ? 'female' : 'male'}" onclick="openStudentModal('${s.id}')" title="Klik untuk edit data & foto siswa">
+                              ${s.photo
+                                ? `<img src="${escapeHtml(s.photo)}" alt="Foto ${escapeHtml(s.name)}" />`
+                                : `<span>${escapeHtml(getStudentInitials(s.name))}</span>`}
+                            </div>
+                            <div class="student-cell-info">
+                              <div class="font-bold">${escapeHtml(s.name)}</div>
+                              ${s.specialNote ? `<div class="text-muted" style="font-size:11.5px;">${escapeHtml(s.specialNote)}</div>` : ''}
+                            </div>
+                          </div>
                         </td>
                         <td><span class="badge badge-teal">${escapeHtml(s.className || '-')}</span></td>
                         <td class="text-center"><span class="badge ${s.gender === 'L' ? 'badge-info' : 'badge-indigo'}">${escapeHtml(s.gender || '-')}</span></td>
@@ -141,17 +158,43 @@ function openStudentModal(studentId = null) {
   const existing = studentId ? appState.students.find(s => s.id === studentId) : null;
   const st = existing || {
     nis: '', nisn: '', name: '', className: getUniqueClasses()[0] || 'VII-A',
-    gender: 'L', birthInfo: '', parentName: '', parentWa: '', address: '', specialNote: ''
+    gender: 'L', birthInfo: '', parentName: '', parentWa: '', address: '', specialNote: '', photo: ''
   };
+  window.studentModalPhotoDraft = st.photo || '';
+  const initials = getStudentInitials(st.name || 'Siswa');
 
   openModal({
     title: existing ? `Edit Data Siswa — ${existing.name}` : 'Tambah Data Siswa Baru',
     wide: true,
     bodyHtml: `
       <form id="student-modal-form" class="form-grid" onsubmit="saveStudentModal(event, '${studentId || ''}')">
+        <!-- Upload Foto Profil Siswa -->
+        <div class="form-group full">
+          <div class="teacher-photo-uploader">
+            <div id="stu-photo-preview" class="teacher-photo-preview">
+              ${window.studentModalPhotoDraft
+                ? `<img src="${escapeHtml(window.studentModalPhotoDraft)}" alt="Foto Siswa" />`
+                : `<span>${escapeHtml(initials)}</span>`}
+            </div>
+            <div class="teacher-photo-info">
+              <div class="teacher-photo-title">Foto Profil Siswa</div>
+              <div class="teacher-photo-hint">JPG, PNG, atau WebP • otomatis dipotong persegi rapi &amp; dikompres untuk tabel siswa dan rapor A4</div>
+              <div class="row" style="gap:8px;margin-top:9px;">
+                <button type="button" id="stu-photo-upload-btn" class="btn btn-outline btn-xs" onclick="document.getElementById('stu-photo-file').click()">
+                  ${icon('upload')} ${window.studentModalPhotoDraft ? 'Ganti Foto' : 'Upload Foto Siswa'}
+                </button>
+                <button type="button" id="stu-photo-remove-btn" class="btn btn-danger-soft btn-xs ${window.studentModalPhotoDraft ? '' : 'hidden'}" onclick="removeStudentModalPhoto()">
+                  ${icon('trash')} Hapus Foto
+                </button>
+              </div>
+              <input id="stu-photo-file" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleStudentPhotoUpload(event)" />
+            </div>
+          </div>
+        </div>
+
         <div class="form-group full">
           <label class="form-label" for="stu-name">Nama Lengkap Siswa *</label>
-          <input id="stu-name" class="input" required value="${escapeHtml(st.name)}" placeholder="Contoh: Aisyah Putri Ramadhani" />
+          <input id="stu-name" class="input" required value="${escapeHtml(st.name)}" placeholder="Contoh: Aisyah Putri Ramadhani" oninput="refreshStudentModalPhotoPreview()" />
         </div>
         <div class="form-group">
           <label class="form-label" for="stu-nis">NIS (Nomor Induk Siswa)</label>
@@ -202,6 +245,64 @@ function openStudentModal(studentId = null) {
   });
 }
 
+function refreshStudentModalPhotoPreview() {
+  const preview = document.getElementById('stu-photo-preview');
+  const uploadBtn = document.getElementById('stu-photo-upload-btn');
+  const removeBtn = document.getElementById('stu-photo-remove-btn');
+  if (!preview) return;
+  if (window.studentModalPhotoDraft) {
+    preview.innerHTML = `<img src="${escapeHtml(window.studentModalPhotoDraft)}" alt="Foto Siswa" />`;
+    if (uploadBtn) uploadBtn.innerHTML = `${icon('upload')} Ganti Foto`;
+    if (removeBtn) removeBtn.classList.remove('hidden');
+  } else {
+    const nameVal = document.getElementById('stu-name')?.value || 'Siswa';
+    preview.innerHTML = `<span>${escapeHtml(getStudentInitials(nameVal))}</span>`;
+    if (uploadBtn) uploadBtn.innerHTML = `${icon('upload')} Upload Foto Siswa`;
+    if (removeBtn) removeBtn.classList.add('hidden');
+  }
+}
+
+function handleStudentPhotoUpload(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    showToast('Mohon pilih file gambar (JPG, PNG, atau WebP).', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 220;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        window.studentModalPhotoDraft = canvas.toDataURL('image/jpeg', 0.82);
+      } catch (err) {
+        window.studentModalPhotoDraft = String(reader.result || '');
+      }
+      refreshStudentModalPhotoPreview();
+      showToast('Foto siswa siap. Klik "Simpan Perubahan" untuk menyimpan.', 'info');
+    };
+    img.onerror = () => showToast('Gagal memproses file gambar.', 'error');
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeStudentModalPhoto() {
+  window.studentModalPhotoDraft = '';
+  const input = document.getElementById('stu-photo-file');
+  if (input) input.value = '';
+  refreshStudentModalPhotoPreview();
+}
+
 function saveStudentModal(e, studentId) {
   e.preventDefault();
   const payload = {
@@ -214,7 +315,8 @@ function saveStudentModal(e, studentId) {
     parentName: document.getElementById('stu-parentName').value.trim(),
     parentWa: document.getElementById('stu-parentWa').value.trim(),
     address: document.getElementById('stu-address').value.trim(),
-    specialNote: document.getElementById('stu-note').value.trim()
+    specialNote: document.getElementById('stu-note').value.trim(),
+    photo: window.studentModalPhotoDraft || ''
   };
 
   if (studentId) {

@@ -285,11 +285,12 @@ function updateSidebarSummary() {
       const ab = document.getElementById('badge-sadmin-accounts');
       if (ab) ab.textContent = String(getSchoolManagedAccounts().length);
       if (typeof getSchoolAggregatedStudents === 'function') {
-        const stuCount = String(getSchoolAggregatedStudents().length);
         const sb = document.getElementById('badge-sadmin-students');
-        if (sb) sb.textContent = stuCount;
+        if (sb) sb.textContent = String(getSchoolAggregatedStudents().length);
+      }
+      if (typeof getSchoolAggregatedReports === 'function') {
         const rb = document.getElementById('badge-sadmin-reports');
-        if (rb) rb.textContent = stuCount;
+        if (rb) rb.textContent = String(getSchoolAggregatedReports().length);
       }
       if (typeof getSchoolAggregatedSchedules === 'function') {
         const schb = document.getElementById('badge-sadmin-schedule');

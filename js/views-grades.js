@@ -5,7 +5,8 @@
 window.gradesViewState = {
   subject: '',
   className: 'ALL',
-  showColumnEditor: false
+  showColumnEditor: false,
+  competencyScope: ''
 };
 
 function renderGradesView() {
@@ -238,7 +239,8 @@ function renderGradesView() {
                       <td class="text-center"><span class="badge ${sum.predicate === 'A' ? 'badge-success' : sum.predicate === 'B' ? 'badge-teal' : sum.predicate === 'C' ? 'badge-warning' : sum.predicate === 'D' ? 'badge-danger' : 'badge-neutral'}">${sum.predicate}</span></td>
                       <td class="text-center font-bold">${rank === 1 ? '🏆 1' : rank}</td>
                       <td><span class="badge ${sum.statusBadge}">${sum.status}</span></td>
-                      <td class="text-right">
+                      <td class="text-right" style="white-space:nowrap;">
+                        <button class="btn btn-outline btn-xs" onclick="openStudentCompetencyModal('${escapeHtml(subj)}', '${student.id}')" title="Lihat atau ubah Capaian Kompetensi khusus siswa ini">Capaian</button>
                         <button class="btn btn-wa-soft btn-xs" onclick="sendGradeWa('${student.id}', '${escapeHtml(subj)}')" title="Kirim ringkasan nilai ke WA Orang Tua">
                           ${icon('wa')} Kirim
                         </button>
@@ -251,8 +253,186 @@ function renderGradesView() {
           `}
         </div>
       </div>
+
+      ${subj ? renderCompetencyTargetsCard(subj, classes, cls) : ''}
     </div>
   `;
+}
+
+/* ============================================================================
+   INPUT CAPAIAN KOMPETENSI PER MATA PELAJARAN & JENJANG KELAS (PORTAL GURU)
+   Otomatis tergabung ke Laporan Hasil Belajar (2 Lembar) di Portal Admin Sekolah
+   ============================================================================ */
+function getCompetencyScopeOptions(classes) {
+  const opts = [];
+  const levels = Array.from(new Set(
+    (classes || []).map(c => typeof extractGradeLevelFromClass === 'function' ? extractGradeLevelFromClass(c) : '').filter(Boolean)
+  )).sort((a, b) => Number(a) - Number(b));
+
+  levels.forEach(lvl => {
+    const lbl = typeof getGradeLevelDisplayLabel === 'function' ? getGradeLevelDisplayLabel(lvl) : `Jenjang Kelas ${lvl}`;
+    opts.push({ value: `LEVEL_${lvl}`, label: `${lbl} (Semua Rombel)` });
+  });
+  (classes || []).forEach(c => {
+    opts.push({ value: c, label: `Khusus Kelas ${c}` });
+  });
+  opts.push({ value: 'ALL', label: 'Semua Kelas (Umum Mapel Ini)' });
+  return opts;
+}
+
+function renderCompetencyTargetsCard(subj, classes, activeClassFilter) {
+  if (!appState.competencyTargets || typeof appState.competencyTargets !== 'object') {
+    appState.competencyTargets = {};
+  }
+  const scopeOptions = getCompetencyScopeOptions(classes);
+  let activeScope = window.gradesViewState.competencyScope;
+  if (!activeScope || !scopeOptions.some(o => o.value === activeScope)) {
+    if (activeClassFilter && activeClassFilter !== 'ALL') {
+      const lvl = typeof extractGradeLevelFromClass === 'function' ? extractGradeLevelFromClass(activeClassFilter) : '';
+      activeScope = (lvl && scopeOptions.some(o => o.value === `LEVEL_${lvl}`)) ? `LEVEL_${lvl}` : activeClassFilter;
+    } else {
+      activeScope = scopeOptions[0]?.value || 'ALL';
+    }
+    window.gradesViewState.competencyScope = activeScope;
+  }
+
+  const key = `${subj}__${activeScope}`;
+  const current = appState.competencyTargets[key] || { achieved: '', needsSupport: '' };
+  const activeScopeLabel = scopeOptions.find(o => o.value === activeScope)?.label || activeScope;
+
+  const savedEntries = Object.entries(appState.competencyTargets)
+    .filter(([k, v]) => k.startsWith(`${subj}__`) && v && (String(v.achieved || '').trim() || String(v.needsSupport || '').trim()))
+    .map(([k, v]) => {
+      const sc = k.slice(subj.length + 2);
+      const lbl = scopeOptions.find(o => o.value === sc)?.label || (sc.startsWith('LEVEL_') ? getGradeLevelDisplayLabel(sc.slice(6)) : (sc === 'ALL' ? 'Semua Kelas' : `Kelas ${sc}`));
+      return { key: k, scope: sc, label: lbl, achieved: v.achieved || '', needsSupport: v.needsSupport || '' };
+    });
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Capaian Kompetensi — ${escapeHtml(subj)}</h3>
+          <p class="card-subtitle">Diisi oleh guru mapel per jenjang kelas; otomatis masuk &amp; tergabung ke Laporan Hasil Belajar (2 Lembar) di Portal Admin Sekolah</p>
+        </div>
+        <span class="badge badge-teal">${savedEntries.length} Jenjang/Kelas Diisi</span>
+      </div>
+      <div class="card-body">
+        <form class="form-grid" onsubmit="saveCompetencyTargetForm(event, '${escapeHtml(subj)}')">
+          <div class="form-group full">
+            <label class="form-label" for="comp-scope-select">Pilih Jenjang / Kelas untuk Mapel ${escapeHtml(subj)} *</label>
+            <select id="comp-scope-select" class="select" onchange="window.gradesViewState.competencyScope=this.value; renderCurrentView();">
+              ${scopeOptions.map(o => `<option value="${escapeHtml(o.value)}" ${o.value === activeScope ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="comp-achieved">Capaian Kompetensi yang Dikuasai / Unggul</label>
+            <textarea id="comp-achieved" class="textarea" rows="3" placeholder="Contoh: Menjelaskan hakikat ilmu sains, alat laboratorium, dan langkah metode ilmiah dengan tepat">${escapeHtml(current.achieved || '')}</textarea>
+            <span class="form-hint">Di rapor otomatis diawali <em>"Sangat baik / Baik dalam hal ..."</em> sesuai nilai akhir siswa.</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="comp-support">Capaian Kompetensi yang Perlu Penguatan / Pendampingan</label>
+            <textarea id="comp-support" class="textarea" rows="3" placeholder="Contoh: Mengklasifikasikan makhluk hidup dan melakukan pengukuran besaran pokok menggunakan alat ukur">${escapeHtml(current.needsSupport || '')}</textarea>
+            <span class="form-hint">Di rapor otomatis diawali <em>"Perlu penguatan / pendampingan dalam hal ..."</em>.</span>
+          </div>
+          <div class="form-group full">
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <div class="text-muted" style="font-size:12px;">Target aktif: <strong>${escapeHtml(subj)} • ${escapeHtml(activeScopeLabel)}</strong></div>
+              <button type="submit" class="btn btn-primary btn-sm">${icon('checkSquare')} Simpan Capaian Kompetensi</button>
+            </div>
+          </div>
+        </form>
+
+        ${savedEntries.length > 0 ? `
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+            <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:8px;">Capaian Kompetensi Tersimpan untuk ${escapeHtml(subj)}:</div>
+            <div class="stack" style="gap:8px;">
+              ${savedEntries.map(item => `
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                  <div style="font-size:12.5px;">
+                    <div style="font-weight:700;margin-bottom:3px;color:var(--primary);">${escapeHtml(item.label)}</div>
+                    ${item.achieved ? `<div><strong>Dikuasai:</strong> ${escapeHtml(item.achieved)}</div>` : ''}
+                    ${item.needsSupport ? `<div><strong>Perlu Penguatan:</strong> ${escapeHtml(item.needsSupport)}</div>` : ''}
+                  </div>
+                  <div class="row" style="gap:4px;flex-shrink:0;">
+                    <button type="button" class="btn btn-outline btn-xs" onclick="window.gradesViewState.competencyScope='${escapeHtml(item.scope)}'; renderCurrentView();">Edit</button>
+                    <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteCompetencyTarget('${escapeHtml(item.key)}')">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function saveCompetencyTargetForm(e, subj) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const scope = document.getElementById('comp-scope-select')?.value || window.gradesViewState.competencyScope || 'ALL';
+  const achieved = (document.getElementById('comp-achieved')?.value || '').trim();
+  const needsSupport = (document.getElementById('comp-support')?.value || '').trim();
+  if (!appState.competencyTargets || typeof appState.competencyTargets !== 'object') {
+    appState.competencyTargets = {};
+  }
+  appState.competencyTargets[`${subj}__${scope}`] = { achieved, needsSupport };
+  saveState();
+  showToast(`Capaian Kompetensi ${subj} berhasil disimpan & disinkronkan!`, 'success');
+  renderCurrentView();
+}
+
+function deleteCompetencyTarget(key) {
+  if (appState.competencyTargets && appState.competencyTargets[key]) {
+    delete appState.competencyTargets[key];
+    saveState();
+    showToast('Capaian Kompetensi dihapus.', 'info');
+    renderCurrentView();
+  }
+}
+
+function openStudentCompetencyModal(subj, studentId) {
+  const student = appState.students.find(s => s.id === studentId);
+  if (!student) return;
+  const key = `${subj}__${studentId}`;
+  const rec = appState.grades[key] || {};
+  const sum = calculateGradeSummary(rec, subj, student.className);
+  const autoDesc = typeof buildCompetencyDescription === 'function'
+    ? buildCompetencyDescription(subj, student.className, sum.finalScore, sum.kkm, '', appState.competencyTargets).fullText
+    : '';
+
+  openModal({
+    title: `Capaian Kompetensi — ${student.name} (${subj})`,
+    bodyHtml: `
+      <form id="stu-comp-form" class="stack" style="gap:12px;" onsubmit="saveStudentCompetencyOverride(event, '${escapeHtml(subj)}', '${studentId}')">
+        <div class="alert alert-info" style="font-size:12.5px;">
+          <div>
+            <strong>Otomatis dari Jenjang/Kelas (${escapeHtml(student.className)} • Nilai Akhir: ${sum.finalScore ?? '-'}):</strong><br/>
+            ${autoDesc ? escapeHtml(autoDesc).replace(/\n/g, '<br/>') : '<em>Belum diisi di panel Capaian Kompetensi mapel di bawah tabel nilai.</em>'}
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-comp-override">Catatan Capaian Khusus Siswa Ini (Opsional — kosongkan untuk pakai otomatis di atas)</label>
+          <textarea id="stu-comp-override" class="textarea" rows="4" placeholder="Kosongkan jika ingin memakai Capaian Kompetensi otomatis dari jenjang kelas...">${escapeHtml(rec.competencyNote || '')}</textarea>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="stu-comp-form" class="btn btn-primary">Simpan</button>
+    `
+  });
+}
+
+function saveStudentCompetencyOverride(e, subj, studentId) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const key = `${subj}__${studentId}`;
+  if (!appState.grades[key]) appState.grades[key] = {};
+  appState.grades[key].competencyNote = (document.getElementById('stu-comp-override')?.value || '').trim();
+  saveState();
+  closeModal();
+  showToast('Capaian Kompetensi siswa disimpan & disinkronkan.', 'success');
+  renderCurrentView();
 }
 
 function renderGradeColumnEditorPanel(subj, cfg, totalWeight) {

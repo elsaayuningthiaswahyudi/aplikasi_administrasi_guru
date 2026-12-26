@@ -139,8 +139,9 @@ function createEmptyState() {
     attendance: {}, // { 'YYYY-MM-DD': { studentId: { status: 'H'|'S'|'I'|'A'|'T', note: '' } } }
     schedule: [],   // [{ id, day, period, startTime, endTime, className, subject, room, note }]
     journals: [],   // [{ id, date, className, subject, topic, activity, notes }]
-    grades: {},     // { `${subject}__${studentId}`: { nh1..nhN, uts, uas, praktik, ...customKeys, note } }
+    grades: {},     // { `${subject}__${studentId}`: { nh1..nhN, uts, uas, praktik, ...customKeys, note, competencyNote } }
     gradeConfigs: {}, // { [subject]: { dailyCount, dailyWeight, components: [{ id, key, label, weight }] } }
+    competencyTargets: {}, // { `${subject}__${scope}`: { achieved: '', needsSupport: '', scopeLabel: '' } }
     extracurriculars: [], // [{ id, studentId, name, semester, predicate, description }]
     studentNotes: [],     // [{ id, date, studentId, category, title, content, followUp }]
     reportNotes: {},      // { studentId: { homeroomNote, recommendation } }
@@ -539,6 +540,118 @@ function getUniqueClasses() {
     if (r.className && !/^semua/i.test(r.className.trim())) set.add(r.className.trim());
   });
   return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+}
+
+/* ============================================================================
+   CAPAIAN KOMPETENSI KURIKULUM MERDEKA & DETEKSI JENJANG / FASE OTOMATIS
+   ============================================================================ */
+function extractGradeLevelFromClass(className) {
+  const raw = String(className || '').trim().toUpperCase();
+  if (!raw) return '';
+  const romanMap = { XII: '12', XI: '11', X: '10', IX: '9', VIII: '8', VII: '7', VI: '6', V: '5', IV: '4', III: '3', II: '2', I: '1' };
+  const romanMatch = raw.match(/^(XII|XI|IX|VIII|VII|VI|IV|III|II|X|V|I)(?:\b|[\s\-_.0-9A-Z]|$)/);
+  if (romanMatch && romanMap[romanMatch[1]]) {
+    // Pastikan huruf tunggal seperti 'X' tidak cocok kata lain kecuali memang kelas X / X-A / X IPA
+    if (romanMatch[1].length > 1 || /^(I|V|X)(?:$|[\s\-_.]|[A-Z0-9]$|\s+(?:IPA|IPS|MIPA|BAHASA))/i.test(raw)) {
+      return romanMap[romanMatch[1]];
+    }
+  }
+  const numMatch = raw.match(/^(1[0-2]|[1-9])(?:\b|[\s\-_.A-Z]|$)/);
+  if (numMatch) return numMatch[1];
+  return '';
+}
+
+function getGradeLevelDisplayLabel(levelNum) {
+  const n = String(levelNum || '').trim();
+  const roman = { '7': 'VII', '8': 'VIII', '9': 'IX', '10': 'X', '11': 'XI', '12': 'XII' };
+  if (!n) return '';
+  return roman[n] ? `Jenjang Kelas ${roman[n]} (${n})` : `Jenjang Kelas ${n}`;
+}
+
+function inferKurikulumFase(className, schoolLevel = '') {
+  const lvl = Number(extractGradeLevelFromClass(className));
+  if (lvl >= 1 && lvl <= 2) return 'A';
+  if (lvl >= 3 && lvl <= 4) return 'B';
+  if (lvl >= 5 && lvl <= 6) return 'C';
+  if (lvl >= 7 && lvl <= 9) return 'D';
+  if (lvl === 10) return 'E';
+  if (lvl >= 11 && lvl <= 12) return 'F';
+  const sl = String(schoolLevel || '').toUpperCase();
+  if (/SMA|SMK|MA/.test(sl)) return 'E';
+  if (/SMP|MTS/.test(sl)) return 'D';
+  if (/SD|MI/.test(sl)) return 'B';
+  return 'D';
+}
+
+function formatCompetencySentence(prefix, text) {
+  const clean = String(text || '').trim();
+  if (!clean) return '';
+  if (/^(sangat\s+baik|baik|cukup|perlu\s+penguatan|perlu\s+pendampingan|perlu\s+bimbingan|menunjukkan|mampu)\b/i.test(clean)) {
+    return clean;
+  }
+  return `${prefix} ${clean}`;
+}
+
+function resolveCompetencyEntry(competencyMap, subject, className) {
+  if (!competencyMap || typeof competencyMap !== 'object' || !subject) return null;
+  const subj = String(subject).trim();
+  const cls = String(className || '').trim();
+  const lvl = extractGradeLevelFromClass(cls);
+  const candidates = [];
+  if (cls) candidates.push(`${subj}__${cls}`);
+  if (lvl) candidates.push(`${subj}__LEVEL_${lvl}`);
+  candidates.push(`${subj}__ALL`);
+
+  for (const k of candidates) {
+    const found = competencyMap[k];
+    if (found && (String(found.achieved || '').trim() || String(found.needsSupport || '').trim())) {
+      return found;
+    }
+  }
+  // Pencocokan case-insensitive untuk nama mapel / kelas
+  const subjLow = subj.toLowerCase();
+  const clsLow = cls.toLowerCase();
+  for (const [k, val] of Object.entries(competencyMap)) {
+    if (!val || (!String(val.achieved || '').trim() && !String(val.needsSupport || '').trim())) continue;
+    const [kSubj = '', kScope = ''] = k.split('__');
+    if (kSubj.trim().toLowerCase() !== subjLow) continue;
+    if (cls && kScope.trim().toLowerCase() === clsLow) return val;
+    if (lvl && kScope.trim().toUpperCase() === `LEVEL_${lvl}`) return val;
+    if (kScope.trim().toUpperCase() === 'ALL') return val;
+  }
+  return null;
+}
+
+function buildCompetencyDescription(subject, className, finalScore, kkm = 75, customNote = '', competencyMap = null) {
+  const custom = String(customNote || '').trim();
+  if (custom) {
+    const lines = custom.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    return { lines, fullText: lines.join('\n') };
+  }
+  const map = competencyMap || appState?.competencyTargets || {};
+  const entry = resolveCompetencyEntry(map, subject, className);
+  if (!entry) return { lines: [], fullText: '' };
+
+  const numScore = finalScore !== null && finalScore !== undefined && finalScore !== '' ? Number(finalScore) : null;
+  const numKkm = Number(kkm) || 75;
+  const lines = [];
+
+  if (String(entry.achieved || '').trim()) {
+    let pref = 'Baik dalam hal';
+    if (numScore !== null && !Number.isNaN(numScore)) {
+      if (numScore >= 90) pref = 'Sangat baik dalam hal';
+      else if (numScore >= numKkm) pref = 'Baik dalam hal';
+      else pref = 'Cukup baik dalam hal';
+    }
+    lines.push(formatCompetencySentence(pref, entry.achieved));
+  }
+  if (String(entry.needsSupport || '').trim()) {
+    const pref = (numScore !== null && !Number.isNaN(numScore) && numScore < numKkm)
+      ? 'Perlu pendampingan dalam hal'
+      : 'Perlu penguatan dalam hal';
+    lines.push(formatCompetencySentence(pref, entry.needsSupport));
+  }
+  return { lines, fullText: lines.join('\n') };
 }
 
 /* Helper Komponen Standar Penilaian Umum (Bisa diedit labelnya & ditambah komponen baru) */

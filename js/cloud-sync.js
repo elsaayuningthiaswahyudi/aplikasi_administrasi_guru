@@ -379,6 +379,7 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
         teacherProfile: snapshot?.teacherProfile || null,
         students: Array.isArray(snapshot?.students) ? snapshot.students : [],
         reportsByStudentId: snapshot?.reportsByStudentId || {},
+        competencyTargets: snapshot?.competencyTargets || {},
         updatedAt: now
       },
       updated_at: now

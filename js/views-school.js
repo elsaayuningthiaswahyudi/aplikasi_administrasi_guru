@@ -498,6 +498,9 @@ function buildTeacherStudentReportSnapshotsFromState(st) {
         const status = finalScore === null ? '-' : (finalScore >= kkm ? 'Tuntas' : 'Perlu Bimbingan');
         sum = { kkm, avgDaily, uts, uas, praktik, finalScore, predicate, status };
       }
+      const compRes = typeof buildCompetencyDescription === 'function'
+        ? buildCompetencyDescription(subj, student.className, sum.finalScore, sum.kkm, rec.competencyNote || '', st.competencyTargets || {})
+        : { lines: [], fullText: '' };
       return {
         subject: subj,
         kkm: sum.kkm,
@@ -507,7 +510,9 @@ function buildTeacherStudentReportSnapshotsFromState(st) {
         praktik: sum.praktik ?? null,
         finalScore: sum.finalScore ?? null,
         predicate: sum.predicate || '-',
-        status: sum.status || '-'
+        status: sum.status || '-',
+        competencyLines: compRes.lines || [],
+        competencyText: compRes.fullText || ''
       };
     });
 
@@ -573,6 +578,7 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
     teacherProfile,
     students: studentsList,
     reportsByStudentId,
+    competencyTargets: appState.competencyTargets || {},
     updatedAt: nowIso
   };
 
@@ -2119,6 +2125,7 @@ async function persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, student
     teacherProfile: prevSnap.teacherProfile || null,
     students: cleanList,
     reportsByStudentId: prevSnap.reportsByStudentId || {},
+    competencyTargets: prevSnap.competencyTargets || {},
     updatedAt: new Date().toISOString()
   };
 
@@ -3532,121 +3539,364 @@ function printSchoolAdminScheduleReport() {
 }
 
 /* ============================================================================
-   MENU LAPORAN BELAJAR SISWA DI PORTAL ADMIN SEKOLAH (OTOMATIS & SIAP CETAK)
+   MENU LAPORAN BELAJAR SISWA 2 LEMBAR (KURIKULUM MERDEKA — GABUNGAN SEMUA GURU MAPEL)
    ============================================================================ */
+function buildUnifiedStudentIdentityKey(stu) {
+  const nisn = String(stu?.nisn || '').replace(/\s+/g, '').trim();
+  const nis = String(stu?.nis || '').replace(/\s+/g, '').trim();
+  const normName = String(stu?.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const normCls = String(stu?.className || '').trim().replace(/[\s\-_]+/g, '').toLowerCase();
+  if (nisn && nisn !== '-' && nisn.length >= 4) return `nisn::${nisn}`;
+  if (nis && nis !== '-' && nis.length >= 2) return `nis::${nis}::${normCls}`;
+  return `name::${normName}::${normCls}`;
+}
+
 function getSchoolAggregatedReports(account = activeAccount) {
   const hub = loadSchoolHub(account);
   const sp = hub.schoolProfile || {};
   const isDemo = typeof isDemoMode === 'function' && isDemoMode(account);
-  const entries = [];
+  const adminMetaMap = (sp.adminReportMeta && typeof sp.adminReportMeta === 'object') ? sp.adminReportMeta : {};
+
+  // Kumpulkan seluruh target Capaian Kompetensi dari semua guru mapel di sekolah
+  const schoolCompetencyMap = {};
+  const registerCompMap = (mapObj) => {
+    if (!mapObj || typeof mapObj !== 'object') return;
+    Object.entries(mapObj).forEach(([k, v]) => {
+      if (v && (String(v.achieved || '').trim() || String(v.needsSupport || '').trim())) {
+        schoolCompetencyMap[k] = v;
+      }
+    });
+  };
+
+  // Struktur penggabungan lintas guru mapel per siswa
+  const mergedByStudent = new Map();
+
+  const ensureStudentBucket = (stu, teacherMeta) => {
+    const idKey = buildUnifiedStudentIdentityKey(stu);
+    if (!mergedByStudent.has(idKey)) {
+      mergedByStudent.set(idKey, {
+        key: idKey,
+        student: { ...stu },
+        teacherIds: new Set(),
+        teacherNames: [],
+        waliKelasName: teacherMeta.teacherName || '',
+        waliKelasNip: teacherMeta.teacherNip || '-',
+        gradesBySubject: new Map(),
+        attendance: { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 },
+        extracurriculars: [],
+        ekskulSeen: new Set(),
+        notes: [],
+        homeroomNote: '',
+        recommendation: '',
+        profile: {
+          schoolName: sp.schoolName || teacherMeta.schoolName || activeAccount?.schoolName || 'SEKOLAH / MADRASAH',
+          schoolNpsn: sp.schoolNpsn || teacherMeta.schoolNpsn || '',
+          schoolAddress: sp.schoolAddress || teacherMeta.schoolAddress || '-',
+          schoolCity: sp.schoolCity || teacherMeta.schoolCity || 'Kota',
+          schoolLevel: sp.schoolLevel || activeAccount?.schoolLevel || 'SMP / MTs',
+          principalName: sp.principalName || teacherMeta.principalName || '',
+          principalNip: sp.principalNip || teacherMeta.principalNip || '-',
+          academicYear: sp.academicYear || teacherMeta.academicYear || '2026/2027',
+          semester: sp.semester || teacherMeta.semester || 'Ganjil'
+        }
+      });
+    }
+    const b = mergedByStudent.get(idKey);
+    // Lengkapi field siswa jika ada yang lebih lengkap dari guru lain / admin
+    ['nis', 'nisn', 'className', 'gender', 'parentName', 'parentWa', 'address', 'birthInfo', 'photo'].forEach(f => {
+      if (!b.student[f] && stu[f]) b.student[f] = stu[f];
+    });
+    if (teacherMeta.teacherId && teacherMeta.teacherId !== ADMIN_SCHOOL_STUDENT_BUCKET_ID && !b.teacherIds.has(teacherMeta.teacherId)) {
+      b.teacherIds.add(teacherMeta.teacherId);
+      if (teacherMeta.teacherName) b.teacherNames.push(teacherMeta.teacherName);
+      if (!b.waliKelasName && teacherMeta.teacherName) {
+        b.waliKelasName = teacherMeta.teacherName;
+        b.waliKelasNip = teacherMeta.teacherNip || '-';
+      }
+    }
+    return b;
+  };
+
+  const mergeReportIntoBucket = (bucket, rep, teacherMeta, teacherCompMap) => {
+    if (!rep) return;
+    // 1. Gabungkan mata pelajaran + nilai akhir + capaian kompetensi dari guru mapel
+    (Array.isArray(rep.grades) ? rep.grades : []).forEach(g => {
+      if (!g || !g.subject) return;
+      const subjKey = String(g.subject).trim().toLowerCase();
+      let compLines = Array.isArray(g.competencyLines) ? g.competencyLines.filter(Boolean) : [];
+      let compText = String(g.competencyText || '').trim();
+      if (!compText && typeof buildCompetencyDescription === 'function') {
+        const res = buildCompetencyDescription(
+          g.subject,
+          bucket.student.className,
+          g.finalScore,
+          g.kkm || sp.defaultKkm || 75,
+          '',
+          teacherCompMap || schoolCompetencyMap
+        );
+        compLines = res.lines || [];
+        compText = res.fullText || '';
+      }
+      const candidate = {
+        ...g,
+        subject: String(g.subject).trim(),
+        competencyLines: compLines,
+        competencyText: compText,
+        teacherName: teacherMeta.teacherName || ''
+      };
+      const existing = bucket.gradesBySubject.get(subjKey);
+      if (!existing) {
+        bucket.gradesBySubject.set(subjKey, candidate);
+      } else {
+        // Prioritaskan data yang punya nilai akhir & capaian kompetensi lebih lengkap
+        const existingHasScore = existing.finalScore !== null && existing.finalScore !== undefined && existing.finalScore !== '';
+        const candHasScore = candidate.finalScore !== null && candidate.finalScore !== undefined && candidate.finalScore !== '';
+        if ((!existingHasScore && candHasScore) || (candHasScore && !existing.competencyText && candidate.competencyText)) {
+          bucket.gradesBySubject.set(subjKey, {
+            ...existing,
+            ...candidate,
+            competencyLines: candidate.competencyLines.length ? candidate.competencyLines : existing.competencyLines,
+            competencyText: candidate.competencyText || existing.competencyText
+          });
+        } else if (!existing.competencyText && candidate.competencyText) {
+          existing.competencyLines = candidate.competencyLines;
+          existing.competencyText = candidate.competencyText;
+        }
+      }
+    });
+
+    // 2. Gabungkan ketidakhadiran (ambil nilai tertinggi/terlengkap agar tidak terhitung ganda jika sama-sama absen)
+    if (rep.attendance) {
+      ['H', 'S', 'I', 'A', 'T'].forEach(k => {
+        const v = Number(rep.attendance[k]) || 0;
+        if (v > (bucket.attendance[k] || 0)) bucket.attendance[k] = v;
+      });
+      const tot = bucket.attendance.H + bucket.attendance.S + bucket.attendance.I + bucket.attendance.A + bucket.attendance.T;
+      bucket.attendance.percent = tot ? Math.round(((bucket.attendance.H + bucket.attendance.T) / tot) * 100) : 100;
+    }
+
+    // 3. Gabungkan ekstrakurikuler (bebas duplikat)
+    (Array.isArray(rep.extracurriculars) ? rep.extracurriculars : []).forEach(e => {
+      if (!e || !e.name) return;
+      const ekKey = `${String(e.name).trim().toLowerCase()}__${String(e.predicate || '').trim().toLowerCase()}`;
+      if (!bucket.ekskulSeen.has(ekKey)) {
+        bucket.ekskulSeen.add(ekKey);
+        bucket.extracurriculars.push(e);
+      }
+    });
+
+    // 4. Gabungkan catatan wali kelas
+    if (!bucket.homeroomNote && rep.homeroomNote) bucket.homeroomNote = rep.homeroomNote;
+    if (!bucket.recommendation && rep.recommendation) bucket.recommendation = rep.recommendation;
+    (Array.isArray(rep.notes) ? rep.notes : []).forEach(n => bucket.notes.push(n));
+  };
 
   if (isDemo) {
     const syncedMap = hub.teacherStudentsByTeacherId || {};
+    Object.values(syncedMap).forEach(snap => registerCompMap(snap?.competencyTargets));
+
+    const demoCompFallback = {
+      'Matematika': {
+        achieved: 'Melakukan operasi hitung bilangan bulat, menyusun bentuk aljabar sederhana, dan menyajikan himpunan dengan diagram Venn',
+        needsSupport: 'Menyelesaikan soal cerita persamaan linear satu variabel'
+      },
+      'IPA': {
+        achieved: 'Mengklasifikasikan makhluk hidup, menerapkan pengukuran besaran baku, dan mengenal alat laboratorium IPA',
+        needsSupport: 'Mengidentifikasi sistem organisasi kehidupan dan komponen penyusunnya'
+      },
+      'Bahasa Indonesia': {
+        achieved: 'Mengidentifikasi informasi teks deskripsi dan menyusun kerangka teks narasi dengan baik',
+        needsSupport: 'Menyunting kebahasaan teks laporan hasil observasi secara mandiri'
+      }
+    };
+
     (hub.sampleTeachers || []).forEach(t => {
       const snap = syncedMap[t.id];
       const students = snap && Array.isArray(snap.students) ? snap.students : (Array.isArray(t.students) ? t.students : []);
-      const defaultGrades = (t.gradeSummary || []).map(g => ({
-        subject: g.subject,
-        kkm: Number(sp.defaultKkm) || 75,
-        avgDaily: g.avg,
-        uts: g.avg,
-        uas: g.avg,
-        praktik: null,
-        finalScore: g.avg,
-        predicate: g.avg >= 90 ? 'A' : (g.avg >= 80 ? 'B' : 'C'),
-        status: g.avg >= (Number(sp.defaultKkm) || 75) ? 'Tuntas' : 'Perlu Bimbingan'
-      }));
+      const defaultGrades = (t.gradeSummary || []).map(g => {
+        const fb = demoCompFallback[g.subject] || {
+          achieved: `Memahami konsep inti ${g.subject} dan menerapkannya dalam latihan kelas`,
+          needsSupport: `Meningkatkan ketelitian dalam analisis soal HOTS ${g.subject}`
+        };
+        const comp = typeof buildCompetencyDescription === 'function'
+          ? buildCompetencyDescription(g.subject, 'VII-A', g.avg, sp.defaultKkm || 75, '', { [`${g.subject}__ALL`]: fb })
+          : { lines: [`Baik dalam hal ${fb.achieved}`, `Perlu penguatan dalam hal ${fb.needsSupport}`], fullText: '' };
+        return {
+          subject: g.subject,
+          kkm: Number(sp.defaultKkm) || 75,
+          avgDaily: g.avg,
+          uts: g.avg,
+          uas: g.avg,
+          praktik: null,
+          finalScore: Math.round(g.avg),
+          predicate: g.avg >= 90 ? 'A' : (g.avg >= 80 ? 'B' : 'C'),
+          status: g.avg >= (Number(sp.defaultKkm) || 75) ? 'Tuntas' : 'Perlu Bimbingan',
+          competencyLines: comp.lines,
+          competencyText: comp.fullText
+        };
+      });
+      const tMeta = { teacherId: t.id, teacherName: t.teacherName, teacherNip: t.teacherNip || '-', schoolName: sp.schoolName };
       students.forEach(stu => {
+        const b = ensureStudentBucket(stu, tMeta);
         const rep = snap?.reportsByStudentId?.[stu.id] || {
           attendance: { H: 18, S: 1, I: 0, A: 0, T: 0, percent: 95 },
-          grades: defaultGrades.length > 0 ? defaultGrades : [{ subject: t.mainSubject || 'Umum', kkm: 75, avgDaily: 85, uts: 84, uas: 86, praktik: 88, finalScore: 85.8, predicate: 'B', status: 'Tuntas' }],
-          extracurriculars: [],
+          grades: defaultGrades,
+          extracurriculars: [{ name: 'Pramuka', predicate: 'Baik', description: 'Telah menguasai berbagai teknik kepramukaan' }],
           notes: [],
-          homeroomNote: 'Ananda mengikuti kegiatan pembelajaran dengan baik dan aktif berdiskusi di kelas.',
+          homeroomNote: 'Fokus dan seriuslah dalam belajar di kelas ya nak. Pertahankan semangat belajar dan terus tingkatkan prestasimu!',
           recommendation: ''
         };
-        entries.push({
-          key: `${t.id}::${stu.id}`,
-          teacherId: t.id,
-          teacherName: t.teacherName,
-          teacherNip: t.teacherNip || '-',
-          teacherSubject: t.mainSubject || 'Umum',
-          student: stu,
-          report: rep,
-          profile: {
-            ...sp,
-            teacherName: t.teacherName,
-            teacherNip: t.teacherNip || '-'
-          }
-        });
+        mergeReportIntoBucket(b, rep, tMeta, snap?.competencyTargets || null);
       });
     });
-    return entries;
-  }
+  } else {
+    const managedTeachers = getSchoolManagedAccounts(account).filter(a => a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru');
+    const teacherById = new Map(managedTeachers.map(t => [t.id, t]));
+    const syncedMap = hub.teacherStudentsByTeacherId || {};
+    const allTeacherIds = new Set([...teacherById.keys(), ...Object.keys(syncedMap)]);
 
-  const managedTeachers = getSchoolManagedAccounts(account).filter(a => a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru');
-  const teacherById = new Map(managedTeachers.map(t => [t.id, t]));
-  const syncedMap = hub.teacherStudentsByTeacherId || {};
-  const allTeacherIds = new Set([...teacherById.keys(), ...Object.keys(syncedMap)]);
+    // Pass 1: kumpulkan seluruh Capaian Kompetensi semua guru mapel di sekolah (lokal + Cloud)
+    const teacherBundleList = [];
+    allTeacherIds.forEach(tid => {
+      const acc = teacherById.get(tid);
+      const snap = syncedMap[tid];
+      let localState = null;
+      if (acc && typeof getStorageKeyForAccount === 'function') {
+        try {
+          const raw = localStorage.getItem(getStorageKeyForAccount(acc));
+          if (raw) localState = JSON.parse(raw);
+        } catch (e) {}
+      }
+      const compMap = { ...(localState?.competencyTargets || {}), ...(snap?.competencyTargets || {}) };
+      registerCompMap(compMap);
+      teacherBundleList.push({ tid, acc, snap, localState, compMap });
+    });
 
-  allTeacherIds.forEach(tid => {
-    const acc = teacherById.get(tid);
-    const snap = syncedMap[tid];
-    let localState = null;
-    if (acc && typeof getStorageKeyForAccount === 'function') {
-      try {
-        const raw = localStorage.getItem(getStorageKeyForAccount(acc));
-        if (raw) localState = JSON.parse(raw);
-      } catch (e) {}
-    }
-    const localReports = localState ? buildTeacherStudentReportSnapshotsFromState(localState) : {};
-    const cloudStudents = Array.isArray(snap?.students) ? snap.students : null;
-    const localStudents = Array.isArray(localState?.students) ? localState.students : null;
-    const students = (cloudStudents && (!localStudents || cloudStudents.length >= localStudents.length || snap?.updatedAt))
-      ? cloudStudents
-      : (localStudents || []);
+    // Pass 2: gabungkan seluruh siswa, nilai mapel, dan capaian kompetensi dari semua guru mapel
+    teacherBundleList.forEach(({ tid, acc, snap, localState, compMap }) => {
+      const localReports = localState ? buildTeacherStudentReportSnapshotsFromState(localState) : {};
+      const cloudStudents = Array.isArray(snap?.students) ? snap.students : null;
+      const localStudents = Array.isArray(localState?.students) ? localState.students : null;
+      const students = (cloudStudents && (!localStudents || cloudStudents.length >= localStudents.length || snap?.updatedAt))
+        ? cloudStudents
+        : (localStudents || []);
 
-    const tProf = snap?.teacherProfile || localState?.profile || {};
-    const teacherName = acc?.teacherName || tProf.teacherName || snap?.teacherName || 'Guru Sekolah';
-    const teacherSubject = acc?.mainSubject || tProf.mainSubject || snap?.teacherSubject || 'Umum';
-
-    students.forEach(stu => {
-      const rep = snap?.reportsByStudentId?.[stu.id] || localReports[stu.id] || {
-        attendance: { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 },
-        grades: [{ subject: teacherSubject, kkm: Number(sp.defaultKkm) || 75, avgDaily: null, uts: null, uas: null, praktik: null, finalScore: null, predicate: '-', status: '-' }],
-        extracurriculars: [],
-        notes: [],
-        homeroomNote: '',
-        recommendation: ''
-      };
-      entries.push({
-        key: `${tid}::${stu.id}`,
+      const tProf = snap?.teacherProfile || localState?.profile || {};
+      const teacherName = acc?.teacherName || tProf.teacherName || snap?.teacherName || (tid === ADMIN_SCHOOL_STUDENT_BUCKET_ID ? '' : 'Guru Sekolah');
+      const teacherSubject = acc?.mainSubject || tProf.mainSubject || snap?.teacherSubject || 'Umum';
+      const tMeta = {
         teacherId: tid,
         teacherName,
         teacherNip: tProf.teacherNip || '-',
-        teacherSubject,
-        student: stu,
-        report: rep,
-        profile: {
-          schoolName: sp.schoolName || tProf.schoolName || activeAccount?.schoolName || 'SEKOLAH / MADRASAH',
-          schoolNpsn: sp.schoolNpsn || tProf.schoolNpsn || '',
-          schoolAddress: sp.schoolAddress || tProf.schoolAddress || '',
-          schoolCity: sp.schoolCity || tProf.schoolCity || 'Kota',
-          principalName: sp.principalName || tProf.principalName || '',
-          principalNip: sp.principalNip || tProf.principalNip || '',
-          academicYear: sp.academicYear || tProf.academicYear || '2026/2027',
-          semester: sp.semester || tProf.semester || 'Ganjil',
-          teacherName,
-          teacherNip: tProf.teacherNip || '-'
+        schoolName: tProf.schoolName || '',
+        schoolNpsn: tProf.schoolNpsn || '',
+        schoolAddress: tProf.schoolAddress || '',
+        schoolCity: tProf.schoolCity || '',
+        principalName: tProf.principalName || '',
+        principalNip: tProf.principalNip || '',
+        academicYear: tProf.academicYear || '',
+        semester: tProf.semester || ''
+      };
+
+      students.forEach(stu => {
+        const b = ensureStudentBucket(stu, tMeta);
+        const rep = snap?.reportsByStudentId?.[stu.id] || localReports[stu.id] || (tid === ADMIN_SCHOOL_STUDENT_BUCKET_ID ? null : {
+          attendance: { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 },
+          grades: [{ subject: teacherSubject, kkm: Number(sp.defaultKkm) || 75, avgDaily: null, uts: null, uas: null, praktik: null, finalScore: null, predicate: '-', status: '-' }],
+          extracurriculars: [],
+          notes: [],
+          homeroomNote: '',
+          recommendation: ''
+        });
+        mergeReportIntoBucket(b, rep, tMeta, compMap);
+      });
+    });
+
+    // Pass 3: Pastikan setiap mapel yang belum ada teks capaiannya mencocokkan dari schoolCompetencyMap lintas guru per jenjang kelas!
+    mergedByStudent.forEach(b => {
+      b.gradesBySubject.forEach(g => {
+        if (!g.competencyText && typeof buildCompetencyDescription === 'function') {
+          const res = buildCompetencyDescription(
+            g.subject,
+            b.student.className,
+            g.finalScore,
+            g.kkm || sp.defaultKkm || 75,
+            '',
+            schoolCompetencyMap
+          );
+          if (res.fullText) {
+            g.competencyLines = res.lines;
+            g.competencyText = res.fullText;
+          }
         }
       });
     });
+  }
+
+  // Konversi Map ke array terurut abjad A-Z
+  const finalEntries = Array.from(mergedByStudent.values()).map(b => {
+    const override = adminMetaMap[b.key] || {};
+    const gradesArr = Array.from(b.gradesBySubject.values());
+    const teacherNameDisplay = override.waliKelasName || b.waliKelasName || b.teacherNames[0] || '-';
+    const teacherNipDisplay = override.waliKelasNip || b.waliKelasNip || '-';
+    return {
+      key: b.key,
+      teacherIds: Array.from(b.teacherIds),
+      teacherNames: b.teacherNames,
+      teacherName: teacherNameDisplay,
+      teacherNip: teacherNipDisplay,
+      student: b.student,
+      report: {
+        attendance: b.attendance,
+        grades: gradesArr,
+        extracurriculars: b.extracurriculars,
+        notes: b.notes,
+        homeroomNote: override.homeroomNote !== undefined && override.homeroomNote !== ''
+          ? override.homeroomNote
+          : (b.homeroomNote || ''),
+        recommendation: b.recommendation || ''
+      },
+      profile: {
+        ...b.profile,
+        fase: typeof inferKurikulumFase === 'function' ? inferKurikulumFase(b.student?.className, b.profile.schoolLevel) : 'D',
+        teacherName: teacherNameDisplay,
+        teacherNip: teacherNipDisplay
+      }
+    };
   });
 
-  return entries.sort((a, b) => String(a?.student?.name || '').trim().localeCompare(String(b?.student?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
+  return finalEntries.sort((a, b) =>
+    String(a?.student?.name || '').trim().localeCompare(String(b?.student?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true })
+  );
 }
 
-function buildSchoolAdminStudentReportHtml(entry) {
+function buildRaporKmHeaderHtml(student, p) {
+  const semRaw = String(p.semester || 'Ganjil').trim();
+  const semDisplay = /genap|2/i.test(semRaw) ? '2 (Genap)' : (/ganjil|1/i.test(semRaw) ? '1 (Ganjil)' : semRaw);
+  const nisNisn = `${student.nis || '-'} / ${student.nisn || '-'}`;
+  return `
+    <div class="rapor-km-header">
+      <table class="rapor-km-id-table">
+        <tbody>
+          <tr><td>Nama</td><td>:</td><td><strong>${escapeHtml((student.name || '-').toUpperCase())}</strong></td></tr>
+          <tr><td>NIS/NISN</td><td>:</td><td>${escapeHtml(nisNisn)}</td></tr>
+          <tr><td>Nama Sekolah</td><td>:</td><td><strong>${escapeHtml((p.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</strong></td></tr>
+          <tr><td>Alamat</td><td>:</td><td>${escapeHtml(p.schoolAddress || '-')}</td></tr>
+        </tbody>
+      </table>
+      <table class="rapor-km-id-table">
+        <tbody>
+          <tr><td>Kelas</td><td>:</td><td><strong>${escapeHtml(student.className || '-')}</strong></td></tr>
+          <tr><td>Fase</td><td>:</td><td>${escapeHtml(p.fase || 'D')}</td></tr>
+          <tr><td>Semester</td><td>:</td><td>${escapeHtml(semDisplay)}</td></tr>
+          <tr><td>Tahun Pelajaran</td><td>:</td><td>${escapeHtml(p.academicYear || '2026/2027')}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function buildSchoolAdminStudentReportHtml(entry, withTrailingPageBreak = false) {
   if (!entry) return '';
   const p = entry.profile || {};
   const student = entry.student || {};
@@ -3654,176 +3904,176 @@ function buildSchoolAdminStudentReportHtml(entry) {
   const att = rep.attendance || { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 };
   const grades = Array.isArray(rep.grades) ? rep.grades : [];
   const ekskuls = Array.isArray(rep.extracurriculars) ? rep.extracurriculars : [];
-  const notes = Array.isArray(rep.notes) ? rep.notes : [];
+  const headerHtml = buildRaporKmHeaderHtml(student, p);
 
   const gradeRows = grades.length === 0
-    ? '<tr><td colspan="10" class="text-center text-muted">Belum ada nilai yang diinput guru</td></tr>'
-    : grades.map((g, idx) => `
+    ? '<tr><td colspan="4" class="text-center text-muted" style="padding:18px;">Belum ada nilai &amp; capaian kompetensi dari guru mata pelajaran</td></tr>'
+    : grades.map((g, idx) => {
+        const lines = Array.isArray(g.competencyLines) && g.competencyLines.length > 0
+          ? g.competencyLines
+          : (g.competencyText ? String(g.competencyText).split(/\n+/).filter(Boolean) : []);
+        const scoreDisplay = (g.finalScore !== null && g.finalScore !== undefined && g.finalScore !== '')
+          ? Math.round(Number(g.finalScore))
+          : '-';
+        return `
+          <tr>
+            <td class="text-center" style="width:34px;">${idx + 1}</td>
+            <td style="width:24%;">${escapeHtml(g.subject)}</td>
+            <td class="text-center" style="width:74px;"><strong>${escapeHtml(String(scoreDisplay))}</strong></td>
+            <td class="rapor-km-comp-cell">
+              ${lines.length > 0
+                ? lines.map(ln => `<div class="rapor-km-comp-line">${escapeHtml(ln)}</div>`).join('')
+                : `<span style="color:#64748b;font-style:italic;">Belum diisi oleh guru mapel (${escapeHtml(g.subject)})</span>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+  // Minimal 2 baris di tabel Ekstrakurikuler agar rapi persis seperti format resmi
+  const minEkskulRows = Math.max(2, ekskuls.length);
+  const ekskulRowsHtml = Array.from({ length: minEkskulRows }, (_, i) => {
+    const e = ekskuls[i];
+    return `
       <tr>
-        <td class="text-center">${idx + 1}</td>
-        <td><strong>${escapeHtml(g.subject)}</strong></td>
-        <td class="text-center">${escapeHtml(g.kkm ?? 75)}</td>
-        <td class="text-center">${g.avgDaily ?? '-'}</td>
-        <td class="text-center">${g.uts ?? '-'}</td>
-        <td class="text-center">${g.uas ?? '-'}</td>
-        <td class="text-center">${g.praktik ?? '-'}</td>
-        <td class="text-center"><strong>${g.finalScore ?? '-'}</strong></td>
-        <td class="text-center">${escapeHtml(g.predicate || '-')}</td>
-        <td>${escapeHtml(g.status || '-')}</td>
+        <td class="text-center" style="width:34px;">${i + 1}</td>
+        <td style="width:32%;">${e ? escapeHtml(e.name) : '&nbsp;'}</td>
+        <td class="text-center" style="width:16%;">${e ? escapeHtml(e.predicate || '-') : '&nbsp;'}</td>
+        <td>${e ? escapeHtml(e.description || '-') : '&nbsp;'}</td>
       </tr>
-    `).join('');
+    `;
+  }).join('');
+
+  const homeroomText = rep.homeroomNote
+    || (rep.recommendation ? rep.recommendation : 'Teruslah belajar dengan tekun, jaga kedisiplinan, dan tingkatkan prestasi di kelas. Semangat dan semoga berhasil!');
 
   return `
-    <div class="report-paper">
-      <div class="kop-header">
-        <div class="kop-school">${escapeHtml(p.schoolName || 'SEKOLAH / MADRASAH')}</div>
-        <div class="kop-sub">${escapeHtml(p.schoolAddress || '')}${p.schoolNpsn ? ` • NPSN: ${escapeHtml(p.schoolNpsn)}` : ''}</div>
-        <div class="kop-sub">Tahun Ajaran ${escapeHtml(p.academicYear || '2026/2027')} • Semester ${escapeHtml(p.semester || 'Ganjil')}</div>
-      </div>
-      <div class="report-title">LAPORAN PERKEMBANGAN BELAJAR SISWA</div>
-
-      <div class="report-meta-grid">
-        <div>
-          <div class="report-meta-row"><span class="label">Nama Siswa</span><span>: <strong>${escapeHtml(student.name || '-')}</strong></span></div>
-          <div class="report-meta-row"><span class="label">NIS / NISN</span><span>: ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Kelas</span><span>: ${escapeHtml(student.className || '-')}</span></div>
-        </div>
-        <div>
-          <div class="report-meta-row"><span class="label">Tahun Ajaran</span><span>: ${escapeHtml(p.academicYear || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Semester</span><span>: ${escapeHtml(p.semester || '-')}</span></div>
-          <div class="report-meta-row"><span class="label">Orang Tua / Wali</span><span>: ${escapeHtml(student.parentName || '-')}</span></div>
-        </div>
-      </div>
-
-      <div class="report-section-title">A. Rekapitulasi Nilai Akademik</div>
-      <table class="report-table">
-        <thead>
-          <tr>
-            <th style="width:32px;">No</th>
-            <th>Mata Pelajaran</th>
-            <th>KKM</th>
-            <th>Rata NH</th>
-            <th>UTS</th>
-            <th>UAS</th>
-            <th>Praktik</th>
-            <th>Nilai Akhir</th>
-            <th>Pred.</th>
-            <th>Keterangan</th>
-          </tr>
-        </thead>
-        <tbody>${gradeRows}</tbody>
-      </table>
-
-      <div class="report-section-title">B. Rekapitulasi Kehadiran</div>
-      <table class="report-table">
-        <thead>
-          <tr>
-            <th class="text-center">Hadir</th>
-            <th class="text-center">Sakit</th>
-            <th class="text-center">Izin</th>
-            <th class="text-center">Tanpa Keterangan (Alfa)</th>
-            <th class="text-center">Terlambat</th>
-            <th class="text-center">Persentase Kehadiran</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="text-center">${att.H || 0} hari</td>
-            <td class="text-center">${att.S || 0} hari</td>
-            <td class="text-center">${att.I || 0} hari</td>
-            <td class="text-center">${att.A || 0} hari</td>
-            <td class="text-center">${att.T || 0} kali</td>
-            <td class="text-center"><strong>${att.percent ?? 100}%</strong></td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="report-section-title">C. Kegiatan Ekstrakurikuler</div>
-      <table class="report-table">
-        <thead>
-          <tr>
-            <th style="width:32px;">No</th>
-            <th>Nama Ekstrakurikuler</th>
-            <th class="text-center" style="width:76px;">Predikat</th>
-            <th>Keterangan / Capaian</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ekskuls.length === 0 ? `
-            <tr><td colspan="4" class="text-center text-muted">Belum ada catatan ekstrakurikuler</td></tr>
-          ` : ekskuls.map((e, i) => `
+    <div class="rapor-km-pages">
+      <!-- LEMBAR 1: LAPORAN HASIL BELAJAR (NILAI AKHIR & CAPAIAN KOMPETENSI GABUNGAN GURU MAPEL) -->
+      <div class="rapor-km-page rapor-km-page-1 rapor-km-page-break">
+        <div class="rapor-km-page-label">Lembar 1 dari 2 • Nilai Akhir &amp; Capaian Kompetensi (Gabungan Guru Mapel)</div>
+        ${headerHtml}
+        <div class="rapor-km-title">LAPORAN HASIL BELAJAR</div>
+        <table class="rapor-km-table">
+          <thead>
             <tr>
-              <td class="text-center">${i + 1}</td>
-              <td><strong>${escapeHtml(e.name)}</strong></td>
-              <td class="text-center"><strong>${escapeHtml(e.predicate)}</strong></td>
-              <td>${escapeHtml(e.description || '-')}</td>
+              <th style="width:34px;">No</th>
+              <th style="width:24%;">Mata Pelajaran</th>
+              <th style="width:74px;">Nilai Akhir</th>
+              <th>Capaian Kompetensi</th>
             </tr>
-          `).join('')}
-        </tbody>
-      </table>
-
-      <div class="report-section-title">D. Catatan Guru / Wali Kelas &amp; Prestasi</div>
-      <div style="border:1px solid #94a3b8;padding:10px 12px;font-size:12.5px;min-height:60px;background:#fcfdff;">
-        <p style="margin:0 0 6px;"><strong>Catatan Perkembangan:</strong> ${escapeHtml(rep.homeroomNote || 'Ananda mengikuti kegiatan pembelajaran dengan baik dan menunjukkan sikap positif di kelas.')}</p>
-        ${rep.recommendation ? `<p style="margin:0 0 6px;"><strong>Rekomendasi:</strong> ${escapeHtml(rep.recommendation)}</p>` : ''}
-        ${notes.length > 0 ? `
-          <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
-            <strong>Catatan Khusus / Prestasi:</strong>
-            <ul style="margin:4px 0 0;padding-left:18px;">
-              ${notes.map(n => `<li>[${escapeHtml(n.category)} — ${formatShortDateID(n.date)}] <strong>${escapeHtml(n.title)}</strong>: ${escapeHtml(n.content)}</li>`).join('')}
-            </ul>
-          </div>
-        ` : ''}
+          </thead>
+          <tbody>${gradeRows}</tbody>
+        </table>
       </div>
 
-      <div class="signature-grid">
-        <div>
-          <div>Mengetahui,<br/>Orang Tua / Wali Siswa</div>
-          <div class="sig-space"></div>
-          <div class="sig-name">${escapeHtml(student.parentName || '...........................')}</div>
+      <!-- LEMBAR 2: EKSTRAKURIKULER, KETIDAKHADIRAN, CATATAN WALI KELAS & TANDA TANGAN -->
+      <div class="rapor-km-page rapor-km-page-2 ${withTrailingPageBreak ? 'rapor-km-page-break' : ''}">
+        <div class="rapor-km-page-label">Lembar 2 dari 2 • Ekstrakurikuler, Ketidakhadiran, Catatan Wali Kelas &amp; Pengesahan</div>
+        ${headerHtml}
+
+        <table class="rapor-km-table">
+          <thead>
+            <tr>
+              <th style="width:34px;">No</th>
+              <th style="width:32%;">Kegiatan Ekstrakurikuler</th>
+              <th style="width:16%;">Predikat</th>
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody>${ekskulRowsHtml}</tbody>
+        </table>
+
+        <table class="rapor-km-att-table">
+          <tbody>
+            <tr>
+              <td style="width:140px;">Sakit</td>
+              <td style="width:14px;text-align:center;">:</td>
+              <td>${att.S ? `${att.S} hari` : '0 hari'}</td>
+            </tr>
+            <tr>
+              <td>Izin</td>
+              <td style="text-align:center;">:</td>
+              <td>${att.I ? `${att.I} hari` : '0 hari'}</td>
+            </tr>
+            <tr>
+              <td>Tanpa Keterangan</td>
+              <td style="text-align:center;">:</td>
+              <td>${att.A ? `${att.A} hari` : '0 hari'}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="rapor-km-note-label">Catatan Wali Kelas</div>
+        <div class="rapor-km-note-box">
+          ${escapeHtml(homeroomText)}
         </div>
-        <div>
-          <div>Mengetahui,<br/>Kepala Sekolah</div>
-          <div class="sig-space"></div>
-          <div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div>
+
+        <div class="rapor-km-sig-top">
+          <div class="rapor-km-sig-col">
+            <div>Mengetahui</div>
+            <div>Orang Tua/Wali,</div>
+            <div class="rapor-km-sig-space"></div>
+            <div>${student.parentName ? `<span class="rapor-km-sig-name">${escapeHtml(student.parentName)}</span>` : '.......................................'}</div>
+          </div>
+          <div class="rapor-km-sig-col right">
+            <div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}</div>
+            <div>Wali Kelas,</div>
+            <div class="rapor-km-sig-space"></div>
+            <div class="rapor-km-sig-name">${escapeHtml(p.teacherName || '...................................')}</div>
+            <div>NIP. ${escapeHtml(p.teacherNip || '-')}</div>
+          </div>
+        </div>
+
+        <div class="rapor-km-sig-center">
+          <div>Mengetahui</div>
+          <div>Kepala Sekolah</div>
+          <div class="rapor-km-sig-space"></div>
+          <div class="rapor-km-sig-name">${escapeHtml(p.principalName || '...................................')}</div>
           <div>NIP. ${escapeHtml(p.principalNip || '-')}</div>
-        </div>
-        <div>
-          <div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru / Wali Kelas</div>
-          <div class="sig-space"></div>
-          <div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div>
-          <div>NIP. ${escapeHtml(p.teacherNip || '-')}</div>
         </div>
       </div>
     </div>
   `;
 }
 
+async function saveSchoolAdminReportMeta(e, studentKey) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const hub = loadSchoolHub();
+  if (!hub.schoolProfile.adminReportMeta || typeof hub.schoolProfile.adminReportMeta !== 'object') {
+    hub.schoolProfile.adminReportMeta = {};
+  }
+  hub.schoolProfile.adminReportMeta[studentKey] = {
+    waliKelasName: (document.getElementById('sadmin-rep-wali')?.value || '').trim(),
+    waliKelasNip: (document.getElementById('sadmin-rep-nip')?.value || '').trim(),
+    homeroomNote: (document.getElementById('sadmin-rep-note')?.value || '').trim()
+  };
+  saveSchoolHub(hub);
+  await pushSchoolRosterToCloud(getSchoolCodeForAccount(), hub);
+  showToast('Data Wali Kelas & Catatan Rapor berhasil diperbarui!', 'success');
+  renderCurrentView();
+}
+
 async function refreshSchoolAdminReportsFromCloud() {
   const code = getSchoolCodeForAccount();
-  showToast('Menyegarkan laporan belajar siswa terbaru dari Portal Guru...', 'info');
-  await syncAllSchoolStudentsFromCloud(code);
+  showToast('Menyegarkan nilai & capaian kompetensi terbaru dari semua guru mapel...', 'info');
+  await Promise.all([
+    syncSchoolRosterFromCloud(code),
+    syncAllSchoolStudentsFromCloud(code)
+  ]);
   renderCurrentView();
-  showToast('Laporan belajar siswa berhasil disegarkan!', 'success');
+  showToast('Laporan Hasil Belajar siswa berhasil disegarkan & digabungkan!', 'success');
 }
 
 function renderSchoolAdminReportsView() {
   const allEntries = getSchoolAggregatedReports();
   const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
   const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
-
-  const teacherOptions = [];
-  const seenT = new Set();
-  allEntries.forEach(e => {
-    if (e.teacherId && !seenT.has(e.teacherId)) {
-      seenT.add(e.teacherId);
-      teacherOptions.push({ id: e.teacherId, name: e.teacherName });
-    }
-  });
-  const classOptions = Array.from(new Set(allEntries.map(e => e.student?.className).filter(Boolean))).sort();
+  const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
+  const classOptions = Array.from(new Set(allEntries.map(e => e.student?.className).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
 
   const filtered = allEntries.filter(e => {
-    if (tFilter !== 'ALL' && e.teacherId !== tFilter) return false;
+    if (tFilter !== 'ALL' && !(e.teacherIds || []).includes(tFilter)) return false;
     if (cFilter !== 'ALL' && e.student?.className !== cFilter) return false;
     return true;
   });
@@ -3833,14 +4083,14 @@ function renderSchoolAdminReportsView() {
       <div class="stack">
         <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <strong>Sinkronisasi Otomatis Laporan Belajar Siswa:</strong> Laporan nilai, kehadiran, ekstrakurikuler, dan catatan wali kelas dari Portal Guru otomatis masuk ke halaman ini agar Admin dapat melihat dan mencetaknya.
+            <strong>Laporan Hasil Belajar 2 Lembar (Gabungan Otomatis Semua Guru Mapel):</strong> Nilai akhir dan <strong>Capaian Kompetensi</strong> yang diinput masing-masing guru mapel di Portal Guru otomatis digabungkan menjadi rapor 2 lembar siap cetak di sini.
           </div>
           <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminReportsFromCloud()">↻ Segarkan Laporan</button>
         </div>
         <div class="card"><div class="card-body">
           <div class="empty-state">
-            <h4>Belum ada Laporan Belajar Siswa dari Portal Guru</h4>
-            <p>Saat guru mengisi Data Siswa, Absensi, Nilai, dan Catatan di Portal Guru, pratinjau rapor siap cetak otomatis tampil di sini.</p>
+            <h4>Belum ada Laporan Hasil Belajar Siswa</h4>
+            <p>Saat guru mengisi Data Siswa, Nilai, dan Capaian Kompetensi di Portal Guru masing-masing, rapor 2 lembar gabungan otomatis tampil di sini.</p>
           </div>
         </div></div>
       </div>
@@ -3856,25 +4106,25 @@ function renderSchoolAdminReportsView() {
     <div class="stack">
       <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <strong>Laporan Belajar Siswa Sinkron dari Portal Guru:</strong> Menampilkan <strong>${filtered.length}</strong> laporan siswa siap pratinjau &amp; cetak A4 sesuai input nilai, absensi, ekskul, dan catatan guru.
+          <strong>Laporan Hasil Belajar 2 Lembar (Gabungan Otomatis Guru Mapel):</strong> Menampilkan <strong>${filtered.length}</strong> siswa dengan <strong>${current.report.grades.length} mata pelajaran</strong> tergabung otomatis dari guru mapel (${escapeHtml((current.teacherNames || []).join(', ') || current.teacherName)}).
         </div>
-        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminReportsFromCloud()">↻ Segarkan Laporan</button>
+        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminReportsFromCloud()">↻ Segarkan &amp; Gabungkan</button>
       </div>
 
       <div class="card">
         <div class="card-body">
           <div class="toolbar" style="margin-bottom:0;">
             <div class="toolbar-group" style="flex-wrap:wrap;">
-              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.reportTeacherFilter=this.value; window.schoolPortalState.reportStudentKey=''; renderCurrentView();">
-                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${teacherOptions.length})</option>
-                ${teacherOptions.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
-              </select>
               <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.reportClassFilter=this.value; window.schoolPortalState.reportStudentKey=''; renderCurrentView();">
                 <option value="ALL" ${cFilter === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
                 ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${cFilter === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
               </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.reportTeacherFilter=this.value; window.schoolPortalState.reportStudentKey=''; renderCurrentView();">
+                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru Mapel (${teachers.length})</option>
+                ${teachers.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.teacherName)}</option>`).join('')}
+              </select>
               <select class="select select-sm" style="width:auto;min-width:220px;" onchange="window.schoolPortalState.reportStudentKey=this.value; renderCurrentView();">
-                ${filtered.map(e => `<option value="${escapeHtml(e.key)}" ${e.key === current.key ? 'selected' : ''}>${escapeHtml(e.student.name)} (${escapeHtml(e.student.className || '-')}) — ${escapeHtml(e.teacherName)}</option>`).join('')}
+                ${filtered.map(e => `<option value="${escapeHtml(e.key)}" ${e.key === current.key ? 'selected' : ''}>${escapeHtml(e.student.name)} (${escapeHtml(e.student.className || '-')}) • ${e.report.grades.length} Mapel</option>`).join('')}
               </select>
               <button type="button" class="btn btn-outline btn-xs" ${currentIdx <= 0 ? 'disabled' : ''} onclick="stepSchoolAdminReportStudent(-1)">← Sebelumnya</button>
               <button type="button" class="btn btn-outline btn-xs" ${currentIdx >= filtered.length - 1 ? 'disabled' : ''} onclick="stepSchoolAdminReportStudent(1)">Berikutnya →</button>
@@ -3882,13 +4132,44 @@ function renderSchoolAdminReportsView() {
             <div class="toolbar-group" style="flex-wrap:wrap;">
               ${waNum ? `<button type="button" class="btn btn-wa btn-sm" onclick="sendSchoolAdminReportWa('${escapeHtml(current.key)}')">${icon('wa')} Kirim WA Ortu</button>` : ''}
               <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolAdminBatchReports()">${icon('printer')} Cetak Semua (${filtered.length})</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="printSchoolAdminStudentReport('${escapeHtml(current.key)}')">${icon('printer')} Cetak / Simpan PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="printSchoolAdminStudentReport('${escapeHtml(current.key)}')">${icon('printer')} Cetak 2 Lembar (A4)</button>
             </div>
           </div>
         </div>
       </div>
 
-      ${buildSchoolAdminStudentReportHtml(current)}
+      <!-- Pengaturan Ringkas Lembar 2 (Wali Kelas & Catatan Wali Kelas) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Lengkapi Pengesahan &amp; Catatan Wali Kelas — ${escapeHtml(current.student.name)}</h3>
+            <p class="card-subtitle">Opsional: sesuaikan Nama/NIP Wali Kelas dan Catatan Wali Kelas yang tampil di Lembar 2 sebelum dicetak</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form class="form-grid" onsubmit="saveSchoolAdminReportMeta(event, '${escapeHtml(current.key)}')">
+            <div class="form-group">
+              <label class="form-label" for="sadmin-rep-wali">Nama Wali Kelas</label>
+              <input id="sadmin-rep-wali" class="input input-sm" value="${escapeHtml(current.profile.teacherName || '')}" placeholder="Contoh: Dyah Pangastuti, S.Pd." />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="sadmin-rep-nip">NIP Wali Kelas</label>
+              <input id="sadmin-rep-nip" class="input input-sm" value="${escapeHtml(current.profile.teacherNip === '-' ? '' : (current.profile.teacherNip || ''))}" placeholder="19660806 198903 2 008" />
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="sadmin-rep-note">Catatan Wali Kelas (Lembar 2)</label>
+              <textarea id="sadmin-rep-note" class="textarea" rows="2" placeholder="Tulis pesan motivasi untuk siswa...">${escapeHtml(current.report.homeroomNote || '')}</textarea>
+            </div>
+            <div class="form-group full">
+              <div class="row" style="justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary btn-xs">${icon('checkSquare')} Simpan Pengesahan Lembar 2</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      ${buildSchoolAdminStudentReportHtml(current, false)}
     </div>
   `;
 }
@@ -3898,7 +4179,7 @@ function stepSchoolAdminReportStudent(delta) {
   const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
   const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
   const filtered = allEntries.filter(e =>
-    (tFilter === 'ALL' || e.teacherId === tFilter) &&
+    (tFilter === 'ALL' || (e.teacherIds || []).includes(tFilter)) &&
     (cFilter === 'ALL' || e.student?.className === cFilter)
   );
   const idx = filtered.findIndex(e => e.key === window.schoolPortalState.reportStudentKey);
@@ -3912,7 +4193,7 @@ function stepSchoolAdminReportStudent(delta) {
 function printSchoolAdminStudentReport(reportKey) {
   const entry = getSchoolAggregatedReports().find(e => e.key === reportKey);
   if (!entry) return;
-  printDocumentHtml(buildSchoolAdminStudentReportHtml(entry));
+  printDocumentHtml(buildSchoolAdminStudentReportHtml(entry, false));
 }
 
 function printSchoolAdminBatchReports() {
@@ -3920,16 +4201,16 @@ function printSchoolAdminBatchReports() {
   const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
   const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
   const filtered = allEntries.filter(e =>
-    (tFilter === 'ALL' || e.teacherId === tFilter) &&
+    (tFilter === 'ALL' || (e.teacherIds || []).includes(tFilter)) &&
     (cFilter === 'ALL' || e.student?.className === cFilter)
   );
   if (filtered.length === 0) {
     showToast('Belum ada laporan siswa untuk dicetak.', 'error');
     return;
   }
-  const combinedHtml = filtered.map((entry, idx) =>
-    `<div style="${idx < filtered.length - 1 ? 'page-break-after:always;' : ''}">${buildSchoolAdminStudentReportHtml(entry)}</div>`
-  ).join('');
+  const combinedHtml = filtered
+    .map((entry, idx) => buildSchoolAdminStudentReportHtml(entry, idx < filtered.length - 1))
+    .join('');
   printDocumentHtml(combinedHtml);
 }
 
@@ -3941,8 +4222,8 @@ function sendSchoolAdminReportWa(reportKey) {
   const rep = entry.report || {};
   const att = rep.attendance || { H: 0, S: 0, I: 0, A: 0, percent: 100 };
   const gradesText = (rep.grades || [])
-    .map(g => `• ${g.subject}: ${g.finalScore ?? '-'} (${g.predicate || '-'} — ${g.status || '-'})`)
+    .map(g => `• ${g.subject}: ${g.finalScore !== null && g.finalScore !== undefined ? Math.round(Number(g.finalScore)) : '-'}${g.competencyText ? ` — ${g.competencyText.replace(/\n/g, '; ')}` : ''}`)
     .join('\n');
-  const msg = `Assalamu'alaikum Bapak/Ibu *${s.parentName || 'Wali Murid'}*,\n\nBerikut *Laporan Perkembangan Belajar* ananda *${s.name}* (Kelas ${s.className || '-'}) di *${p.schoolName || 'Sekolah'}* (TA ${p.academicYear || '-'} Sem. ${p.semester || '-'}):\n\n*Rekap Nilai:*\n${gradesText || '• Belum ada nilai'}\n\n*Kehadiran:* Hadir ${att.H || 0}, Sakit ${att.S || 0}, Izin ${att.I || 0}, Alfa ${att.A || 0} (${att.percent ?? 100}%)\n${rep.homeroomNote ? `\n*Catatan Guru (${entry.teacherName}):*\n${rep.homeroomNote}\n` : ''}\nTerima kasih.`;
+  const msg = `Assalamu'alaikum Bapak/Ibu *${s.parentName || 'Wali Murid'}*,\n\nBerikut *Laporan Hasil Belajar* ananda *${s.name}* (Kelas ${s.className || '-'} / Fase ${p.fase || 'D'}) di *${p.schoolName || 'Sekolah'}* (TA ${p.academicYear || '-'} Sem. ${p.semester || '-'}):\n\n*Nilai & Capaian Kompetensi:*\n${gradesText || '• Belum ada nilai'}\n\n*Ketidakhadiran:* Sakit ${att.S || 0} hari, Izin ${att.I || 0} hari, Tanpa Keterangan ${att.A || 0} hari\n${rep.homeroomNote ? `\n*Catatan Wali Kelas:*\n${rep.homeroomNote}\n` : ''}\nTerima kasih.`;
   window.open(buildWaLink(s.parentWa, msg), '_blank', 'noopener,noreferrer');
 }

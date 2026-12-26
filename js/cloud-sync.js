@@ -309,6 +309,49 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return payload.data;
   }
 
+  /* Roster internal Guru & Staf Paket Sekolah disimpan terpisah di siadmin_config
+     (id = school_roster_<schoolCode>) agar TIDAK masuk ke tabel siadmin_accounts
+     milik Owner di "Panel Admin — SiAdmin Guru" (1 pembayaran Paket Sekolah di awal). */
+  function getSchoolRosterConfigId(schoolCode) {
+    const safe = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `school_roster_${safe || 'default'}`;
+  }
+
+  async function fetchSchoolRoster(schoolCode) {
+    if (!schoolCode || !isConfigured()) return null;
+    const id = getSchoolRosterConfigId(schoolCode);
+    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(id)}&select=data,updated_at&limit=1`);
+    if (Array.isArray(rows) && rows[0] && rows[0].data) {
+      return {
+        ...rows[0].data,
+        updatedAt: rows[0].updated_at || rows[0].data.updatedAt || new Date().toISOString()
+      };
+    }
+    return null;
+  }
+
+  async function saveSchoolRoster(schoolCode, rosterData) {
+    if (!schoolCode || !isConfigured()) return null;
+    const now = new Date().toISOString();
+    const id = getSchoolRosterConfigId(schoolCode);
+    const payload = {
+      id,
+      data: {
+        schoolCode: String(schoolCode).trim(),
+        schoolProfile: rosterData?.schoolProfile || null,
+        accounts: Array.isArray(rosterData?.accounts) ? rosterData.accounts : [],
+        updatedAt: now
+      },
+      updated_at: now
+    };
+    await request('siadmin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(payload)
+    });
+    return payload.data;
+  }
+
   async function testConnection() {
     if (!isConfigured()) {
       return { ok: false, message: 'URL atau Anon Key Supabase belum diisi.' };
@@ -345,6 +388,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     upsertAccountsBatch,
     deleteAccount,
     fetchPortalConfig,
-    savePortalConfig
+    savePortalConfig,
+    fetchSchoolRoster,
+    saveSchoolRoster
   };
 })(window);

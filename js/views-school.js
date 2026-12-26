@@ -215,10 +215,18 @@ function createDemoSchoolHubData() {
   };
 }
 
-function loadSchoolHub(account = activeAccount) {
-  const code = getSchoolCodeForAccount(account);
-  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+function loadSchoolHub(accountOrCode = activeAccount) {
+  const isCodeStr = typeof accountOrCode === 'string';
+  const code = isCodeStr ? (accountOrCode.trim() || 'SCHOOL-DEFAULT') : getSchoolCodeForAccount(accountOrCode);
+  const account = isCodeStr ? null : accountOrCode;
+  const isDemo = code === 'SEKOLAH-DEMO-2026' || (!isCodeStr && typeof isDemoMode === 'function' && isDemoMode(account));
+  if (isDemo) {
     if (!memoryDemoSchoolHub) memoryDemoSchoolHub = createDemoSchoolHubData();
+    if (!Array.isArray(memoryDemoSchoolHub.managedAccounts)) {
+      memoryDemoSchoolHub.managedAccounts = typeof getDemoSchoolPortalAccounts === 'function'
+        ? getDemoSchoolPortalAccounts().filter(a => a.portalRole === 'guru').map(a => ({ ...a, isSchoolSubAccount: true, billingIncludedInSchool: true }))
+        : [];
+    }
     return memoryDemoSchoolHub;
   }
   const key = `${SCHOOL_HUB_PREFIX}${code}`;
@@ -226,7 +234,10 @@ function loadSchoolHub(account = activeAccount) {
     const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.schoolProfile) return parsed;
+      if (parsed && parsed.schoolProfile) {
+        if (!Array.isArray(parsed.managedAccounts)) parsed.managedAccounts = [];
+        return parsed;
+      }
     }
   } catch (e) {}
 
@@ -241,7 +252,7 @@ function loadSchoolHub(account = activeAccount) {
       schoolCity: p.schoolCity || '',
       schoolPhone: '',
       schoolEmail: account?.email || '',
-      principalName: p.principalName || (getAccountPortalRole(account) === 'kepsek' ? account?.teacherName : '') || '',
+      principalName: p.principalName || (account && getAccountPortalRole(account) === 'kepsek' ? account?.teacherName : '') || '',
       principalNip: p.principalNip || '',
       academicYear: p.academicYear || '2026/2027',
       semester: p.semester || 'Ganjil',
@@ -250,18 +261,21 @@ function loadSchoolHub(account = activeAccount) {
       mission: ''
     },
     supervisionNotesByTeacher: {},
-    sampleTeachers: []
+    sampleTeachers: [],
+    managedAccounts: []
   };
-  saveSchoolHub(init, account);
+  saveSchoolHub(init, isCodeStr ? code : account);
   return init;
 }
 
-function saveSchoolHub(hub, account = activeAccount) {
-  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+function saveSchoolHub(hub, accountOrCode = activeAccount) {
+  const isCodeStr = typeof accountOrCode === 'string';
+  const code = isCodeStr ? accountOrCode.trim() : getSchoolCodeForAccount(accountOrCode);
+  const isDemo = code === 'SEKOLAH-DEMO-2026' || (!isCodeStr && typeof isDemoMode === 'function' && isDemoMode(accountOrCode));
+  if (isDemo) {
     memoryDemoSchoolHub = hub;
     return false;
   }
-  const code = getSchoolCodeForAccount(account);
   try {
     localStorage.setItem(`${SCHOOL_HUB_PREFIX}${code}`, JSON.stringify(hub));
     return true;
@@ -270,10 +284,119 @@ function saveSchoolHub(hub, account = activeAccount) {
   }
 }
 
+/* Cek apakah suatu record adalah sub-akun internal sekolah (bukan akun pembayaran utama ke Owner) */
+function isSchoolSubAccountRecord(acc, schoolCode = '') {
+  if (!acc) return false;
+  if (acc.isSchoolSubAccount || acc.billingIncludedInSchool) return true;
+  if (acc.isDemo) return false;
+  const sc = String(acc.schoolCode || schoolCode || '').trim();
+  const oc = String(acc.orderCode || '').trim();
+  if (sc && oc && oc !== sc && (acc.portalRole === 'guru' || /^(GR|KS|ADM)-/i.test(oc))) {
+    return true;
+  }
+  return false;
+}
+
+/* Sinkronisasi roster guru internal sekolah ke/dari siadmin_config (BUKAN siadmin_accounts milik Owner) */
+async function pushSchoolRosterToCloud(schoolCode, hub = null) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return false;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return false;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.saveSchoolRoster !== 'function') return false;
+  const h = hub || loadSchoolHub(code);
+  try {
+    await window.SiAdminCloud.saveSchoolRoster(code, {
+      schoolCode: code,
+      schoolProfile: h.schoolProfile || null,
+      accounts: Array.isArray(h.managedAccounts) ? h.managedAccounts : []
+    });
+    return true;
+  } catch (err) {
+    console.warn('Gagal sinkron roster guru sekolah ke Cloud:', err);
+    return false;
+  }
+}
+
+async function syncSchoolRosterFromCloud(schoolCode) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return null;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return null;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.fetchSchoolRoster !== 'function') return null;
+  try {
+    const roster = await window.SiAdminCloud.fetchSchoolRoster(code);
+    if (!roster) return null;
+    const hub = loadSchoolHub(code);
+    if (roster.schoolProfile && typeof roster.schoolProfile === 'object') {
+      hub.schoolProfile = { ...hub.schoolProfile, ...roster.schoolProfile };
+    }
+    if (Array.isArray(roster.accounts)) {
+      hub.managedAccounts = roster.accounts.map(a => ({
+        ...a,
+        schoolCode: code,
+        isSchoolLicense: true,
+        isSchoolSubAccount: true,
+        billingIncludedInSchool: true
+      }));
+    }
+    saveSchoolHub(hub, code);
+    return hub;
+  } catch (err) {
+    console.warn('Gagal memuat roster guru sekolah dari Cloud:', err);
+    return null;
+  }
+}
+
+/* Migrasi otomatis bila ada akun guru lama yang terlanjur tersimpan di siadmin_accounts
+   agar dipindahkan ke roster internal sekolah (siadmin_config) dan dibersihkan dari Panel Admin Owner */
+async function migrateLegacySchoolSubAccounts(schoolCode) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return false;
+  if (!portalDb) loadPortalDb();
+  const legacySubs = (portalDb.accounts || []).filter(a =>
+    a && a.id !== 'acc_demo' && !a.isDemo &&
+    getSchoolCodeForAccount(a) === code &&
+    isSchoolSubAccountRecord(a, code)
+  );
+  if (legacySubs.length === 0) return false;
+
+  const hub = loadSchoolHub(code);
+  hub.managedAccounts = Array.isArray(hub.managedAccounts) ? hub.managedAccounts : [];
+  legacySubs.forEach(acc => {
+    const normalized = {
+      ...acc,
+      schoolCode: code,
+      isSchoolLicense: true,
+      isSchoolSubAccount: true,
+      billingIncludedInSchool: true
+    };
+    const idx = hub.managedAccounts.findIndex(x => x.id === acc.id);
+    if (idx === -1) hub.managedAccounts.unshift(normalized);
+    else hub.managedAccounts[idx] = { ...hub.managedAccounts[idx], ...normalized };
+  });
+  saveSchoolHub(hub, code);
+
+  // Simpan dulu ke roster internal Cloud, lalu hapus dari tabel pembayaran Owner (siadmin_accounts)
+  await pushSchoolRosterToCloud(code, hub);
+
+  const legacyIds = new Set(legacySubs.map(a => a.id));
+  const legacyOrderCodes = new Set(legacySubs.map(a => a.orderCode));
+  portalDb.accounts = (portalDb.accounts || []).filter(a => !legacyIds.has(a.id));
+  portalDb.orders = (portalDb.orders || []).filter(o => !legacyOrderCodes.has(o.orderCode));
+  savePortalDb(false);
+
+  if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.deleteAccount) {
+    for (const sub of legacySubs) {
+      try {
+        await window.SiAdminCloud.deleteAccount(sub.id);
+      } catch (e) {}
+    }
+  }
+  return true;
+}
+
 /* Agregasi data administrasi seluruh guru di sekolah (untuk dilihat oleh Kepala Sekolah & Admin Sekolah) */
 function getSchoolTeachersDirectory(account = activeAccount) {
   const hub = loadSchoolHub(account);
-  const code = getSchoolCodeForAccount(account);
   const today = getTodayISO();
 
   if (typeof isDemoMode === 'function' && isDemoMode(account)) {
@@ -283,12 +406,8 @@ function getSchoolTeachersDirectory(account = activeAccount) {
     }));
   }
 
-  if (!portalDb) loadPortalDb();
-  const schoolTeachers = (portalDb.accounts || []).filter(a =>
-    a &&
-    a.id !== 'acc_demo' &&
-    getSchoolCodeForAccount(a) === code &&
-    getAccountPortalRole(a) === 'guru'
+  const schoolTeachers = getSchoolManagedAccounts(account).filter(a =>
+    a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru'
   );
 
   return schoolTeachers.map(acc => {
@@ -610,6 +729,7 @@ function saveKepsekSchoolProfile(e) {
     mission: document.getElementById('ksp-mission')?.value.trim() || ''
   };
   saveSchoolHub(hub);
+  pushSchoolRosterToCloud(getSchoolCodeForAccount(), hub).catch(() => {});
   if (appState && appState.profile) {
     appState.profile.schoolName = hub.schoolProfile.schoolName;
     appState.profile.principalName = hub.schoolProfile.principalName;
@@ -872,6 +992,7 @@ function saveKepsekSupervisionNote(e, teacherId) {
     note
   });
   saveSchoolHub(hub);
+  pushSchoolRosterToCloud(getSchoolCodeForAccount(), hub).catch(() => {});
   showToast('Catatan supervisi Kepala Sekolah berhasil disimpan.', 'success');
   renderCurrentView();
 }
@@ -921,10 +1042,23 @@ function printSchoolSupervisionReport(singleTeacherId = null) {
 /* ============================================================================
    2. PORTAL ADMIN SEKOLAH (KELOLA AKUN GURU & KEPSEK, KUOTA, & PENGATURAN)
    ============================================================================ */
-function getSchoolManagedAccounts(account = activeAccount) {
-  const code = getSchoolCodeForAccount(account);
+function getSchoolManagedAccounts(accountOrCode = activeAccount) {
+  const isCodeStr = typeof accountOrCode === 'string';
+  const code = isCodeStr ? accountOrCode.trim() : getSchoolCodeForAccount(accountOrCode);
   if (!portalDb) loadPortalDb();
-  return (portalDb.accounts || []).filter(a => a && a.id !== 'acc_demo' && getSchoolCodeForAccount(a) === code);
+  const hub = loadSchoolHub(isCodeStr ? code : accountOrCode);
+  const primaryList = (portalDb.accounts || []).filter(a =>
+    a && a.id !== 'acc_demo' && getSchoolCodeForAccount(a) === code
+  );
+  const subList = Array.isArray(hub.managedAccounts) ? hub.managedAccounts : [];
+  const merged = [];
+  const seen = new Set();
+  [...subList, ...primaryList].forEach(acc => {
+    if (!acc || !acc.id || seen.has(acc.id)) return;
+    seen.add(acc.id);
+    merged.push(acc);
+  });
+  return merged;
 }
 
 function getSchoolTeacherPortalUrl(schoolCode = getSchoolCodeForAccount()) {
@@ -1142,7 +1276,7 @@ function renderSchoolAdminAccountsCard(accounts) {
 
 function openSchoolCreateAccountModal(defaultRole = 'guru', editAccId = null) {
   if (!portalDb) loadPortalDb();
-  const existing = editAccId ? (portalDb.accounts || []).find(a => a.id === editAccId) : null;
+  const existing = editAccId ? getSchoolManagedAccounts().find(a => a.id === editAccId) : null;
   const roleVal = existing ? getAccountPortalRole(existing) : defaultRole;
 
   openModal({
@@ -1202,10 +1336,18 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     return;
   }
 
+  const schoolCode = getSchoolCodeForAccount();
+  const hub = loadSchoolHub();
+  hub.managedAccounts = Array.isArray(hub.managedAccounts) ? hub.managedAccounts : [];
+  const isDemo = Boolean(typeof isDemoMode === 'function' && isDemoMode());
+
   // Edit akun yang sudah ada
   if (editAccId) {
-    const existing = portalDb.accounts.find(a => a.id === editAccId);
+    const subExisting = hub.managedAccounts.find(a => a.id === editAccId);
+    const primaryExisting = !subExisting ? (portalDb.accounts || []).find(a => a.id === editAccId) : null;
+    const existing = subExisting || primaryExisting;
     if (!existing) return;
+
     existing.portalRole = role;
     existing.teacherName = teacherName;
     existing.mainSubject = mainSubject;
@@ -1214,20 +1356,33 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     existing.password = password;
     existing.updatedAt = new Date().toISOString();
 
-    if (typeof isDemoMode === 'function' && isDemoMode()) {
-      const hub = loadSchoolHub();
+    if (isDemo) {
       const st = (hub.sampleTeachers || []).find(t => t.id === editAccId);
       if (st) {
         st.teacherName = teacherName;
         st.mainSubject = mainSubject;
       }
+      saveSchoolHub(hub);
+    } else if (subExisting || isSchoolSubAccountRecord(existing, schoolCode)) {
+      // Sub-akun internal sekolah (guru/staf) TIDAK masuk ke siadmin_accounts milik Owner
+      if (!subExisting) {
+        hub.managedAccounts.unshift({ ...existing, isSchoolSubAccount: true, billingIncludedInSchool: true });
+        portalDb.accounts = (portalDb.accounts || []).filter(a => a.id !== editAccId);
+        savePortalDb(false);
+        if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.deleteAccount) {
+          window.SiAdminCloud.deleteAccount(editAccId).catch(() => {});
+        }
+      }
+      saveSchoolHub(hub);
+      await pushSchoolRosterToCloud(schoolCode, hub);
     } else {
+      // Akun utama pembeli Paket Sekolah
       savePortalDb(true);
       if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
         try {
           await window.SiAdminCloud.upsertAccount(existing);
         } catch (err) {
-          console.warn('Gagal sinkron edit akun sekolah ke Cloud:', err);
+          console.warn('Gagal sinkron edit akun utama sekolah ke Cloud:', err);
         }
       }
     }
@@ -1238,7 +1393,6 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
   }
 
   // Cegah duplikasi Nama Guru yang sama persis di sekolah yang sama
-  const schoolCode = getSchoolCodeForAccount();
   const duplicateName = getSchoolManagedAccounts().some(a =>
     getAccountPortalRole(a) === role &&
     String(a.teacherName || '').trim().toLowerCase() === teacherName.toLowerCase()
@@ -1260,19 +1414,20 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
   const slug = teacherName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 24) || 'guru';
   const email = rawEmail || `${slug}.${Math.floor(100 + Math.random() * 900)}@sekolah.local`;
 
-  if (rawEmail && portalDb.accounts.some(a => a.email && a.email.toLowerCase() === rawEmail)) {
-    showToast('Email tersebut sudah terdaftar. Kosongkan atau gunakan email lain.', 'error');
+  if (rawEmail && getSchoolManagedAccounts().some(a => a.email && a.email.toLowerCase() === rawEmail)) {
+    showToast('Email tersebut sudah terdaftar di sekolah ini. Kosongkan atau gunakan email lain.', 'error');
     return;
   }
 
-  const hub = loadSchoolHub();
   const nowIso = new Date().toISOString();
   const prefix = role === 'kepsek' ? 'KS' : (role === 'admin_sekolah' ? 'ADM' : 'GR');
   const newAcc = {
-    id: generateId('acc'),
+    id: generateId('sacc'),
     orderCode: `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`,
     schoolCode,
     isSchoolLicense: true,
+    isSchoolSubAccount: true,
+    billingIncludedInSchool: true,
     portalRole: role,
     teacherQuota: getSchoolQuotaLimit(),
     teacherName,
@@ -1284,9 +1439,9 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     password,
     packageId: activeAccount?.packageId || 'sekolah_kecil_tahunan',
     packageName: activeAccount?.packageName || 'Paket Sekolah',
-    packagePrice: activeAccount?.packagePrice || '',
+    packagePrice: '',
     status: 'Aktif',
-    isDemo: Boolean(typeof isDemoMode === 'function' && isDemoMode()),
+    isDemo,
     activatedAt: activeAccount?.activatedAt || nowIso,
     expiresAt: activeAccount?.expiresAt || '',
     includeDemoData: false,
@@ -1294,16 +1449,12 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     updatedAt: nowIso
   };
 
-  portalDb.accounts.unshift(newAcc);
-  if (!(typeof isDemoMode === 'function' && isDemoMode())) {
-    savePortalDb(true);
-    if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
-      try {
-        await window.SiAdminCloud.upsertAccount(newAcc);
-      } catch (err) {
-        console.warn('Gagal sinkron akun guru baru ke Cloud:', err);
-      }
-    }
+  // Simpan HANYA ke roster internal sekolah (hub.managedAccounts + siadmin_config),
+  // BUKAN ke portalDb.accounts / siadmin_accounts agar TIDAK masuk ke Panel Admin Owner!
+  hub.managedAccounts.unshift(newAcc);
+  if (!isDemo) {
+    saveSchoolHub(hub);
+    await pushSchoolRosterToCloud(schoolCode, hub);
   } else if (role === 'guru') {
     hub.sampleTeachers.unshift({
       id: newAcc.id,
@@ -1324,24 +1475,39 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
       journals: [],
       gradeSummary: []
     });
+    saveSchoolHub(hub);
   }
 
   closeModal();
-  showToast(`Akun "${teacherName}" dibuat! Guru kini bisa login melalui Link Portal Guru memakai Nama & Password tersebut.`, 'success');
+  showToast(`Akun "${teacherName}" dibuat! Guru kini bisa login melalui Link Portal Guru tanpa biaya tambahan.`, 'success');
   renderCurrentView();
 }
 
-function toggleSchoolAccountStatus(accId) {
+async function toggleSchoolAccountStatus(accId) {
   if (!portalDb) loadPortalDb();
-  const acc = portalDb.accounts.find(a => a.id === accId);
+  const schoolCode = getSchoolCodeForAccount();
+  const hub = loadSchoolHub();
+  hub.managedAccounts = Array.isArray(hub.managedAccounts) ? hub.managedAccounts : [];
+  const subAcc = hub.managedAccounts.find(a => a.id === accId);
+  const primaryAcc = !subAcc ? (portalDb.accounts || []).find(a => a.id === accId) : null;
+  const acc = subAcc || primaryAcc;
   if (!acc) return;
+
   acc.status = acc.status === 'Aktif' ? 'Nonaktif' : 'Aktif';
   acc.updatedAt = new Date().toISOString();
+
   if (!(typeof isDemoMode === 'function' && isDemoMode())) {
-    savePortalDb(true);
-    if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
-      window.SiAdminCloud.upsertAccount(acc).catch(() => {});
+    if (subAcc) {
+      saveSchoolHub(hub);
+      await pushSchoolRosterToCloud(schoolCode, hub);
+    } else {
+      savePortalDb(true);
+      if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+        window.SiAdminCloud.upsertAccount(acc).catch(() => {});
+      }
     }
+  } else {
+    saveSchoolHub(hub);
   }
   showToast(`Status akun "${acc.teacherName}" diubah menjadi ${acc.status}.`, 'info');
   renderCurrentView();
@@ -1349,14 +1515,31 @@ function toggleSchoolAccountStatus(accId) {
 
 function deleteSchoolManagedAccount(accId) {
   if (!portalDb) loadPortalDb();
-  const acc = portalDb.accounts.find(a => a.id === accId);
+  const schoolCode = getSchoolCodeForAccount();
+  const hub = loadSchoolHub();
+  hub.managedAccounts = Array.isArray(hub.managedAccounts) ? hub.managedAccounts : [];
+  const subAcc = hub.managedAccounts.find(a => a.id === accId);
+  const primaryAcc = !subAcc ? (portalDb.accounts || []).find(a => a.id === accId) : null;
+  const acc = subAcc || primaryAcc;
   if (!acc) return;
-  confirmAction('Hapus Akun Sekolah', `Yakin ingin menghapus akun "${acc.teacherName}"?`, () => {
-    portalDb.accounts = portalDb.accounts.filter(a => a.id !== accId);
-    if (!(typeof isDemoMode === 'function' && isDemoMode())) {
-      savePortalDb(true);
-      if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
-        window.SiAdminCloud.deleteAccount(accId).catch(() => {});
+
+  confirmAction('Hapus Akun Sekolah', `Yakin ingin menghapus akun "${acc.teacherName}"?`, async () => {
+    if (subAcc) {
+      hub.managedAccounts = hub.managedAccounts.filter(a => a.id !== accId);
+      if (typeof isDemoMode === 'function' && isDemoMode()) {
+        hub.sampleTeachers = (hub.sampleTeachers || []).filter(t => t.id !== accId);
+        saveSchoolHub(hub);
+      } else {
+        saveSchoolHub(hub);
+        await pushSchoolRosterToCloud(schoolCode, hub);
+      }
+    } else {
+      portalDb.accounts = portalDb.accounts.filter(a => a.id !== accId);
+      if (!(typeof isDemoMode === 'function' && isDemoMode())) {
+        savePortalDb(true);
+        if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+          window.SiAdminCloud.deleteAccount(accId).catch(() => {});
+        }
       }
     }
     showToast(`Akun "${acc.teacherName}" dihapus.`, 'info');
@@ -1366,7 +1549,7 @@ function deleteSchoolManagedAccount(accId) {
 
 function sendSchoolAccountWa(accId) {
   if (!portalDb) loadPortalDb();
-  const acc = portalDb.accounts.find(a => a.id === accId);
+  const acc = getSchoolManagedAccounts().find(a => a.id === accId);
   if (!acc) return;
   const role = getAccountPortalRole(acc);
   const teacherLink = getSchoolTeacherPortalUrl(getSchoolCodeForAccount(acc));

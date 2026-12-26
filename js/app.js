@@ -143,6 +143,26 @@ function updateSubscriptionTopBanner() {
   const expDateFull = typeof formatDateID === 'function' ? formatDateID(sub.expiresDateISO) : sub.expiresDateISO;
   const orderCode = escapeHtml(activeAccount?.orderCode || '');
   const pkgName = escapeHtml(sub.packageName || 'Paket Guru');
+  const isSchoolTeacherSub = Boolean(
+    activeAccount && (
+      activeAccount.isSchoolSubAccount ||
+      activeAccount.billingIncludedInSchool ||
+      (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) &&
+       typeof getAccountPortalRole === 'function' && getAccountPortalRole(activeAccount) === 'guru')
+    )
+  );
+
+  // Guru dari Link Admin Sekolah sudah termasuk 1 pembayaran Paket Sekolah (tidak perlu bayar sendiri)
+  if (isSchoolTeacherSub) {
+    banner.className = 'subscription-top-banner active';
+    banner.innerHTML = `
+      <div class="sub-top-left">
+        <span class="sub-top-badge">LISENSI PAKET SEKOLAH</span>
+        <span class="sub-top-msg">Akses Portal Guru Anda ditanggung oleh <strong>${escapeHtml(activeAccount.schoolName || 'Sekolah')}</strong> (${pkgName}, aktif s/d <strong>${escapeHtml(expDateFull)}</strong>).</span>
+      </div>
+    `;
+    return;
+  }
 
   let tone = 'active';
   let badgeLabel = 'MASA AKTIF LANGGANAN';
@@ -187,8 +207,19 @@ function updateSidebarSummary() {
 
     let licensePillHtml = '';
     if (subInfo) {
+      const isSchoolTeacherSub = Boolean(
+        activeAccount && (
+          activeAccount.isSchoolSubAccount ||
+          activeAccount.billingIncludedInSchool ||
+          (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) &&
+           typeof getAccountPortalRole === 'function' && getAccountPortalRole(activeAccount) === 'guru')
+        )
+      );
       if (subInfo.isDemo) {
         licensePillHtml = `<div class="spc-license-pill demo">Mode Demo • Tidak tersimpan</div>`;
+      } else if (isSchoolTeacherSub && subInfo.isActive) {
+        const expText = subInfo.expiresDateISO && typeof formatShortDateID === 'function' ? formatShortDateID(subInfo.expiresDateISO) : '';
+        licensePillHtml = `<div class="spc-license-pill active" title="Sudah termasuk dalam lisensi Paket Sekolah">Lisensi Sekolah${expText ? ` • s/d ${escapeHtml(expText)}` : ''}</div>`;
       } else if (subInfo.isActive && subInfo.expiresDateISO) {
         const expText = typeof formatShortDateID === 'function' ? formatShortDateID(subInfo.expiresDateISO) : subInfo.expiresDateISO;
         if (subInfo.isExpiringSoon) {

@@ -907,12 +907,42 @@ function savePortalDb(notify = true) {
   }
 }
 
+const SESSION_SCHOOL_ACC_KEY = 'siadmin_session_school_acc_v1';
+
+function getSchoolParentLicenseAccount(schoolCode) {
+  if (!schoolCode) return null;
+  if (!portalDb) loadPortalDb();
+  const code = String(schoolCode).trim();
+  const list = (portalDb.accounts || []).filter(a =>
+    a && a.id !== 'acc_demo' &&
+    typeof getSchoolCodeForAccount === 'function' &&
+    getSchoolCodeForAccount(a) === code &&
+    !(typeof isSchoolSubAccountRecord === 'function' && isSchoolSubAccountRecord(a, code))
+  );
+  return list.find(a => a.orderCode === code) || list[0] || null;
+}
+
 function getActiveSessionAccount() {
   try {
     const accId = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!accId) return null;
     if (!portalDb) loadPortalDb();
-    return portalDb.accounts.find(a => a.id === accId) || null;
+    const primary = portalDb.accounts.find(a => a.id === accId);
+    if (primary) return primary;
+
+    const rawSub = localStorage.getItem(SESSION_SCHOOL_ACC_KEY);
+    if (rawSub) {
+      const savedSub = JSON.parse(rawSub);
+      if (savedSub && savedSub.id === accId) {
+        if (savedSub.schoolCode && typeof loadSchoolHub === 'function') {
+          const hub = loadSchoolHub(savedSub.schoolCode);
+          const fresh = (hub.managedAccounts || []).find(a => a.id === accId);
+          if (fresh) return fresh;
+        }
+        return savedSub;
+      }
+    }
+    return null;
   } catch (e) {
     return null;
   }
@@ -921,8 +951,16 @@ function getActiveSessionAccount() {
 function setActiveSessionAccount(account) {
   if (account && account.id) {
     localStorage.setItem(SESSION_STORAGE_KEY, account.id);
+    if (account.isSchoolSubAccount || account.billingIncludedInSchool) {
+      try {
+        localStorage.setItem(SESSION_SCHOOL_ACC_KEY, JSON.stringify(account));
+      } catch (e) {}
+    } else {
+      localStorage.removeItem(SESSION_SCHOOL_ACC_KEY);
+    }
   } else {
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(SESSION_SCHOOL_ACC_KEY);
   }
 }
 
@@ -962,6 +1000,15 @@ function openDedicatedSchoolTeacherLogin(schoolCode) {
 
   renderPortal();
   window.scrollTo({ top: 0, behavior: 'instant' });
+
+  // Muat roster guru terbaru dari Cloud (siadmin_config) secara diam-diam bila guru membuka link dari perangkat lain
+  if (code !== 'SEKOLAH-DEMO-2026' && isPortalCloudConfigured() && typeof syncSchoolRosterFromCloud === 'function') {
+    syncSchoolRosterFromCloud(code).then(hub => {
+      if (hub && portalActiveSection === 'guru-sekolah' && activeSchoolLoginCode === code) {
+        renderPortalPreservingForm();
+      }
+    }).catch(() => {});
+  }
 }
 
 function showPortalView(section = 'beranda', packageId = null) {
@@ -991,6 +1038,15 @@ function showPortalView(section = 'beranda', packageId = null) {
 
   renderPortal();
   window.scrollTo({ top: 0, behavior: 'instant' });
+
+  // Muat roster guru terbaru dari Cloud (siadmin_config) secara diam-diam bila guru membuka link dari perangkat lain
+  if (code !== 'SEKOLAH-DEMO-2026' && isPortalCloudConfigured() && typeof syncSchoolRosterFromCloud === 'function') {
+    syncSchoolRosterFromCloud(code).then(hub => {
+      if (hub && portalActiveSection === 'guru-sekolah' && activeSchoolLoginCode === code) {
+        renderPortalPreservingForm();
+      }
+    }).catch(() => {});
+  }
 }
 
 function enterAppWithAccount(account) {
@@ -1003,25 +1059,57 @@ function enterAppWithAccount(account) {
   if (typeof isDemoMode === 'function' && !isDemoMode(account)) {
     if (!portalDb) loadPortalDb();
     enforceAllAccountExpirations(true);
-    const latest = (portalDb.accounts || []).find(a => a.id === account.id) || account;
-    const sub = getAccountSubscriptionStatus(latest);
+    const isSubAcc = Boolean(account.isSchoolSubAccount || account.billingIncludedInSchool ||
+      (typeof isSchoolSubAccountRecord === 'function' && isSchoolSubAccountRecord(account)));
 
-    if (!sub.isActive) {
-      setActiveSessionAccount(null);
-      activeAccount = null;
-      if (sub.isExpired) {
-        showToast(`Masa aktif paket "${sub.packageName}" Anda telah habis pada ${formatShortDateID(sub.expiresDateISO)}. Akun otomatis dinonaktifkan.`, 'error');
-      } else {
-        showToast('Akun Anda saat ini tidak aktif. Silakan hubungi Admin.', 'error');
+    if (isSubAcc) {
+      // Sub-akun guru sekolah mengikuti 1 pembayaran Paket Sekolah induknya (tidak bayar terpisah)
+      const sc = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(account) : account.schoolCode;
+      const hub = typeof loadSchoolHub === 'function' ? loadSchoolHub(sc) : null;
+      const latestSub = (hub?.managedAccounts || []).find(a => a.id === account.id) || account;
+      const parentLicense = getSchoolParentLicenseAccount(sc);
+      const parentSub = parentLicense ? getAccountSubscriptionStatus(parentLicense) : getAccountSubscriptionStatus(latestSub);
+
+      if (latestSub.status !== 'Aktif' || !parentSub.isActive) {
+        setActiveSessionAccount(null);
+        activeAccount = null;
+        if (parentSub.isExpired) {
+          showToast(`Masa aktif Paket Sekolah telah habis pada ${formatShortDateID(parentSub.expiresDateISO)}. Hubungi Admin Sekolah.`, 'error');
+        } else {
+          showToast('Akun guru Anda sedang nonaktif. Silakan hubungi Admin Sekolah.', 'error');
+        }
+        openDedicatedSchoolTeacherLogin(sc);
+        return false;
       }
-      if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(latest) && typeof getAccountPortalRole === 'function' && getAccountPortalRole(latest) === 'guru') {
-        openDedicatedSchoolTeacherLogin(getSchoolCodeForAccount(latest));
-      } else {
-        showPortalView('masuk');
+      account = {
+        ...latestSub,
+        isSchoolSubAccount: true,
+        billingIncludedInSchool: true,
+        activatedAt: parentLicense?.activatedAt || latestSub.activatedAt,
+        expiresAt: parentLicense?.expiresAt || latestSub.expiresAt,
+        packageName: parentLicense?.packageName || latestSub.packageName
+      };
+    } else {
+      const latest = (portalDb.accounts || []).find(a => a.id === account.id) || account;
+      const sub = getAccountSubscriptionStatus(latest);
+
+      if (!sub.isActive) {
+        setActiveSessionAccount(null);
+        activeAccount = null;
+        if (sub.isExpired) {
+          showToast(`Masa aktif paket "${sub.packageName}" Anda telah habis pada ${formatShortDateID(sub.expiresDateISO)}. Akun otomatis dinonaktifkan.`, 'error');
+        } else {
+          showToast('Akun Anda saat ini tidak aktif. Silakan hubungi Admin.', 'error');
+        }
+        if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(latest) && typeof getAccountPortalRole === 'function' && getAccountPortalRole(latest) === 'guru') {
+          openDedicatedSchoolTeacherLogin(getSchoolCodeForAccount(latest));
+        } else {
+          showPortalView('masuk');
+        }
+        return false;
       }
-      return false;
+      account = latest;
     }
-    account = latest;
   }
 
   setActiveSessionAccount(account);
@@ -1050,6 +1138,24 @@ function enterAppWithAccount(account) {
     navigateTo('sadmin-dashboard');
   } else {
     navigateTo('dashboard');
+  }
+
+  // Untuk Paket Sekolah (non-demo): sinkronisasi roster guru internal dari siadmin_config & bersihkan migrasi lama
+  if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account) && !(typeof isDemoMode === 'function' && isDemoMode(account))) {
+    const sc = getSchoolCodeForAccount(account);
+    if (role === 'admin_sekolah' || role === 'kepsek') {
+      if (typeof syncSchoolRosterFromCloud === 'function') {
+        syncSchoolRosterFromCloud(sc).then(() => {
+          if (typeof migrateLegacySchoolSubAccounts === 'function') {
+            return migrateLegacySchoolSubAccounts(sc);
+          }
+        }).then(() => {
+          if (typeof renderCurrentView === 'function' && (currentView === 'sadmin-dashboard' || currentView === 'sadmin-accounts' || currentView === 'kepsek-dashboard' || currentView === 'kepsek-supervision')) {
+            renderCurrentView();
+          }
+        }).catch(() => {});
+      }
+    }
   }
   return true;
 }
@@ -2167,20 +2273,22 @@ function resolveSchoolInfoByCode(schoolCode) {
     loadPortalDb();
   }
   ensureDemoSchoolAccountsInDb();
-  const matchingAccounts = (portalDb.accounts || []).filter(a =>
-    a && a.id !== 'acc_demo' &&
-    typeof getSchoolCodeForAccount === 'function' &&
-    getSchoolCodeForAccount(a) === code
-  );
-  const teacherAccounts = matchingAccounts.filter(a => (a.portalRole || getAccountPortalRole(a)) === 'guru');
   const hub = typeof loadSchoolHub === 'function' ? loadSchoolHub(code) : null;
-  const schoolName = hub?.schoolProfile?.schoolName || matchingAccounts[0]?.schoolName || 'Sekolah Terdaftar';
-  const schoolLevel = hub?.schoolProfile?.schoolLevel || matchingAccounts[0]?.schoolLevel || '';
+  const matchingAccounts = typeof getSchoolManagedAccounts === 'function'
+    ? getSchoolManagedAccounts(code)
+    : (portalDb.accounts || []).filter(a => a && a.id !== 'acc_demo' && getSchoolCodeForAccount(a) === code);
+  const teacherAccounts = matchingAccounts.filter(a => (a.portalRole || getAccountPortalRole(a)) === 'guru');
+  const parentAcc = getSchoolParentLicenseAccount(code);
+  const schoolName = (hub?.schoolProfile?.schoolName && hub.schoolProfile.schoolName !== 'Sekolah / Madrasah Anda' ? hub.schoolProfile.schoolName : '')
+    || parentAcc?.schoolName
+    || matchingAccounts[0]?.schoolName
+    || 'Sekolah Terdaftar';
+  const schoolLevel = hub?.schoolProfile?.schoolLevel || parentAcc?.schoolLevel || matchingAccounts[0]?.schoolLevel || '';
   return {
     schoolCode: code,
     schoolName,
     schoolLevel,
-    exists: matchingAccounts.length > 0 || code === 'SEKOLAH-DEMO-2026',
+    exists: matchingAccounts.length > 0 || Boolean(parentAcc) || code === 'SEKOLAH-DEMO-2026',
     isDemoSchool: code === 'SEKOLAH-DEMO-2026',
     matchingAccounts,
     teacherAccounts
@@ -2295,7 +2403,10 @@ async function submitSchoolTeacherPortalLogin(e, schoolCode) {
   if (e && typeof e.preventDefault === 'function') e.preventDefault();
   const code = String(schoolCode || activeSchoolLoginCode || '').trim();
   if (code !== 'SEKOLAH-DEMO-2026' && isPortalCloudConfigured()) {
-    await syncPortalFromCloud(true);
+    await Promise.all([
+      syncPortalFromCloud(true),
+      typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud(code) : Promise.resolve()
+    ]);
   }
   if (!portalDb || code !== 'SEKOLAH-DEMO-2026') {
     loadPortalDb();
@@ -2326,11 +2437,9 @@ async function submitSchoolTeacherPortalLogin(e, schoolCode) {
   }
 
   const normName = normalizeSchoolTeacherLoginName(rawName);
-  const schoolAccounts = (portalDb.accounts || []).filter(acc =>
-    acc && acc.id !== 'acc_demo' &&
-    typeof getSchoolCodeForAccount === 'function' &&
-    getSchoolCodeForAccount(acc) === code
-  );
+  const schoolAccounts = typeof getSchoolManagedAccounts === 'function'
+    ? getSchoolManagedAccounts(code)
+    : (portalDb.accounts || []).filter(acc => acc && acc.id !== 'acc_demo' && getSchoolCodeForAccount(acc) === code);
   const schoolTeachers = schoolAccounts.filter(acc => (acc.portalRole || getAccountPortalRole(acc)) === 'guru');
 
   const matched = schoolTeachers.find(acc =>
@@ -2346,13 +2455,13 @@ async function submitSchoolTeacherPortalLogin(e, schoolCode) {
     return false;
   }
 
-  // Cek status aktif & masa aktif akun guru maupun lisensi sekolah induknya
-  const sub = getAccountSubscriptionStatus(matched);
-  const parentAdmin = schoolAccounts.find(a => a.portalRole === 'admin_sekolah' || a.portalRole === 'kepsek');
-  const parentSub = parentAdmin ? getAccountSubscriptionStatus(parentAdmin) : null;
+  // Cek status aktif akun guru + masa aktif 1 pembayaran Paket Sekolah induknya
+  const isDemoSchool = code === 'SEKOLAH-DEMO-2026' || Boolean(matched.isDemo);
+  const parentAdmin = getSchoolParentLicenseAccount(code);
+  const parentSub = parentAdmin ? getAccountSubscriptionStatus(parentAdmin) : getAccountSubscriptionStatus(matched);
 
-  if ((!sub.isDemo && sub.isExpired) || (parentSub && !parentSub.isDemo && parentSub.isExpired)) {
-    const expDate = sub.expiresDateISO || parentSub?.expiresDateISO || '';
+  if (!isDemoSchool && parentSub.isExpired) {
+    const expDate = parentSub.expiresDateISO || '';
     showLoginErr(
       `<strong>Masa Aktif Paket Sekolah Habis:</strong> Langganan sekolah berakhir${expDate ? ` pada <strong>${formatDateID(expDate)}</strong>` : ''}. Silakan hubungi Admin Sekolah untuk perpanjangan paket.`,
       'Masa aktif Paket Sekolah telah habis.'
@@ -2360,7 +2469,7 @@ async function submitSchoolTeacherPortalLogin(e, schoolCode) {
     return false;
   }
 
-  if (matched.status !== 'Aktif' || (!sub.isDemo && !sub.isActive)) {
+  if (matched.status !== 'Aktif' || (!isDemoSchool && parentAdmin && !parentSub.isActive)) {
     showLoginErr(
       `<strong>Akun Guru Nonaktif:</strong> Akun atas nama <strong>${escapeHtml(matched.teacherName)}</strong> saat ini berstatus <strong>${escapeHtml(matched.status || 'Nonaktif')}</strong>. Hubungi Admin Sekolah untuk mengaktifkan kembali.`,
       'Akun guru Anda sedang dinonaktifkan oleh Admin Sekolah.'
@@ -2369,9 +2478,20 @@ async function submitSchoolTeacherPortalLogin(e, schoolCode) {
   }
 
   if (errBox) errBox.style.display = 'none';
-  delete matched.activeViewRole;
-  showToast(`Selamat datang di Portal Guru, ${matched.teacherName}!`, 'success');
-  enterAppWithAccount(matched);
+  const sessionTeacher = {
+    ...matched,
+    schoolCode: code,
+    isSchoolLicense: true,
+    isSchoolSubAccount: true,
+    billingIncludedInSchool: true,
+    portalRole: 'guru',
+    activatedAt: parentAdmin?.activatedAt || matched.activatedAt || '',
+    expiresAt: parentAdmin?.expiresAt || matched.expiresAt || '',
+    packageName: parentAdmin?.packageName || matched.packageName || 'Paket Sekolah'
+  };
+  delete sessionTeacher.activeViewRole;
+  showToast(`Selamat datang di Portal Guru, ${sessionTeacher.teacherName}!`, 'success');
+  enterAppWithAccount(sessionTeacher);
   return true;
 }
 
@@ -2523,9 +2643,31 @@ function isPortalCloudConfigured() {
   return Boolean(window.SiAdminCloud && window.SiAdminCloud.isConfigured());
 }
 
-/* Saat guru mengubah Profil Guru & Sekolah di aplikasi, otomatis sinkron ke Panel Admin */
+/* Saat guru mengubah Profil Guru & Sekolah di aplikasi, otomatis sinkron ke Admin yang tepat */
 function syncTeacherProfileToAdmin(profile) {
   if (!activeAccount || !profile || isDemoMode(activeAccount)) return;
+
+  // Khusus guru Paket Sekolah (dari link Admin Sekolah): sinkron HANYA ke roster internal sekolah, BUKAN ke Panel Admin Owner!
+  if (activeAccount.isSchoolSubAccount || activeAccount.billingIncludedInSchool ||
+    (typeof isSchoolSubAccountRecord === 'function' && isSchoolSubAccountRecord(activeAccount))) {
+    const sc = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(activeAccount) : activeAccount.schoolCode;
+    if (!sc || typeof loadSchoolHub !== 'function') return;
+    const hub = loadSchoolHub(sc);
+    const subAcc = (hub.managedAccounts || []).find(a => a.id === activeAccount.id);
+    if (!subAcc) return;
+    const nowIso = new Date().toISOString();
+    subAcc.teacherName = profile.teacherName || subAcc.teacherName;
+    subAcc.mainSubject = profile.mainSubject || subAcc.mainSubject;
+    subAcc.updatedAt = nowIso;
+    activeAccount = { ...activeAccount, teacherName: subAcc.teacherName, mainSubject: subAcc.mainSubject, updatedAt: nowIso };
+    setActiveSessionAccount(activeAccount);
+    saveSchoolHub(hub, sc);
+    if (typeof pushSchoolRosterToCloud === 'function') {
+      pushSchoolRosterToCloud(sc, hub).catch(() => {});
+    }
+    return;
+  }
+
   loadPortalDb();
   const acc = (portalDb.accounts || []).find(a => a.id === activeAccount.id);
   if (!acc) return;
@@ -2559,6 +2701,32 @@ function syncTeacherProfileToAdmin(profile) {
 function applyAdminAccountUpdatesToActiveSession() {
   if (!activeAccount || !portalDb || !Array.isArray(portalDb.accounts)) return;
   enforceAllAccountExpirations(true);
+
+  // Khusus guru Paket Sekolah: cek status dari roster internal sekolah + masa aktif paket sekolah induknya
+  if (activeAccount.isSchoolSubAccount || activeAccount.billingIncludedInSchool) {
+    const sc = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(activeAccount) : activeAccount.schoolCode;
+    const parentLicense = getSchoolParentLicenseAccount(sc);
+    const parentSub = parentLicense ? getAccountSubscriptionStatus(parentLicense) : null;
+    const hub = typeof loadSchoolHub === 'function' ? loadSchoolHub(sc) : null;
+    const latestSub = (hub?.managedAccounts || []).find(a => a.id === activeAccount.id) || activeAccount;
+    const appShell = document.getElementById('app-shell');
+    const isInDashboard = appShell && !appShell.classList.contains('hidden');
+
+    if (latestSub.status !== 'Aktif' || (parentSub && !parentSub.isDemo && !parentSub.isActive)) {
+      setActiveSessionAccount(null);
+      activeAccount = null;
+      if (isInDashboard) {
+        if (parentSub?.isExpired) {
+          showToast(`Masa aktif Paket Sekolah telah habis (${formatShortDateID(parentSub.expiresDateISO)}). Hubungi Admin Sekolah.`, 'error');
+        } else {
+          showToast('Akun guru Anda sedang dinonaktifkan oleh Admin Sekolah.', 'error');
+        }
+        openDedicatedSchoolTeacherLogin(sc);
+      }
+    }
+    return;
+  }
+
   const latestAcc = portalDb.accounts.find(a => a.id === activeAccount.id);
   if (!latestAcc) return;
 

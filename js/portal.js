@@ -2225,15 +2225,18 @@ function renderSchoolTeacherPortalLoginSection(schoolCode) {
                 </div>
               ` : ''}
 
-              <form id="school-teacher-login-form" class="stack" style="gap:14px;" onsubmit="submitSchoolTeacherPortalLogin(event, '${escapeHtml(info.schoolCode)}')">
+              <form id="school-teacher-login-form" class="stack" style="gap:14px;" autocomplete="off" onsubmit="submitSchoolTeacherPortalLogin(event, '${escapeHtml(info.schoolCode)}')">
                 <div class="form-group">
                   <label class="form-label" for="school-teacher-login-name">Nama Guru (Sesuai Data Admin Sekolah) *</label>
-                  <input id="school-teacher-login-name" class="input" required autocomplete="username" placeholder="Contoh: Ibu Siti Rahmawati, S.Pd." />
+                  <input id="school-teacher-login-name" name="teacher_display_name" type="text" class="input" required autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="Contoh: Ibu Siti Rahmawati, S.Pd." />
                 </div>
 
                 <div class="form-group">
                   <label class="form-label" for="school-teacher-login-password">Kata Sandi *</label>
-                  <input id="school-teacher-login-password" type="password" class="input" required autocomplete="current-password" placeholder="Masukkan kata sandi dari Admin Sekolah" />
+                  <div class="password-input-wrap">
+                    <input id="school-teacher-login-password" name="school_access_pin" type="password" class="input" required autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="Masukkan kata sandi dari Admin Sekolah" />
+                    <button type="button" class="password-toggle-btn" onclick="toggleSchoolTeacherPasswordVisibility(this)" aria-label="Tampilkan atau sembunyikan kata sandi">Lihat</button>
+                  </div>
                 </div>
 
                 <div id="school-teacher-login-error" class="alert alert-warning" style="display:none;background:var(--danger-soft);color:#991b1b;border-color:#fecaca;"></div>
@@ -2271,6 +2274,15 @@ function renderSchoolTeacherPortalLoginSection(schoolCode) {
       </div>
     </section>
   `;
+}
+
+function toggleSchoolTeacherPasswordVisibility(btn) {
+  const pwEl = document.getElementById('school-teacher-login-password');
+  if (!pwEl) return;
+  const show = pwEl.type === 'password';
+  pwEl.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? 'Sembunyikan' : 'Lihat';
+  pwEl.focus();
 }
 
 function normalizeSchoolTeacherLoginName(name) {
@@ -2592,10 +2604,25 @@ function applyAdminAccountUpdatesToActiveSession() {
 }
 
 function renderPortalPreservingForm() {
+  // Jangan ganggu / render ulang DOM saat pengguna sedang mengisi form login guru sekolah atau login umum
+  const activeTag = (document.activeElement?.tagName || '').toUpperCase();
+  const isTypingInForm = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+  if (portalActiveSection === 'guru-sekolah') {
+    const nameEl = document.getElementById('school-teacher-login-name');
+    const pwEl = document.getElementById('school-teacher-login-password');
+    if (isTypingInForm || (nameEl && nameEl.value) || (pwEl && pwEl.value)) {
+      return;
+    }
+  }
+  if (portalActiveSection === 'masuk' && isTypingInForm) {
+    return;
+  }
+
   const formIds = [
     'ord-teacher', 'ord-school', 'ord-level', 'ord-subject', 'ord-email',
     'ord-phone', 'ord-password', 'ord-payment', 'ord-demo', 'ord-notes',
-    'login-identifier', 'login-password'
+    'login-identifier', 'login-password',
+    'school-teacher-login-name', 'school-teacher-login-password'
   ];
   const snapshot = {};
   const activeElId = document.activeElement?.id || null;
@@ -2679,8 +2706,14 @@ async function syncPortalFromCloud(silent = true) {
     let cfgChanged = false;
 
     if (Array.isArray(cloudAccounts) && cloudAccounts.length > 0) {
+      const mergedAccounts = [...cloudAccounts];
+      getDemoSchoolPortalAccounts().forEach(demoAcc => {
+        if (!mergedAccounts.some(a => a.id === demoAcc.id)) {
+          mergedAccounts.push(demoAcc);
+        }
+      });
       const nextDb = {
-        accounts: cloudAccounts,
+        accounts: mergedAccounts,
         orders: cloudAccounts.map(a => ({
           orderCode: a.orderCode,
           teacherName: a.teacherName,
@@ -2699,9 +2732,8 @@ async function syncPortalFromCloud(silent = true) {
       const nextRaw = JSON.stringify(nextDb);
       if (nextRaw !== lastKnownPortalAccRaw) {
         portalDb = nextDb;
-        ensureDemoSchoolAccountsInDb();
-        localStorage.setItem(PORTAL_STORAGE_KEY, JSON.stringify(portalDb));
-        lastKnownPortalAccRaw = JSON.stringify(portalDb);
+        localStorage.setItem(PORTAL_STORAGE_KEY, nextRaw);
+        lastKnownPortalAccRaw = nextRaw;
         accChanged = true;
       }
       enforceAllAccountExpirations(true);

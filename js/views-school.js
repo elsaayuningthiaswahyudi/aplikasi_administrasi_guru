@@ -1224,7 +1224,11 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     } else {
       savePortalDb(true);
       if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
-        window.SiAdminCloud.upsertAccount(existing).catch(() => {});
+        try {
+          await window.SiAdminCloud.upsertAccount(existing);
+        } catch (err) {
+          console.warn('Gagal sinkron edit akun sekolah ke Cloud:', err);
+        }
       }
     }
     closeModal();
@@ -1294,7 +1298,11 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
   if (!(typeof isDemoMode === 'function' && isDemoMode())) {
     savePortalDb(true);
     if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
-      window.SiAdminCloud.upsertAccount(newAcc).catch(() => {});
+      try {
+        await window.SiAdminCloud.upsertAccount(newAcc);
+      } catch (err) {
+        console.warn('Gagal sinkron akun guru baru ke Cloud:', err);
+      }
     }
   } else if (role === 'guru') {
     hub.sampleTeachers.unshift({

@@ -1,0 +1,693 @@
+/* ============================================================================
+   views-materials.js — Perangkat Ajar Guru (Modul Ajar, RPP, ATP, LKPD, dll.)
+   Mendukung upload file (PDF/Word/PPT/Excel/Gambar) via IndexedDB, tautan Drive,
+   ringkasan teks, & cetak daftar/detail perangkat ajar A4
+   ============================================================================ */
+
+const MATERIAL_CATEGORIES = [
+  'Modul Ajar',
+  'RPP',
+  'ATP / Silabus',
+  'CP (Capaian Pembelajaran)',
+  'Prota & Promes',
+  'LKPD / Bahan Ajar',
+  'Kisi-Kisi & Soal',
+  'Media / Presentasi',
+  'Lainnya'
+];
+
+const MATERIAL_IDB_NAME = 'siadmin_materials_files_v1';
+const MATERIAL_IDB_STORE = 'files';
+
+window.materialsViewState = {
+  search: '',
+  category: 'ALL',
+  classFilter: 'ALL',
+  subjectFilter: 'ALL',
+  statusFilter: 'ALL'
+};
+
+// Penyimpanan sementara file di memori (untuk sesi berjalan & Mode Demo)
+const memoryMaterialFiles = new Map();
+let pendingMaterialUpload = null; // { fileName, fileType, fileSize, blob } | { remove: true } | null
+
+/* ============================================================================
+   IndexedDB Helper untuk Menyimpan File PDF / Word / PPT / Gambar Secara Aman
+   ============================================================================ */
+function openMaterialFilesDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB tidak tersedia'));
+      return;
+    }
+    const req = indexedDB.open(MATERIAL_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(MATERIAL_IDB_STORE)) {
+        db.createObjectStore(MATERIAL_IDB_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveMaterialFileBlob(materialId, fileRecord) {
+  memoryMaterialFiles.set(materialId, fileRecord);
+  // Di Mode Demo jangan simpan permanen ke IndexedDB
+  if (typeof isDemoMode === 'function' && isDemoMode()) return;
+  try {
+    const db = await openMaterialFilesDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(MATERIAL_IDB_STORE, 'readwrite');
+      tx.objectStore(MATERIAL_IDB_STORE).put({ id: materialId, ...fileRecord });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Gagal menyimpan file perangkat ajar ke IndexedDB:', err);
+  }
+}
+
+async function getMaterialFileBlob(materialId) {
+  if (memoryMaterialFiles.has(materialId)) {
+    return memoryMaterialFiles.get(materialId);
+  }
+  if (typeof isDemoMode === 'function' && isDemoMode()) return null;
+  try {
+    const db = await openMaterialFilesDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(MATERIAL_IDB_STORE, 'readonly');
+      const req = tx.objectStore(MATERIAL_IDB_STORE).get(materialId);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    return null;
+  }
+}
+
+async function deleteMaterialFileBlob(materialId) {
+  memoryMaterialFiles.delete(materialId);
+  if (typeof isDemoMode === 'function' && isDemoMode()) return;
+  try {
+    const db = await openMaterialFilesDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(MATERIAL_IDB_STORE, 'readwrite');
+      tx.objectStore(MATERIAL_IDB_STORE).delete(materialId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {}
+}
+
+function formatFileSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getMaterialCategoryBadgeClass(cat) {
+  const map = {
+    'Modul Ajar': 'badge-teal',
+    'RPP': 'badge-indigo',
+    'ATP / Silabus': 'badge-info',
+    'CP (Capaian Pembelajaran)': 'badge-info',
+    'Prota & Promes': 'badge-warning',
+    'LKPD / Bahan Ajar': 'badge-success',
+    'Kisi-Kisi & Soal': 'badge-danger',
+    'Media / Presentasi': 'badge-indigo'
+  };
+  return map[cat] || 'badge-neutral';
+}
+
+/* ============================================================================
+   RENDER HALAMAN PERANGKAT AJAR
+   ============================================================================ */
+function renderMaterialsView() {
+  if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
+  const all = appState.teachingMaterials;
+  const st = window.materialsViewState;
+  const q = (st.search || '').toLowerCase().trim();
+
+  const classes = Array.from(new Set([
+    ...getUniqueClasses(),
+    ...all.map(m => (m.className || '').trim()).filter(Boolean)
+  ])).sort();
+
+  const subjects = Array.from(new Set([
+    ...(appState.subjects || []),
+    ...all.map(m => (m.subject || '').trim()).filter(Boolean)
+  ])).sort();
+
+  const filtered = all.filter(m => {
+    if (st.category !== 'ALL' && m.category !== st.category) return false;
+    if (st.classFilter !== 'ALL' && m.className !== st.classFilter) return false;
+    if (st.subjectFilter !== 'ALL' && m.subject !== st.subjectFilter) return false;
+    if (st.statusFilter !== 'ALL' && m.status !== st.statusFilter) return false;
+    if (q) {
+      const hay = `${m.title} ${m.category} ${m.className} ${m.subject} ${m.summary} ${m.fileName || ''} ${m.linkUrl || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const modulRppCount = all.filter(m => m.category === 'Modul Ajar' || m.category === 'RPP').length;
+  const readyCount = all.filter(m => m.status === 'Final').length;
+  const attachedCount = all.filter(m => m.fileName || m.linkUrl).length;
+
+  return `
+    <div class="stack">
+      <!-- KPI Ringkasan Perangkat Ajar -->
+      <div class="grid-4">
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Perangkat Ajar</div>
+            <div class="stat-value">${all.length}</div>
+            <div class="stat-desc">Dokumen tersusun rapi</div>
+          </div>
+          <div class="stat-icon teal">${ICONS.bookOpen}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Modul Ajar &amp; RPP</div>
+            <div class="stat-value">${modulRppCount}</div>
+            <div class="stat-desc">Perangkat inti mengajar</div>
+          </div>
+          <div class="stat-icon indigo">${ICONS.fileText}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Status Siap / Final</div>
+            <div class="stat-value" style="color:var(--success);">${readyCount}</div>
+            <div class="stat-desc">${all.length - readyCount} masih draft</div>
+          </div>
+          <div class="stat-icon green">${ICONS.checkSquare}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">File / Tautan Terlampir</div>
+            <div class="stat-value">${attachedCount}</div>
+            <div class="stat-desc">PDF, Word, PPT, atau Drive</div>
+          </div>
+          <div class="stat-icon amber">${ICONS.upload}</div>
+        </div>
+      </div>
+
+      <!-- Daftar Perangkat Ajar -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Arsip Perangkat Ajar Guru</h3>
+            <p class="card-subtitle">Simpan &amp; kelola Modul Ajar, RPP, ATP/Silabus, Prota/Promes, LKPD, Kisi-Kisi Soal, dan tautan materi</p>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-outline btn-sm" ${filtered.length === 0 ? 'disabled' : ''} onclick="printMaterialsList()">
+              ${icon('printer')} Cetak Daftar
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openMaterialModal()">
+              ${icon('plus')} Tambah Perangkat Ajar
+            </button>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <!-- Pill Filter Kategori Cepat -->
+          <div class="material-cat-pills">
+            <button type="button" class="quick-fill-chip ${st.category === 'ALL' ? 'active' : ''}" onclick="window.materialsViewState.category='ALL'; renderCurrentView();">
+              Semua (${all.length})
+            </button>
+            ${MATERIAL_CATEGORIES.map(cat => {
+              const cnt = all.filter(m => m.category === cat).length;
+              return `
+                <button type="button" class="quick-fill-chip ${st.category === cat ? 'active' : ''}" onclick="window.materialsViewState.category='${escapeHtml(cat)}'; renderCurrentView();">
+                  ${escapeHtml(cat)}${cnt > 0 ? ` (${cnt})` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Toolbar Pencarian & Filter -->
+          <div class="toolbar" style="margin-top:12px;">
+            <div class="toolbar-group" style="flex:1;min-width:220px;">
+              <input type="text" class="input input-sm" style="max-width:290px;" placeholder="Cari judul modul, RPP, mapel, file..." value="${escapeHtml(st.search)}" oninput="window.materialsViewState.search=this.value; renderCurrentView();" />
+              <select class="select select-sm" style="width:auto;" onchange="window.materialsViewState.subjectFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${st.subjectFilter === 'ALL' ? 'selected' : ''}>Semua Mapel</option>
+                ${subjects.map(s => `<option value="${escapeHtml(s)}" ${st.subjectFilter === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.materialsViewState.classFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${st.classFilter === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
+                ${classes.map(c => `<option value="${escapeHtml(c)}" ${st.classFilter === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.materialsViewState.statusFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${st.statusFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+                <option value="Final" ${st.statusFilter === 'Final' ? 'selected' : ''}>Siap / Final</option>
+                <option value="Draft" ${st.statusFilter === 'Draft' ? 'selected' : ''}>Draft</option>
+              </select>
+            </div>
+            <span class="form-hint">Menampilkan ${filtered.length} dari ${all.length} dokumen</span>
+          </div>
+
+          ${filtered.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada perangkat ajar${st.category !== 'ALL' ? ` pada kategori "${escapeHtml(st.category)}"` : ''}</h4>
+              <p>Tambahkan Modul Ajar, RPP, ATP, LKPD, Prota/Promes, atau lampirkan file PDF / Word / tautan Google Drive Anda di sini.</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openMaterialModal()">${icon('plus')} Tambah Perangkat Ajar Pertama</button>
+            </div>
+          ` : `
+            <div class="materials-grid">
+              ${filtered.map(m => `
+                <article class="material-card">
+                  <div class="material-card-top">
+                    <span class="badge ${getMaterialCategoryBadgeClass(m.category)}">${escapeHtml(m.category || 'Lainnya')}</span>
+                    <span class="badge ${m.status === 'Final' ? 'badge-success' : 'badge-warning'}">${m.status === 'Final' ? 'Siap / Final' : 'Draft'}</span>
+                  </div>
+
+                  <h4 class="material-card-title">${escapeHtml(m.title)}</h4>
+                  <div class="material-card-meta">
+                    <span>${escapeHtml(m.subject || '-')}</span>
+                    <span>•</span>
+                    <span>${escapeHtml(m.className || 'Semua Kelas')}</span>
+                    <span>•</span>
+                    <span>Sem. ${escapeHtml(m.semester || appState.profile.semester || '-')} (${escapeHtml(m.academicYear || appState.profile.academicYear || '-')})</span>
+                  </div>
+
+                  ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary)}</p>` : ''}
+
+                  <div class="material-attachments">
+                    ${m.fileName ? `
+                      <button type="button" class="material-attach-chip file" onclick="openMaterialFile('${escapeHtml(m.id)}')" title="Klik untuk membuka / mengunduh file">
+                        ${icon('fileText')} <span>${escapeHtml(m.fileName)}</span>${m.fileSize ? ` <em>(${formatFileSize(m.fileSize)})</em>` : ''}
+                      </button>
+                    ` : ''}
+                    ${m.linkUrl ? `
+                      <a href="${escapeHtml(normalizeMaterialUrl(m.linkUrl))}" target="_blank" rel="noopener noreferrer" class="material-attach-chip link">
+                        ${icon('upload')} <span>Buka Tautan Materi</span>
+                      </a>
+                    ` : ''}
+                  </div>
+
+                  <div class="material-card-footer">
+                    <span class="text-muted" style="font-size:11.5px;">Diperbarui ${formatShortDateID(m.updatedAt || m.createdAt || getTodayISO())}</span>
+                    <div class="row" style="gap:6px;">
+                      <button type="button" class="btn btn-outline btn-xs" onclick="viewMaterialDetailModal('${escapeHtml(m.id)}')">Detail</button>
+                      <button type="button" class="btn btn-outline btn-xs" onclick="openMaterialModal('${escapeHtml(m.id)}')" title="Edit">${icon('edit')}</button>
+                      <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteMaterialItem('${escapeHtml(m.id)}')" title="Hapus">${icon('trash')}</button>
+                    </div>
+                  </div>
+                </article>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function normalizeMaterialUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return `https://${s}`;
+}
+
+function openMaterialModal(materialId = null) {
+  if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
+  const existing = materialId ? appState.teachingMaterials.find(m => m.id === materialId) : null;
+  const p = appState.profile;
+  const item = existing || {
+    title: '',
+    category: 'Modul Ajar',
+    subject: p.mainSubject || (appState.subjects?.[0] || 'Matematika'),
+    className: getUniqueClasses()[0] || '',
+    semester: p.semester || 'Ganjil',
+    academicYear: p.academicYear || '2026/2027',
+    status: 'Final',
+    summary: '',
+    linkUrl: '',
+    fileName: '',
+    fileSize: 0,
+    fileType: ''
+  };
+  pendingMaterialUpload = null;
+
+  openModal({
+    title: existing ? `Edit Perangkat Ajar — ${existing.title}` : 'Tambah Perangkat Ajar Baru',
+    wide: true,
+    bodyHtml: `
+      <form id="material-modal-form" class="form-grid" onsubmit="saveMaterialModal(event, '${materialId || ''}')">
+        <div class="form-group full">
+          <label class="form-label" for="mat-title">Judul Perangkat Ajar *</label>
+          <input id="mat-title" class="input" required value="${escapeHtml(item.title)}" placeholder="Contoh: Modul Ajar Bab 1 — Operasi Hitung Bentuk Aljabar" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-category">Jenis Perangkat Ajar *</label>
+          <select id="mat-category" class="select">
+            ${MATERIAL_CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-status">Status Dokumen</label>
+          <select id="mat-status" class="select">
+            <option value="Final" ${item.status === 'Final' ? 'selected' : ''}>Siap / Final</option>
+            <option value="Draft" ${item.status === 'Draft' ? 'selected' : ''}>Draft (Dalam Penyusunan)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-subject">Mata Pelajaran *</label>
+          <input id="mat-subject" class="input" required value="${escapeHtml(item.subject)}" placeholder="Contoh: Matematika, IPA, Bahasa Indonesia..." />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-class">Jenjang / Kelas / Fase *</label>
+          <input id="mat-class" class="input" required value="${escapeHtml(item.className)}" placeholder="Contoh: Kelas 5 SD, VII-A, Fase D, X IPA 1..." />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-semester">Semester</label>
+          <select id="mat-semester" class="select">
+            <option value="Ganjil" ${item.semester === 'Ganjil' ? 'selected' : ''}>Ganjil</option>
+            <option value="Genap" ${item.semester === 'Genap' ? 'selected' : ''}>Genap</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mat-year">Tahun Ajaran</label>
+          <input id="mat-year" class="input" value="${escapeHtml(item.academicYear)}" placeholder="2026/2027" />
+        </div>
+
+        <!-- Upload File Dokumen -->
+        <div class="form-group full">
+          <label class="form-label">Lampiran File Perangkat Ajar (PDF, Word, PPT, Excel, Gambar — Opsional)</label>
+          <div class="material-upload-box">
+            <div id="mat-file-status" class="material-file-status">
+              ${item.fileName
+                ? `<strong>${escapeHtml(item.fileName)}</strong>${item.fileSize ? ` (${formatFileSize(item.fileSize)})` : ''}`
+                : '<span class="text-muted">Belum ada file dipilih (maks. 20 MB, tersimpan aman di perangkat)</span>'}
+            </div>
+            <div class="row" style="gap:8px;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="document.getElementById('mat-file-input').click()">
+                ${icon('upload')} ${item.fileName ? 'Ganti File' : 'Pilih File'}
+              </button>
+              <button type="button" id="mat-file-remove-btn" class="btn btn-danger-soft btn-xs ${item.fileName ? '' : 'hidden'}" onclick="clearPendingMaterialFile()">
+                ${icon('trash')} Hapus File
+              </button>
+            </div>
+            <input id="mat-file-input" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="handleMaterialFilePick(event)" />
+          </div>
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="mat-link">Tautan Google Drive / Canva / Link Materi (Opsional)</label>
+          <input id="mat-link" type="text" class="input" value="${escapeHtml(item.linkUrl || '')}" placeholder="https://drive.google.com/... atau https://canva.com/..." />
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="mat-summary">Tujuan Pembelajaran / Ringkasan Isi / Catatan Perangkat Ajar</label>
+          <textarea id="mat-summary" class="textarea" rows="4" placeholder="Tulis tujuan pembelajaran, alokasi waktu, materi pokok, metode pembelajaran, atau asesmen...">${escapeHtml(item.summary || '')}</textarea>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="material-modal-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Simpan Perangkat Ajar'}</button>
+    `
+  });
+}
+
+function handleMaterialFilePick(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  const maxBytes = 20 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    showToast('Ukuran file melebihi batas 20 MB. Gunakan tautan Google Drive untuk file sangat besar.', 'error');
+    event.target.value = '';
+    return;
+  }
+  pendingMaterialUpload = {
+    fileName: file.name,
+    fileType: file.type || 'application/octet-stream',
+    fileSize: file.size,
+    blob: file
+  };
+  const statusEl = document.getElementById('mat-file-status');
+  const removeBtn = document.getElementById('mat-file-remove-btn');
+  if (statusEl) {
+    statusEl.innerHTML = `<strong>${escapeHtml(file.name)}</strong> (${formatFileSize(file.size)})`;
+  }
+  if (removeBtn) removeBtn.classList.remove('hidden');
+}
+
+function clearPendingMaterialFile() {
+  pendingMaterialUpload = { remove: true };
+  const input = document.getElementById('mat-file-input');
+  if (input) input.value = '';
+  const statusEl = document.getElementById('mat-file-status');
+  const removeBtn = document.getElementById('mat-file-remove-btn');
+  if (statusEl) {
+    statusEl.innerHTML = '<span class="text-muted">File akan dihapus saat disimpan.</span>';
+  }
+  if (removeBtn) removeBtn.classList.add('hidden');
+}
+
+async function saveMaterialModal(e, materialId) {
+  e.preventDefault();
+  if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
+  const today = getTodayISO();
+
+  const payload = {
+    title: document.getElementById('mat-title').value.trim(),
+    category: document.getElementById('mat-category').value,
+    status: document.getElementById('mat-status').value,
+    subject: document.getElementById('mat-subject').value.trim(),
+    className: document.getElementById('mat-class').value.trim(),
+    semester: document.getElementById('mat-semester').value,
+    academicYear: document.getElementById('mat-year').value.trim() || appState.profile.academicYear || '2026/2027',
+    linkUrl: document.getElementById('mat-link').value.trim(),
+    summary: document.getElementById('mat-summary').value.trim(),
+    updatedAt: today
+  };
+
+  let targetId = materialId;
+  if (materialId) {
+    const idx = appState.teachingMaterials.findIndex(m => m.id === materialId);
+    if (idx !== -1) {
+      const prev = appState.teachingMaterials[idx];
+      let fileMeta = {
+        fileName: prev.fileName || '',
+        fileSize: prev.fileSize || 0,
+        fileType: prev.fileType || ''
+      };
+      if (pendingMaterialUpload?.remove) {
+        fileMeta = { fileName: '', fileSize: 0, fileType: '' };
+        await deleteMaterialFileBlob(materialId);
+      } else if (pendingMaterialUpload?.blob) {
+        fileMeta = {
+          fileName: pendingMaterialUpload.fileName,
+          fileSize: pendingMaterialUpload.fileSize,
+          fileType: pendingMaterialUpload.fileType
+        };
+        await saveMaterialFileBlob(materialId, pendingMaterialUpload);
+      }
+      appState.teachingMaterials[idx] = { ...prev, ...payload, ...fileMeta };
+    }
+    showToast(`Perangkat ajar "${payload.title}" diperbarui!`, 'success');
+  } else {
+    targetId = generateId('mat');
+    let fileMeta = { fileName: '', fileSize: 0, fileType: '' };
+    if (pendingMaterialUpload?.blob) {
+      fileMeta = {
+        fileName: pendingMaterialUpload.fileName,
+        fileSize: pendingMaterialUpload.fileSize,
+        fileType: pendingMaterialUpload.fileType
+      };
+      await saveMaterialFileBlob(targetId, pendingMaterialUpload);
+    }
+    appState.teachingMaterials.unshift({
+      id: targetId,
+      createdAt: today,
+      ...payload,
+      ...fileMeta
+    });
+    showToast(`Perangkat ajar "${payload.title}" berhasil ditambahkan!`, 'success');
+  }
+
+  pendingMaterialUpload = null;
+  saveState();
+  closeModal();
+  renderCurrentView();
+}
+
+async function openMaterialFile(materialId) {
+  const rec = await getMaterialFileBlob(materialId);
+  if (!rec || !rec.blob) {
+    showToast('File lampiran tidak ditemukan di perangkat ini (silakan upload ulang file jika berpindah perangkat).', 'error');
+    return;
+  }
+  const url = URL.createObjectURL(rec.blob);
+  const canPreview = /pdf|image\//i.test(rec.fileType || '') || /\.(pdf|png|jpe?g|webp)$/i.test(rec.fileName || '');
+  if (canPreview) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } else {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rec.fileName || 'perangkat-ajar';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function viewMaterialDetailModal(materialId) {
+  const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
+  if (!item) return;
+
+  openModal({
+    title: `${item.category} — ${item.title}`,
+    wide: true,
+    bodyHtml: `
+      <div class="stack" style="gap:14px;">
+        <div class="row" style="gap:8px;">
+          <span class="badge ${getMaterialCategoryBadgeClass(item.category)}">${escapeHtml(item.category)}</span>
+          <span class="badge ${item.status === 'Final' ? 'badge-success' : 'badge-warning'}">${item.status === 'Final' ? 'Siap / Final' : 'Draft'}</span>
+          <span class="badge badge-neutral">${escapeHtml(item.subject || '-')}</span>
+          <span class="badge badge-neutral">${escapeHtml(item.className || '-')}</span>
+          <span class="badge badge-neutral">Sem. ${escapeHtml(item.semester || '-')} • TA ${escapeHtml(item.academicYear || '-')}</span>
+        </div>
+
+        <div class="card" style="background:var(--surface-alt);">
+          <div class="card-body">
+            <div class="form-label" style="margin-bottom:6px;">Tujuan Pembelajaran / Ringkasan Materi</div>
+            <div style="white-space:pre-line;font-size:13.5px;line-height:1.65;color:var(--text);">
+              ${escapeHtml(item.summary || 'Belum ada ringkasan materi yang ditulis.')}
+            </div>
+          </div>
+        </div>
+
+        ${(item.fileName || item.linkUrl) ? `
+          <div class="row" style="gap:10px;">
+            ${item.fileName ? `
+              <button type="button" class="btn btn-primary btn-sm" onclick="openMaterialFile('${escapeHtml(item.id)}')">
+                ${icon('download')} Buka / Unduh ${escapeHtml(item.fileName)}
+              </button>
+            ` : ''}
+            ${item.linkUrl ? `
+              <a href="${escapeHtml(normalizeMaterialUrl(item.linkUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
+                ${icon('upload')} Buka Tautan Eksternal
+              </a>
+            ` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Tutup</button>
+      <button class="btn btn-outline" onclick="printSingleMaterial('${escapeHtml(item.id)}')">${icon('printer')} Cetak A4</button>
+      <button class="btn btn-primary" onclick="closeModal(); openMaterialModal('${escapeHtml(item.id)}')">${icon('edit')} Edit</button>
+    `
+  });
+}
+
+function deleteMaterialItem(materialId) {
+  const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
+  if (!item) return;
+  confirmAction(
+    'Hapus Perangkat Ajar',
+    `Yakin ingin menghapus "${item.title}" beserta file lampirannya?`,
+    async () => {
+      appState.teachingMaterials = appState.teachingMaterials.filter(m => m.id !== materialId);
+      await deleteMaterialFileBlob(materialId);
+      saveState();
+      showToast(`Perangkat ajar "${item.title}" dihapus.`, 'info');
+      renderCurrentView();
+    },
+    'Ya, Hapus',
+    true
+  );
+}
+
+function printSingleMaterial(materialId) {
+  const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
+  if (!item) return;
+  const p = appState.profile;
+  printDocumentHtml(`
+    <div class="report-paper">
+      ${buildKopSekolahHtml()}
+      <div class="report-title">${escapeHtml((item.category || 'PERANGKAT AJAR').toUpperCase())}</div>
+      <div class="report-meta-grid">
+        <div>
+          <div class="report-meta-row"><span class="label">Judul</span><span>: <strong>${escapeHtml(item.title)}</strong></span></div>
+          <div class="report-meta-row"><span class="label">Mata Pelajaran</span><span>: ${escapeHtml(item.subject || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Kelas / Fase</span><span>: ${escapeHtml(item.className || '-')}</span></div>
+        </div>
+        <div>
+          <div class="report-meta-row"><span class="label">Guru Pengampu</span><span>: ${escapeHtml(p.teacherName || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Tahun Ajaran</span><span>: ${escapeHtml(item.academicYear || p.academicYear || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Semester</span><span>: ${escapeHtml(item.semester || p.semester || '-')}</span></div>
+        </div>
+      </div>
+
+      <div class="report-section-title">Tujuan Pembelajaran &amp; Ringkasan Perangkat Ajar</div>
+      <div style="border:1px solid #94a3b8;padding:12px 14px;font-size:13px;line-height:1.7;white-space:pre-line;min-height:120px;">
+        ${escapeHtml(item.summary || '-')}
+      </div>
+
+      ${(item.fileName || item.linkUrl) ? `
+        <div class="report-section-title">Lampiran &amp; Tautan Referensi</div>
+        <div style="font-size:12.5px;line-height:1.6;">
+          ${item.fileName ? `<div>• File Dokumen: <strong>${escapeHtml(item.fileName)}</strong></div>` : ''}
+          ${item.linkUrl ? `<div>• Tautan Materi: ${escapeHtml(item.linkUrl)}</div>` : ''}
+        </div>
+      ` : ''}
+
+      <div class="signature-grid">
+        <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div><div>NIP. ${escapeHtml(p.principalNip || '-')}</div></div>
+        <div></div>
+        <div><div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(p.teacherNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
+}
+
+function printMaterialsList() {
+  const all = appState.teachingMaterials || [];
+  const p = appState.profile;
+  const rows = all.map((m, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td>${escapeHtml(m.category)}</td>
+      <td><strong>${escapeHtml(m.title)}</strong></td>
+      <td>${escapeHtml(m.subject || '-')}</td>
+      <td class="text-center">${escapeHtml(m.className || '-')}</td>
+      <td class="text-center">${escapeHtml(m.status || '-')}</td>
+      <td>${escapeHtml(m.fileName || m.linkUrl || '-')}</td>
+    </tr>
+  `).join('');
+
+  printDocumentHtml(`
+    <div class="report-paper">
+      ${buildKopSekolahHtml()}
+      <div class="report-title">DAFTAR PERANGKAT AJAR GURU</div>
+      <p style="font-size:12.5px;margin-bottom:10px;">Guru: <strong>${escapeHtml(p.teacherName || '-')}</strong> • Total Dokumen: <strong>${all.length}</strong></p>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th>No</th><th>Jenis</th><th>Judul Perangkat Ajar</th><th>Mapel</th><th>Kelas</th><th>Status</th><th>Lampiran</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="signature-grid">
+        <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div><div>NIP. ${escapeHtml(p.principalNip || '-')}</div></div>
+        <div></div>
+        <div><div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(p.teacherNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
+}

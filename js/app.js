@@ -8,6 +8,7 @@ const VIEW_META = {
   dashboard: { title: 'Dashboard Administrasi Guru', subtitle: 'Ringkasan kehadiran, jadwal mengajar, dan status kelas hari ini' },
   profile: { title: 'Profil Guru & Identitas Sekolah', subtitle: 'Atur nama guru, nama sekolah, kepala sekolah, bobot nilai, dan KKM' },
   students: { title: 'Data Siswa & WhatsApp Orang Tua', subtitle: 'Kelola biodata siswa lengkap beserta nomor WA wali murid otomatis' },
+  materials: { title: 'Perangkat Ajar Guru', subtitle: 'Kelola Modul Ajar, RPP, ATP/Silabus, Prota/Promes, LKPD, & lampiran materi mengajar' },
   attendance: { title: 'Absensi Kelas', subtitle: 'Catat kehadiran harian, rekap bulanan, dan kirim notifikasi WA ke orang tua' },
   schedule: { title: 'Jadwal & Jurnal Mengajar', subtitle: 'Susun jadwal mengajar mingguan serta jurnal materi harian kelas' },
   grades: { title: 'Rekap Nilai Siswa', subtitle: 'Input nilai harian, UTS, UAS, praktik dengan perhitungan akhir & ranking otomatis' },
@@ -43,6 +44,7 @@ function renderCurrentView() {
     case 'dashboard': html = renderDashboardView(); break;
     case 'profile': html = renderProfileView(); break;
     case 'students': html = renderStudentsView(); break;
+    case 'materials': html = renderMaterialsView(); break;
     case 'attendance': html = renderAttendanceView(); break;
     case 'schedule': html = renderScheduleView(); break;
     case 'grades': html = renderGradesView(); break;
@@ -75,6 +77,8 @@ function updateSidebarSummary() {
   }
   const badge = document.getElementById('badge-students');
   if (badge) badge.textContent = String(appState.students.length);
+  const matBadge = document.getElementById('badge-materials');
+  if (matBadge) matBadge.textContent = String((appState.teachingMaterials || []).length);
 }
 
 function toggleSidebar(open) {

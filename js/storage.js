@@ -144,7 +144,8 @@ function createEmptyState() {
     extracurriculars: [], // [{ id, studentId, name, semester, predicate, description }]
     studentNotes: [],     // [{ id, date, studentId, category, title, content, followUp }]
     reportNotes: {},      // { studentId: { homeroomNote, recommendation } }
-    adminChecklist: []    // [{ id, title, deadline, done }]
+    adminChecklist: [],   // [{ id, title, deadline, done }]
+    teachingMaterials: [] // [{ id, title, category, subject, className, semester, academicYear, status, summary, linkUrl, fileName, fileSize, fileType, createdAt, updatedAt }]
   };
 }
 
@@ -310,7 +311,60 @@ function createDemoState() {
     extracurriculars,
     studentNotes,
     reportNotes,
-    adminChecklist
+    adminChecklist,
+    teachingMaterials: [
+      {
+        id: 'mat_demo_1',
+        title: 'Modul Ajar Bab 1 — Operasi Hitung Bentuk Aljabar',
+        category: 'Modul Ajar',
+        subject: 'Matematika',
+        className: 'VII-A',
+        semester: 'Ganjil',
+        academicYear: '2026/2027',
+        status: 'Final',
+        summary: 'Tujuan Pembelajaran: Peserta didik mampu mengidentifikasi unsur bentuk aljabar dan menyelesaikan operasi penjumlahan, pengurangan, serta perkalian bentuk aljabar dalam kehidupan sehari-hari.\nAlokasi Waktu: 4 JP (2 Pertemuan).',
+        linkUrl: '',
+        fileName: '',
+        fileSize: 0,
+        fileType: '',
+        createdAt: y2,
+        updatedAt: today
+      },
+      {
+        id: 'mat_demo_2',
+        title: 'RPP — Persamaan Linear Satu Variabel (PLSV)',
+        category: 'RPP',
+        subject: 'Matematika',
+        className: 'VII-B',
+        semester: 'Ganjil',
+        academicYear: '2026/2027',
+        status: 'Final',
+        summary: 'Model Pembelajaran: Problem Based Learning (PBL). Dilengkapi langkah kegiatan pendahuluan, inti diskusi kelompok, refleksi, dan rubrik asesmen formatif.',
+        linkUrl: '',
+        fileName: '',
+        fileSize: 0,
+        fileType: '',
+        createdAt: y3,
+        updatedAt: y1
+      },
+      {
+        id: 'mat_demo_3',
+        title: 'LKPD — Latihan Soal Cerita & Pemecahan Masalah Aljabar',
+        category: 'LKPD / Bahan Ajar',
+        subject: 'Matematika',
+        className: 'VII-A',
+        semester: 'Ganjil',
+        academicYear: '2026/2027',
+        status: 'Draft',
+        summary: 'Lembar kerja peserta didik berisi 10 soal kontekstual bertingkat (mudah, sedang, HOTS) beserta panduan diskusi kelompok.',
+        linkUrl: '',
+        fileName: '',
+        fileSize: 0,
+        fileType: '',
+        createdAt: y1,
+        updatedAt: today
+      }
+    ]
   };
 }
 

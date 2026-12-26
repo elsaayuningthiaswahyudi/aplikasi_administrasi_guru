@@ -20,6 +20,7 @@ const MATERIAL_IDB_NAME = 'siadmin_materials_files_v1';
 const MATERIAL_IDB_STORE = 'files';
 
 window.materialsViewState = {
+  tab: 'archive',
   search: '',
   category: 'ALL',
   classFilter: 'ALL',
@@ -216,6 +217,28 @@ function renderMaterialsView() {
   if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
   const all = appState.teachingMaterials;
   const st = window.materialsViewState;
+  if (!st.tab) st.tab = 'archive';
+
+  const tabsHtml = `
+    <div class="tabs">
+      <button type="button" class="tab-btn ${st.tab === 'archive' ? 'active' : ''}" onclick="window.materialsViewState.tab='archive'; renderCurrentView();">
+        ${icon('bookOpen')} Arsip Perangkat Ajar (${all.length})
+      </button>
+      <button type="button" class="tab-btn ${st.tab === 'ai' ? 'active' : ''}" onclick="window.materialsViewState.tab='ai'; renderCurrentView();">
+        ${icon('sparkles')} Asisten AI Perangkat Ajar <span class="ai-tab-pill">AI</span>
+      </button>
+    </div>
+  `;
+
+  if (st.tab === 'ai') {
+    return `
+      <div class="stack">
+        ${tabsHtml}
+        ${typeof renderAiMaterialsTab === 'function' ? renderAiMaterialsTab() : ''}
+      </div>
+    `;
+  }
+
   const q = (st.search || '').toLowerCase().trim();
 
   const classes = Array.from(new Set([
@@ -246,6 +269,7 @@ function renderMaterialsView() {
 
   return `
     <div class="stack">
+      ${tabsHtml}
       <!-- KPI Ringkasan Perangkat Ajar -->
       <div class="grid-4">
         <div class="stat-card">
@@ -292,6 +316,9 @@ function renderMaterialsView() {
           <div class="row">
             <button type="button" class="btn btn-outline btn-sm" ${filtered.length === 0 ? 'disabled' : ''} onclick="printMaterialsList()">
               ${icon('printer')} Cetak Daftar
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.materialsViewState.tab='ai'; renderCurrentView();">
+              ${icon('sparkles')} Buat dengan AI
             </button>
             <button type="button" class="btn btn-primary btn-sm" onclick="openMaterialModal()">
               ${icon('plus')} Tambah Perangkat Ajar
@@ -667,10 +694,16 @@ function viewMaterialDetailModal(materialId) {
 
         <div class="card" style="background:var(--surface-alt);">
           <div class="card-body">
-            <div class="form-label" style="margin-bottom:6px;">Tujuan Pembelajaran / Ringkasan Materi</div>
-            <div style="white-space:pre-line;font-size:13.5px;line-height:1.65;color:var(--text);">
-              ${escapeHtml(item.summary || 'Belum ada ringkasan materi yang ditulis.')}
-            </div>
+            <div class="form-label" style="margin-bottom:8px;">${item.isAiGenerated ? 'Isi Perangkat Ajar (Disusun oleh Asisten AI)' : 'Tujuan Pembelajaran / Ringkasan Materi'}</div>
+            ${item.isAiGenerated && typeof renderAiMarkdownToHtml === 'function' ? `
+              <div class="ai-doc-render" style="max-height:460px;overflow:auto;padding-right:4px;">
+                ${renderAiMarkdownToHtml(item.summary || '')}
+              </div>
+            ` : `
+              <div style="white-space:pre-line;font-size:13.5px;line-height:1.65;color:var(--text);">
+                ${escapeHtml(item.summary || 'Belum ada ringkasan materi yang ditulis.')}
+              </div>
+            `}
           </div>
         </div>
 
@@ -719,6 +752,10 @@ function deleteMaterialItem(materialId) {
 function printSingleMaterial(materialId) {
   const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
   if (!item) return;
+  if (item.isAiGenerated && typeof buildPrintableAiDocumentHtml === 'function') {
+    printDocumentHtml(buildPrintableAiDocumentHtml(item.title, item.summary || ''));
+    return;
+  }
   const p = appState.profile;
   printDocumentHtml(`
     <div class="report-paper">

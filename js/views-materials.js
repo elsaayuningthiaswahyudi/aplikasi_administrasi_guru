@@ -394,7 +394,14 @@ function renderMaterialsView() {
                     <span>Sem. ${escapeHtml(m.semester || appState.profile.semester || '-')} (${escapeHtml(m.academicYear || appState.profile.academicYear || '-')})</span>
                   </div>
 
-                  ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary)}</p>` : ''}
+                  ${Array.isArray(m.aiImages) && m.aiImages.length > 0 ? `
+                    <div class="material-ai-thumb" onclick="viewMaterialDetailModal('${escapeHtml(m.id)}')">
+                      <img src="${escapeHtml(m.aiImages[0].url)}" alt="${escapeHtml(m.aiImages[0].caption || m.title)}" loading="lazy" />
+                      ${m.aiImages.length > 1 ? `<span class="material-ai-thumb-badge">+${m.aiImages.length - 1} gambar</span>` : ''}
+                    </div>
+                  ` : ''}
+
+                  ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary.replace(/[#*|>`]/g, '').slice(0, 220))}</p>` : ''}
 
                   <div class="material-attachments">
                     ${m.fileName ? `
@@ -692,6 +699,19 @@ function viewMaterialDetailModal(materialId) {
           <span class="badge badge-neutral">Sem. ${escapeHtml(item.semester || '-')} • TA ${escapeHtml(item.academicYear || '-')}</span>
         </div>
 
+        ${Array.isArray(item.aiImages) && item.aiImages.length > 0 ? `
+          <div class="ai-images-grid ${item.aiImages.length === 1 ? 'single' : ''}">
+            ${item.aiImages.map(img => `
+              <figure class="ai-image-card">
+                <div class="ai-image-frame">
+                  <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.caption || item.title)}" />
+                </div>
+                ${img.caption ? `<figcaption class="ai-image-caption"><div class="ai-image-caption-text"><strong>${escapeHtml(img.caption)}</strong><span>${escapeHtml(img.engine || 'AI Visual')}</span></div></figcaption>` : ''}
+              </figure>
+            `).join('')}
+          </div>
+        ` : ''}
+
         <div class="card" style="background:var(--surface-alt);">
           <div class="card-body">
             <div class="form-label" style="margin-bottom:8px;">${item.isAiGenerated ? 'Isi Perangkat Ajar (Disusun oleh Asisten AI)' : 'Tujuan Pembelajaran / Ringkasan Materi'}</div>
@@ -753,7 +773,7 @@ function printSingleMaterial(materialId) {
   const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
   if (!item) return;
   if (item.isAiGenerated && typeof buildPrintableAiDocumentHtml === 'function') {
-    printDocumentHtml(buildPrintableAiDocumentHtml(item.title, item.summary || ''));
+    printDocumentHtml(buildPrintableAiDocumentHtml(item.title, item.summary || '', item.aiImages || []));
     return;
   }
   const p = appState.profile;

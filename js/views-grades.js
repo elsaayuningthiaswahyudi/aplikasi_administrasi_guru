@@ -9,24 +9,26 @@ window.gradesViewState = {
 
 function renderGradesView() {
   const p = appState.profile;
-  if (!window.gradesViewState.subject || !appState.subjects.includes(window.gradesViewState.subject)) {
-    window.gradesViewState.subject = appState.subjects[0] || p.mainSubject || 'Matematika';
+  if (!Array.isArray(appState.subjects)) appState.subjects = [];
+  if (appState.subjects.length === 0) {
+    window.gradesViewState.subject = '';
+  } else if (!window.gradesViewState.subject || !appState.subjects.includes(window.gradesViewState.subject)) {
+    window.gradesViewState.subject = appState.subjects[0];
   }
   const subj = window.gradesViewState.subject;
   const cls = window.gradesViewState.className;
   const classes = getUniqueClasses();
 
   const students = appState.students.filter(s => cls === 'ALL' || s.className === cls);
-
   const activeRule = getGradingRule(subj, cls === 'ALL' ? '' : cls);
 
   // Hitung skor akhir & ranking
-  const rowsData = students.map(student => {
+  const rowsData = subj ? students.map(student => {
     const key = `${subj}__${student.id}`;
     const rec = appState.grades[key] || {};
     const sum = calculateGradeSummary(rec, subj, student.className);
     return { student, key, rec, sum };
-  });
+  }) : [];
 
   const rankedScores = rowsData
     .filter(r => r.sum.finalScore !== null)
@@ -51,7 +53,7 @@ function renderGradesView() {
         <div class="stat-card">
           <div>
             <div class="stat-label">Mata Pelajaran Aktif</div>
-            <div class="stat-value" style="font-size:19px;">${escapeHtml(subj)}</div>
+            <div class="stat-value" style="font-size:19px;">${escapeHtml(subj || 'Belum Ada Mapel')}</div>
             <div class="stat-desc">KKM: ${activeRule.kkm} • Bobot ${activeRule.weightDaily}/${activeRule.weightUts}/${activeRule.weightUas}%</div>
           </div>
           <div class="stat-icon indigo">${ICONS.award}</div>
@@ -86,22 +88,38 @@ function renderGradesView() {
       <div class="card">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Buku Nilai — ${escapeHtml(subj)}</h3>
+            <h3 class="card-title">Buku Nilai${subj ? ` — ${escapeHtml(subj)}` : ''}</h3>
             <p class="card-subtitle">Ketik nilai (0–100) langsung pada kotak; Rata-rata Harian, Nilai Akhir, Predikat, &amp; Ranking dihitung otomatis</p>
           </div>
           <div class="row">
             <button class="btn btn-outline btn-sm" onclick="openAddSubjectModal()">${icon('plus')} Tambah Mapel</button>
-            <button class="btn btn-outline btn-sm" onclick="printGradesTable()">${icon('printer')} Cetak Nilai</button>
-            <button class="btn btn-excel btn-sm" onclick="exportGradesToExcel('${escapeHtml(subj)}')">${icon('sheet')} Export Excel</button>
+            ${subj ? `<button class="btn btn-danger-soft btn-sm" onclick="confirmDeleteSubject('${escapeHtml(subj)}')">${icon('trash')} Hapus Mapel</button>` : ''}
+            <button class="btn btn-outline btn-sm" ${subj ? '' : 'disabled'} onclick="printGradesTable()">${icon('printer')} Cetak Nilai</button>
+            <button class="btn btn-excel btn-sm" ${subj ? '' : 'disabled'} onclick="exportGradesToExcel('${escapeHtml(subj)}')">${icon('sheet')} Export Excel</button>
           </div>
         </div>
 
         <div class="card-body">
+          <!-- Bar Pilihan & Hapus Cepat Mata Pelajaran -->
+          ${appState.subjects.length > 0 ? `
+            <div class="subject-pills-bar" aria-label="Daftar Mata Pelajaran">
+              <span class="subject-pills-label">Pilih Pelajaran:</span>
+              ${appState.subjects.map(m => `
+                <div class="subject-pill ${m === subj ? 'active' : ''}">
+                  <button type="button" class="subject-pill-select" onclick="selectGradeSubject('${escapeHtml(m)}')">${escapeHtml(m)}</button>
+                  <button type="button" class="subject-pill-del" title="Hapus mata pelajaran ${escapeHtml(m)}" onclick="confirmDeleteSubject('${escapeHtml(m)}')">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
           <div class="toolbar">
             <div class="toolbar-group">
               <label class="form-label">Mapel:</label>
-              <select class="select select-sm" style="width:auto;" onchange="window.gradesViewState.subject=this.value; renderCurrentView();">
-                ${appState.subjects.map(m => `<option value="${escapeHtml(m)}" ${m === subj ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+              <select class="select select-sm" style="width:auto;" ${appState.subjects.length === 0 ? 'disabled' : ''} onchange="selectGradeSubject(this.value)">
+                ${appState.subjects.length === 0
+                  ? '<option value="">Belum ada mapel</option>'
+                  : appState.subjects.map(m => `<option value="${escapeHtml(m)}" ${m === subj ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
               </select>
               <label class="form-label">Kelas:</label>
               <select class="select select-sm" style="width:auto;" onchange="window.gradesViewState.className=this.value; renderCurrentView();">
@@ -112,7 +130,13 @@ function renderGradesView() {
             <div class="form-hint">Bobot: Harian ${activeRule.weightDaily}% • UTS ${activeRule.weightUts}% • UAS ${activeRule.weightUas}% (KKM ${activeRule.kkm}${activeRule.isCustom ? ' • Khusus' : ''}) (<a href="#" onclick="event.preventDefault();navigateTo('profile');">ubah di Profil</a>)</div>
           </div>
 
-          ${students.length === 0 ? `
+          ${!subj ? `
+            <div class="empty-state">
+              <h4>Belum ada mata pelajaran</h4>
+              <p>Tambahkan mata pelajaran terlebih dahulu untuk mulai menginput nilai siswa.</p>
+              <button class="btn btn-primary btn-sm" onclick="openAddSubjectModal()">${icon('plus')} Tambah Mata Pelajaran</button>
+            </div>
+          ` : students.length === 0 ? `
             <div class="empty-state">
               <h4>Belum ada siswa</h4>
               <p>Tambahkan siswa di menu Data Siswa untuk mulai mengisi nilai.</p>
@@ -152,7 +176,7 @@ function renderGradesView() {
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.nh2 ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','nh2',this.value)" /></td>
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.nh3 ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','nh3',this.value)" /></td>
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.nh4 ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','nh4',this.value)" /></td>
-                      <td class="text-center font-bold" style="background:#f8fafc;">${sum.avgDaily ?? '-'}</td>
+                      <td class="text-center font-bold" style="background:var(--surface-alt);">${sum.avgDaily ?? '-'}</td>
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.uts ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','uts',this.value)" /></td>
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.uas ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','uas',this.value)" /></td>
                       <td class="text-center"><input type="number" min="0" max="100" class="grade-input" value="${rec.praktik ?? ''}" onchange="updateGradeField('${escapeHtml(subj)}','${student.id}','praktik',this.value)" /></td>
@@ -175,6 +199,35 @@ function renderGradesView() {
       </div>
     </div>
   `;
+}
+
+function selectGradeSubject(subjectName) {
+  window.gradesViewState.subject = subjectName;
+  renderCurrentView();
+}
+
+function confirmDeleteSubject(subjectName) {
+  if (!subjectName) return;
+  confirmAction(
+    `Hapus Mata Pelajaran — ${subjectName}`,
+    `Yakin ingin menghapus mata pelajaran "${subjectName}" beserta seluruh data nilai siswa pada mata pelajaran ini?`,
+    () => {
+      appState.subjects = (appState.subjects || []).filter(s => s !== subjectName);
+      Object.keys(appState.grades || {}).forEach(k => {
+        if (k.startsWith(`${subjectName}__`)) {
+          delete appState.grades[k];
+        }
+      });
+      if (window.gradesViewState.subject === subjectName) {
+        window.gradesViewState.subject = appState.subjects[0] || '';
+      }
+      saveState();
+      showToast(`Mata pelajaran "${subjectName}" berhasil dihapus.`, 'info');
+      renderCurrentView();
+    },
+    'Ya, Hapus Mapel',
+    true
+  );
 }
 
 function updateGradeField(subject, studentId, field, rawVal) {
@@ -227,8 +280,10 @@ function saveNewSubject(e) {
 
 function printGradesTable() {
   const subj = window.gradesViewState.subject;
+  if (!subj) return;
   const cls = window.gradesViewState.className;
   const p = appState.profile;
+  const activeRule = getGradingRule(subj, cls === 'ALL' ? '' : cls);
   const students = appState.students.filter(s => cls === 'ALL' || s.className === cls);
 
   const rows = students.map((s, i) => {
@@ -259,7 +314,7 @@ function printGradesTable() {
     <div class="report-paper">
       ${buildKopSekolahHtml()}
       <div class="report-title">REKAPITULASI NILAI SISWA — ${escapeHtml(subj.toUpperCase())}</div>
-      <p style="font-size:12.5px;margin-bottom:10px;">Guru Pengampu: <strong>${escapeHtml(p.teacherName || '-')}</strong> • Kelas: <strong>${escapeHtml(cls === 'ALL' ? 'Semua Kelas' : cls)}</strong> • KKM: <strong>${p.kkm}</strong> (Bobot: Harian ${p.weightDaily}%, UTS ${p.weightUts}%, UAS ${p.weightUas}%)</p>
+      <p style="font-size:12.5px;margin-bottom:10px;">Guru Pengampu: <strong>${escapeHtml(p.teacherName || '-')}</strong> • Kelas: <strong>${escapeHtml(cls === 'ALL' ? 'Semua Kelas' : cls)}</strong> • KKM: <strong>${activeRule.kkm}</strong> (Bobot: Harian ${activeRule.weightDaily}%, UTS ${activeRule.weightUts}%, UAS ${activeRule.weightUas}%)</p>
       <table class="report-table">
         <thead>
           <tr>

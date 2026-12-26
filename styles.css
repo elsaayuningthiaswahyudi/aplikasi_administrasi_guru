@@ -4572,6 +4572,81 @@ table.report-table th {
   }
 }
 
+/* Subject Selector Pills Bar (Rekap Nilai Siswa) */
+.subject-pills-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 11px 13px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.subject-pills-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-light);
+  margin-right: 2px;
+}
+
+.subject-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.subject-pill.active {
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+}
+
+.subject-pill-select {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 8px 5px 12px;
+  cursor: pointer;
+}
+
+.subject-pill.active .subject-pill-select {
+  color: #ffffff;
+}
+
+.subject-pill-del {
+  border: none;
+  background: transparent;
+  color: var(--text-light);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 9px 5px 4px;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.subject-pill-del:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.subject-pill.active .subject-pill-del {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.subject-pill.active .subject-pill-del:hover {
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.2);
+}
+
 @media print {
   :root, :root[data-theme="dark"] {
     --bg: #ffffff;

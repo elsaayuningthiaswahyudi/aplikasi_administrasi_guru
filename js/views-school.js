@@ -417,6 +417,7 @@ function sanitizeStudentForSchoolSync(s) {
     name: s.name || '',
     className: s.className || '',
     gender: s.gender || '',
+    birthInfo: s.birthInfo || '',
     parentName: s.parentName || '',
     parentWa: s.parentWa || '',
     address: s.address || '',
@@ -508,6 +509,35 @@ async function syncAllSchoolStudentsFromCloud(schoolCode = getSchoolCodeForAccou
   } catch (err) {
     console.warn('Gagal memuat data siswa sekolah dari Cloud:', err);
     return null;
+  }
+}
+
+/* Saat Guru Sekolah masuk: tarik dulu bila Admin Sekolah menambahkan siswa atas nama guru tsb
+   (agar tidak tertimpa array kosong di perangkat baru), baru sinkronkan balik jika ada data lokal */
+async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
+  if (!account || !appState || !isSchoolLicenseAccount(account)) return;
+  if (getAccountPortalRole(account) !== 'guru') return;
+  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+    syncCurrentTeacherStudentsToSchoolHub(false);
+    return;
+  }
+  const code = getSchoolCodeForAccount(account);
+  const tid = account.id;
+  const hub = await syncAllSchoolStudentsFromCloud(code) || loadSchoolHub(code);
+  const remoteSnap = hub?.teacherStudentsByTeacherId?.[tid];
+  const remoteStudents = Array.isArray(remoteSnap?.students) ? remoteSnap.students : [];
+  const localStudents = Array.isArray(appState.students) ? appState.students : [];
+
+  if (remoteStudents.length > 0 && localStudents.length === 0) {
+    appState.students = remoteStudents.map(s => ({ ...s }));
+    saveState(false);
+    if (typeof renderCurrentView === 'function' && (currentView === 'students' || currentView === 'dashboard')) {
+      renderCurrentView();
+    }
+    return;
+  }
+  if (localStudents.length > 0) {
+    syncCurrentTeacherStudentsToSchoolHub(true);
   }
 }
 
@@ -1451,7 +1481,7 @@ function renderSchoolAdminStudentsView() {
     <div class="stack">
       <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <strong>Sinkronisasi Otomatis dari Portal Guru:</strong> Seluruh data siswa lengkap (foto, NIS/NISN, kelas, L/P, nama &amp; WA orang tua, alamat, catatan khusus) yang diinput para guru di Portal Guru otomatis terdata di sini.
+          <strong>Sinkronisasi Otomatis &amp; Input Admin:</strong> Data siswa yang diisi para guru di Portal Guru otomatis terdata di sini, dan <strong>Admin Sekolah</strong> juga dapat menambah, mengedit, menghapus, atau mengimpor Excel data siswa langsung dari halaman ini.
         </div>
         <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminStudentsFromCloud()">↻ Segarkan Data</button>
       </div>
@@ -1495,19 +1525,23 @@ function renderSchoolAdminStudentsView() {
         <div class="card-header">
           <div>
             <h3 class="card-title">Daftar Lengkap Data Siswa Sekolah</h3>
-            <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allStudents.length} siswa (terdata otomatis dari Portal Guru)</p>
+            <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allStudents.length} siswa (dari Portal Guru &amp; Admin Sekolah)</p>
           </div>
           <div class="row" style="gap:7px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolStudentsReport()">${icon('printer')} Cetak Daftar A4</button>
-            <button type="button" class="btn btn-excel btn-sm" onclick="exportSchoolStudentsToExcel()">${icon('sheet')} Export Excel Siswa</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="downloadStudentTemplateExcel()">${icon('download')} Template Excel</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="triggerSchoolAdminImportStudentsExcel()">${icon('upload')} Import Excel</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolStudentsReport()">${icon('printer')} Cetak A4</button>
+            <button type="button" class="btn btn-excel btn-sm" onclick="exportSchoolStudentsToExcel()">${icon('sheet')} Export Excel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openSchoolAdminStudentModal()">${icon('plus')} Tambah Siswa</button>
           </div>
         </div>
         <div class="card-body">
+          <input id="sadmin-import-student-input" type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleSchoolAdminImportStudentsFile(event)" />
           <div class="toolbar">
             <div class="toolbar-group" style="flex:1;min-width:220px;">
               <input type="text" class="input input-sm" style="max-width:280px;" placeholder="Cari nama siswa, NIS, ortu, WA, guru..." value="${escapeHtml(window.schoolPortalState.studentSearch)}" oninput="window.schoolPortalState.studentSearch=this.value; renderCurrentView();" />
               <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.studentTeacherFilter=this.value; renderCurrentView();">
-                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${teacherOptions.length})</option>
+                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Penginput (${teacherOptions.length})</option>
                 ${teacherOptions.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
               </select>
               <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.studentClassFilter=this.value; renderCurrentView();">
@@ -1524,8 +1558,9 @@ function renderSchoolAdminStudentsView() {
 
           ${filtered.length === 0 ? `
             <div class="empty-state">
-              <h4>${allStudents.length === 0 ? 'Belum ada data siswa yang diinput guru' : 'Tidak ada data siswa yang cocok dengan filter'}</h4>
-              <p>${allStudents.length === 0 ? 'Saat guru mengisi Data Siswa di Portal Guru (melalui Link Portal Guru), seluruh data siswa lengkap otomatis tampil di sini.' : 'Ubah kata kunci pencarian atau filter kelas / guru di atas.'}</p>
+              <h4>${allStudents.length === 0 ? 'Belum ada data siswa terdata' : 'Tidak ada data siswa yang cocok dengan filter'}</h4>
+              <p>${allStudents.length === 0 ? 'Tambahkan siswa langsung dari tombol di bawah, impor dari Excel, atau tunggu guru mengisi di Portal Guru.' : 'Ubah kata kunci pencarian atau filter kelas / penginput di atas.'}</p>
+              ${allStudents.length === 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="openSchoolAdminStudentModal()">${icon('plus')} Tambah Siswa Pertama</button>` : ''}
             </div>
           ` : `
             <div class="table-wrap">
@@ -1539,8 +1574,8 @@ function renderSchoolAdminStudentsView() {
                     <th class="text-center">L/P</th>
                     <th>Orang Tua / Wali &amp; Alamat</th>
                     <th>No. WA Ortu</th>
-                    <th>Diinput Oleh Guru</th>
-                    <th class="text-right">Detail</th>
+                    <th>Diinput Oleh</th>
+                    <th class="text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1556,7 +1591,7 @@ function renderSchoolAdminStudentsView() {
                         </td>
                         <td>
                           <div class="student-cell">
-                            <div class="student-avatar ${s.gender === 'P' ? 'female' : 'male'}">
+                            <div class="student-avatar ${s.gender === 'P' ? 'female' : 'male'}" style="cursor:pointer;" onclick="openSchoolAdminStudentModal('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')" title="Klik untuk edit data & foto siswa">
                               ${s.photo ? `<img src="${escapeHtml(s.photo)}" alt="Foto ${escapeHtml(s.name)}" />` : `<span>${escapeHtml(initials)}</span>`}
                             </div>
                             <div class="student-cell-info">
@@ -1581,8 +1616,12 @@ function renderSchoolAdminStudentsView() {
                           <div style="font-size:12.5px;font-weight:600;">${escapeHtml(s._teacherName || '-')}</div>
                           <div class="text-muted" style="font-size:11px;">${escapeHtml(s._teacherSubject || '')}</div>
                         </td>
-                        <td class="text-right">
-                          <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminStudentDetailModal('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')">Lihat</button>
+                        <td class="text-right" style="white-space:nowrap;">
+                          <div class="row" style="justify-content:flex-end;gap:4px;">
+                            <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminStudentDetailModal('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')" title="Lihat Biodata">Lihat</button>
+                            <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminStudentModal('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')" title="Edit Data Siswa">${icon('edit')}</button>
+                            <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteSchoolAdminStudent('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')" title="Hapus Data Siswa">${icon('trash')}</button>
+                          </div>
                         </td>
                       </tr>
                     `;
@@ -1595,6 +1634,351 @@ function renderSchoolAdminStudentsView() {
       </div>
     </div>
   `;
+}
+
+const ADMIN_SCHOOL_STUDENT_BUCKET_ID = '__ADMIN_SEKOLAH__';
+
+function getSchoolAdminStudentBucketList(hub, ownerId) {
+  hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
+  const existingSnap = hub.teacherStudentsByTeacherId[ownerId];
+  if (existingSnap && Array.isArray(existingSnap.students)) {
+    return existingSnap.students.map(s => ({ ...s }));
+  }
+  if (typeof isDemoMode === 'function' && isDemoMode()) {
+    const sample = (hub.sampleTeachers || []).find(t => t.id === ownerId);
+    if (sample && Array.isArray(sample.students)) return sample.students.map(s => ({ ...s }));
+  }
+  const teacherAcc = getSchoolManagedAccounts().find(a => a.id === ownerId);
+  if (teacherAcc && typeof getStorageKeyForAccount === 'function') {
+    try {
+      const raw = localStorage.getItem(getStorageKeyForAccount(teacherAcc));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.students)) return parsed.students.map(s => ({ ...s }));
+      }
+    } catch (e) {}
+  }
+  return [];
+}
+
+async function persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, studentsList) {
+  const isDemo = typeof isDemoMode === 'function' && isDemoMode();
+  const teacherAcc = getSchoolManagedAccounts().find(a => a.id === ownerId);
+  const ownerName = ownerId === ADMIN_SCHOOL_STUDENT_BUCKET_ID
+    ? (activeAccount?.teacherName || 'Admin Sekolah')
+    : (teacherAcc?.teacherName || hub.teacherStudentsByTeacherId?.[ownerId]?.teacherName || 'Guru Sekolah');
+  const ownerSubject = ownerId === ADMIN_SCHOOL_STUDENT_BUCKET_ID
+    ? 'Admin Sekolah'
+    : (teacherAcc?.mainSubject || hub.teacherStudentsByTeacherId?.[ownerId]?.teacherSubject || 'Umum');
+
+  const cleanList = (studentsList || []).map(sanitizeStudentForSchoolSync).filter(Boolean);
+  const snapshot = {
+    schoolCode,
+    teacherId: ownerId,
+    teacherName: ownerName,
+    teacherSubject: ownerSubject,
+    students: cleanList,
+    updatedAt: new Date().toISOString()
+  };
+
+  hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
+  hub.teacherStudentsByTeacherId[ownerId] = snapshot;
+
+  if (isDemo) {
+    const sample = (hub.sampleTeachers || []).find(t => t.id === ownerId);
+    if (sample) {
+      sample.students = cleanList;
+      sample.classes = Array.from(new Set(cleanList.map(s => s.className).filter(Boolean))).sort();
+    }
+    saveSchoolHub(hub, schoolCode);
+    return true;
+  }
+
+  saveSchoolHub(hub, schoolCode);
+
+  // Jika data milik guru tertentu dan state lokal guru tsb ada di browser ini, ikut sinkronkan langsung
+  if (teacherAcc && typeof getStorageKeyForAccount === 'function') {
+    try {
+      const storageKey = getStorageKeyForAccount(teacherAcc);
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        parsed.students = cleanList;
+        localStorage.setItem(storageKey, JSON.stringify(parsed));
+      }
+    } catch (e) {}
+  }
+
+  if (schoolCode !== 'SEKOLAH-DEMO-2026' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.saveSchoolTeacherStudents) {
+    try {
+      await window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, ownerId, snapshot);
+    } catch (err) {
+      console.warn('Gagal sinkron data siswa dari Admin Sekolah ke Cloud:', err);
+    }
+  }
+  return true;
+}
+
+function openSchoolAdminStudentModal(ownerId = '', studentId = '') {
+  const existing = (ownerId && studentId)
+    ? getSchoolAggregatedStudents().find(s => s._teacherId === ownerId && s.id === studentId)
+    : null;
+  const allStudents = getSchoolAggregatedStudents();
+  const defaultClass = allStudents[0]?.className || 'VII-A';
+  const st = existing || {
+    nis: '', nisn: '', name: '', className: defaultClass,
+    gender: 'L', birthInfo: '', parentName: '', parentWa: '', address: '', specialNote: '', photo: ''
+  };
+  const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
+  const selectedOwnerId = existing ? existing._teacherId : ADMIN_SCHOOL_STUDENT_BUCKET_ID;
+
+  window.studentModalPhotoDraft = st.photo || '';
+  const initials = typeof getStudentInitials === 'function' ? getStudentInitials(st.name || 'Siswa') : 'SW';
+
+  openModal({
+    title: existing ? `Edit Data Siswa — ${existing.name}` : 'Tambah Data Siswa Sekolah',
+    wide: true,
+    bodyHtml: `
+      <form id="sadmin-student-modal-form" class="form-grid" onsubmit="saveSchoolAdminStudentModal(event, '${escapeHtml(existing ? existing._teacherId : '')}', '${escapeHtml(existing ? existing.id : '')}')">
+        <!-- Upload Foto Profil Siswa -->
+        <div class="form-group full">
+          <div class="teacher-photo-uploader">
+            <div id="stu-photo-preview" class="teacher-photo-preview">
+              ${window.studentModalPhotoDraft
+                ? `<img src="${escapeHtml(window.studentModalPhotoDraft)}" alt="Foto Siswa" />`
+                : `<span>${escapeHtml(initials)}</span>`}
+            </div>
+            <div class="teacher-photo-info">
+              <div class="teacher-photo-title">Foto Profil Siswa</div>
+              <div class="teacher-photo-hint">JPG, PNG, atau WebP • otomatis dipotong persegi rapi &amp; dikompres untuk tabel siswa dan absensi scan wajah</div>
+              <div class="row" style="gap:8px;margin-top:9px;flex-wrap:wrap;">
+                <button type="button" id="stu-photo-upload-btn" class="btn btn-outline btn-xs" onclick="document.getElementById('stu-photo-file').click()">
+                  ${icon('upload')} ${window.studentModalPhotoDraft ? 'Ganti Foto' : 'Upload Foto Siswa'}
+                </button>
+                <button type="button" class="btn btn-primary btn-xs" onclick="startStudentModalCamera()">
+                  ${icon('camera')} Ambil dari Kamera
+                </button>
+                <button type="button" id="stu-photo-remove-btn" class="btn btn-danger-soft btn-xs ${window.studentModalPhotoDraft ? '' : 'hidden'}" onclick="removeStudentModalPhoto()">
+                  ${icon('trash')} Hapus Foto
+                </button>
+              </div>
+              <input id="stu-photo-file" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleStudentPhotoUpload(event)" />
+            </div>
+          </div>
+          <div id="stu-cam-box" class="stu-cam-box hidden">
+            <video id="stu-cam-video" autoplay muted playsinline></video>
+            <div class="row" style="justify-content:center;gap:8px;margin-top:8px;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="captureStudentModalCamera()">${icon('camera')} Jepret Foto Wajah</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="stopStudentModalCamera()">Batal Kamera</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="sadmin-stu-owner">Dicatat Atas Nama (Admin Sekolah / Guru)</label>
+          <select id="sadmin-stu-owner" class="select">
+            <option value="${ADMIN_SCHOOL_STUDENT_BUCKET_ID}" ${selectedOwnerId === ADMIN_SCHOOL_STUDENT_BUCKET_ID ? 'selected' : ''}>Admin Sekolah (Data Induk Sekolah)</option>
+            ${teachers.map(t => `<option value="${escapeHtml(t.id)}" ${selectedOwnerId === t.id ? 'selected' : ''}>Guru: ${escapeHtml(t.teacherName)} (${escapeHtml(t.mainSubject || 'Umum')})</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="stu-name">Nama Lengkap Siswa *</label>
+          <input id="stu-name" class="input" required value="${escapeHtml(st.name)}" placeholder="Contoh: Aisyah Putri Ramadhani" oninput="refreshStudentModalPhotoPreview()" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-nis">NIS (Nomor Induk Siswa)</label>
+          <input id="stu-nis" class="input" value="${escapeHtml(st.nis)}" placeholder="24011" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-nisn">NISN</label>
+          <input id="stu-nisn" class="input" value="${escapeHtml(st.nisn)}" placeholder="0123456789" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-class">Kelas *</label>
+          <input id="stu-class" class="input" required value="${escapeHtml(st.className)}" placeholder="Contoh: VII-A / X-IPA-1 / 5B" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-gender">Jenis Kelamin</label>
+          <select id="stu-gender" class="select">
+            <option value="L" ${st.gender === 'L' ? 'selected' : ''}>Laki-laki (L)</option>
+            <option value="P" ${st.gender === 'P' ? 'selected' : ''}>Perempuan (P)</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="stu-birth">Tempat, Tanggal Lahir</label>
+          <input id="stu-birth" class="input" value="${escapeHtml(st.birthInfo || '')}" placeholder="Bandung, 12 Mei 2013" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-parentName">Nama Orang Tua / Wali *</label>
+          <input id="stu-parentName" class="input" required value="${escapeHtml(st.parentName)}" placeholder="Bpk. Hendra Wijaya / Ibu Ratna" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stu-parentWa">Nomor WhatsApp Orang Tua *</label>
+          <input id="stu-parentWa" class="input" required value="${escapeHtml(st.parentWa)}" placeholder="081234567890 atau 6281234567890" />
+          <span class="form-hint">Otomatis diformat agar langsung terhubung ke WhatsApp wali murid.</span>
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="stu-address">Alamat Rumah</label>
+          <input id="stu-address" class="input" value="${escapeHtml(st.address)}" placeholder="Jl. Melati No. 12..." />
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="stu-note">Catatan Khusus Siswa (Opsional)</label>
+          <textarea id="stu-note" class="textarea" rows="2" placeholder="Misal: Alergi, minat bakat, catatan kesehatan, atau karakter belajar...">${escapeHtml(st.specialNote)}</textarea>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="sadmin-student-modal-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Tambahkan Siswa'}</button>
+    `
+  });
+}
+
+async function saveSchoolAdminStudentModal(e, oldOwnerId = '', studentId = '') {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const targetOwnerId = document.getElementById('sadmin-stu-owner')?.value || oldOwnerId || ADMIN_SCHOOL_STUDENT_BUCKET_ID;
+  const payload = {
+    nis: document.getElementById('stu-nis')?.value.trim() || '',
+    nisn: document.getElementById('stu-nisn')?.value.trim() || '',
+    name: document.getElementById('stu-name')?.value.trim() || '',
+    className: document.getElementById('stu-class')?.value.trim() || '',
+    gender: document.getElementById('stu-gender')?.value || 'L',
+    birthInfo: document.getElementById('stu-birth')?.value.trim() || '',
+    parentName: document.getElementById('stu-parentName')?.value.trim() || '',
+    parentWa: document.getElementById('stu-parentWa')?.value.trim() || '',
+    address: document.getElementById('stu-address')?.value.trim() || '',
+    specialNote: document.getElementById('stu-note')?.value.trim() || '',
+    photo: window.studentModalPhotoDraft || ''
+  };
+
+  if (!payload.name || !payload.className) {
+    showToast('Nama Lengkap Siswa dan Kelas wajib diisi.', 'error');
+    return;
+  }
+
+  const schoolCode = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(schoolCode);
+
+  if (studentId && oldOwnerId && oldOwnerId !== targetOwnerId) {
+    // Pindahkan siswa dari pemilik lama ke pemilik baru
+    const oldList = getSchoolAdminStudentBucketList(hub, oldOwnerId).filter(s => s.id !== studentId);
+    await persistSchoolAdminStudentBucket(schoolCode, hub, oldOwnerId, oldList);
+    const targetList = getSchoolAdminStudentBucketList(hub, targetOwnerId);
+    targetList.push({ id: studentId, ...payload });
+    await persistSchoolAdminStudentBucket(schoolCode, hub, targetOwnerId, targetList);
+    showToast(`Data siswa ${payload.name} diperbarui.`, 'success');
+  } else if (studentId) {
+    const owner = oldOwnerId || targetOwnerId;
+    const list = getSchoolAdminStudentBucketList(hub, owner);
+    const idx = list.findIndex(s => s.id === studentId);
+    if (idx !== -1) list[idx] = { ...list[idx], ...payload };
+    else list.push({ id: studentId, ...payload });
+    await persistSchoolAdminStudentBucket(schoolCode, hub, owner, list);
+    showToast(`Data siswa ${payload.name} berhasil diperbarui.`, 'success');
+  } else {
+    const list = getSchoolAdminStudentBucketList(hub, targetOwnerId);
+    list.push({ id: generateId('stu'), ...payload });
+    await persistSchoolAdminStudentBucket(schoolCode, hub, targetOwnerId, list);
+    showToast(`Siswa ${payload.name} berhasil ditambahkan ke Data Siswa Sekolah!`, 'success');
+  }
+
+  closeModal();
+  renderCurrentView();
+}
+
+function deleteSchoolAdminStudent(ownerId, studentId) {
+  const stu = getSchoolAggregatedStudents().find(s => s._teacherId === ownerId && s.id === studentId);
+  if (!stu) return;
+  confirmAction(
+    'Hapus Data Siswa Sekolah',
+    `Yakin ingin menghapus data siswa "${stu.name}" (Kelas ${stu.className || '-'})?`,
+    async () => {
+      const schoolCode = getSchoolCodeForAccount();
+      const hub = loadSchoolHub(schoolCode);
+      const nextList = getSchoolAdminStudentBucketList(hub, ownerId).filter(s => s.id !== studentId);
+      await persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, nextList);
+      showToast(`Data siswa ${stu.name} telah dihapus.`, 'info');
+      renderCurrentView();
+    },
+    'Hapus Permanen',
+    true
+  );
+}
+
+function triggerSchoolAdminImportStudentsExcel() {
+  const input = document.getElementById('sadmin-import-student-input');
+  if (input) input.click();
+}
+
+function handleSchoolAdminImportStudentsFile(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      const sheetName = wb.SheetNames[0];
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+      if (!rows.length) {
+        showToast('File Excel kosong atau format tidak dikenali.', 'error');
+        return;
+      }
+
+      const schoolCode = getSchoolCodeForAccount();
+      const hub = loadSchoolHub(schoolCode);
+      const list = getSchoolAdminStudentBucketList(hub, ADMIN_SCHOOL_STUDENT_BUCKET_ID);
+      let added = 0;
+
+      rows.forEach(r => {
+        const pick = (...keys) => {
+          for (const k of keys) {
+            const matchKey = Object.keys(r).find(rk => rk.toLowerCase().trim() === k.toLowerCase());
+            if (matchKey !== undefined && String(r[matchKey]).trim() !== '') return String(r[matchKey]).trim();
+          }
+          return '';
+        };
+        const name = pick('Nama Lengkap Siswa', 'Nama Lengkap', 'Nama Siswa', 'Nama');
+        if (!name) return;
+        const genderRaw = pick('L/P', 'Jenis Kelamin', 'Gender').toUpperCase();
+        const gender = genderRaw.startsWith('P') ? 'P' : 'L';
+        list.push({
+          id: generateId('stu'),
+          nis: pick('NIS'),
+          nisn: pick('NISN'),
+          name,
+          className: pick('Kelas') || 'VII-A',
+          gender,
+          birthInfo: pick('Tempat, Tanggal Lahir', 'TTL'),
+          parentName: pick('Nama Orang Tua / Wali', 'Nama Orang Tua', 'Orang Tua', 'Wali'),
+          parentWa: pick('No. WA Orang Tua', 'Nomor WA Orang Tua', 'WA Ortu', 'No WA', 'WhatsApp'),
+          address: pick('Alamat', 'Alamat Rumah'),
+          specialNote: pick('Catatan Khusus', 'Catatan'),
+          photo: ''
+        });
+        added++;
+      });
+
+      if (added === 0) {
+        showToast('Tidak ditemukan baris siswa yang valid. Pastikan kolom "Nama Lengkap Siswa" terisi.', 'error');
+        return;
+      }
+
+      await persistSchoolAdminStudentBucket(schoolCode, hub, ADMIN_SCHOOL_STUDENT_BUCKET_ID, list);
+      showToast(`${added} siswa berhasil diimpor ke Data Siswa Sekolah!`, 'success');
+      renderCurrentView();
+    } catch (err) {
+      showToast(`Gagal impor file Excel: ${err.message}`, 'error');
+    } finally {
+      event.target.value = '';
+    }
+  };
+  reader.readAsArrayBuffer(file);
 }
 
 function openSchoolAdminStudentDetailModal(teacherId, studentId) {
@@ -1623,8 +2007,9 @@ function openSchoolAdminStudentDetailModal(teacherId, studentId) {
         <div class="table-wrap">
           <table class="data-table">
             <tbody>
-              <tr><th style="width:38%;">NIS</th><td class="font-mono">${escapeHtml(stu.nis || '-')}</td></tr>
+              <tr><th>NIS</th><td class="font-mono">${escapeHtml(stu.nis || '-')}</td></tr>
               <tr><th>NISN</th><td class="font-mono">${escapeHtml(stu.nisn || '-')}</td></tr>
+              <tr><th>Tempat, Tanggal Lahir</th><td>${escapeHtml(stu.birthInfo || '-')}</td></tr>
               <tr><th>Nama Orang Tua / Wali</th><td>${escapeHtml(stu.parentName || '-')}</td></tr>
               <tr><th>Nomor WA Orang Tua</th><td class="font-mono">${escapeHtml(stu.parentWa || '-')}</td></tr>
               <tr><th>Alamat Lengkap</th><td>${escapeHtml(stu.address || '-')}</td></tr>

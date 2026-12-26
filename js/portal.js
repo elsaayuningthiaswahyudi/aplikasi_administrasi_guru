@@ -1144,7 +1144,9 @@ function enterAppWithAccount(account) {
   if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account)) {
     const sc = getSchoolCodeForAccount(account);
     if (role === 'guru') {
-      if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+      if (typeof syncSchoolTeacherStudentsOnLogin === 'function') {
+        syncSchoolTeacherStudentsOnLogin(account).catch(() => {});
+      } else if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
         syncCurrentTeacherStudentsToSchoolHub(true);
       }
     } else if ((role === 'admin_sekolah' || role === 'kepsek') && !(typeof isDemoMode === 'function' && isDemoMode(account))) {

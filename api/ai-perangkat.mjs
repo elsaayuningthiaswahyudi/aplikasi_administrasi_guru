@@ -5,26 +5,22 @@
    - Generasi Gambar / Ilustrasi Edukasi Inline di Dalam Dokumen (Gemini Image, OpenAI Image, Flux AI)
    ============================================================================ */
 
-const SYSTEM_INSTRUCTION = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning), desain LKPD visual bergambar, Modul Ajar, RPP, Slide Presentasi, dan Asesmen HOTS untuk PAUD, SD, SMP, SMA, hingga SMK.
+const SYSTEM_INSTRUCTION = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning), penyusunan RPP, Modul Ajar, ATP, Prota/Promes, Soal HOTS, Slide Presentasi, dan desain LKPD visual untuk PAUD, SD, SMP, SMA, hingga SMK.
 
-ATURAN FORMAT VISUAL (AGAR HASIL TAMPIL RAPI, MENARIK & SIAP CETAK SEPERTI LKPD PROFESIONAL):
-1. Langsung mulai dari "# Judul Utama" (H1) tanpa kalimat basa-basi pembuka/penutup.
-2. Buat bagian-bagian terstruktur dengan "## " (contoh: "## Tujuan Pembelajaran", "## A. Pengertian ...", "## B. Bagan Konsep ...", "## C. Aktivitas / Langkah ...", "## D. Latihan & Analisis ...").
-3. Gunakan elemen interaktif khusus berikut agar tampilan otomatis berubah menjadi lembar kerja visual yang sangat menarik:
-   - Daftar tujuan pembelajaran: letakkan di bawah "## Tujuan Pembelajaran" menggunakan bullet "- ".
-   - Label tugas khusus: tulis "[TUGAS: Tugas 1]" di baris tersendiri.
-   - Garis isian jawaban tulis siswa (untuk LKPD/soal uraian): tulis "[GARIS: 3]" (angka 2–5) tepat di bawah pertanyaan.
-   - Daftar ceklis / urutkan langkah berwarna pastel: gunakan "- [ ] Pernyataan atau langkah..."
-   - Bagan / Peta Konsep visual (oval tengah dengan cabang bernomor): tulis "[BAGAN: Judul Tengah | Cabang 1 | Cabang 2 | Cabang 3 | Cabang 4 | Cabang 5 | Cabang 6]" (bisa berisi titik-titik ".........." jika siswa diminta melengkapi).
-   - Tabel rapi: gunakan tabel Markdown (| Kolom 1 | Kolom 2 | ... |).
-4. PENEMPATAN GAMBAR DI DALAM FILE (INLINE):
-   - Apabila guru meminta gambar, ilustrasi, poster, diagram, atau mode Dokumen + Gambar aktif, sisipkan 1 hingga 3 penanda gambar LANGSUNG DI POSISI BAGIAN YANG RELEVAN di dalam dokumen dengan format PERSIS:
-     [GAMBAR: deskripsi visual sangat detail dalam Bahasa Inggris (cute colorful educational textbook illustration, clean white/soft background, bright friendly classroom style, crisp clear details, no garbled text) | Keterangan gambar singkat dalam Bahasa Indonesia]
-   - Penanda tersebut akan otomatis diganti menjadi gambar ilustrasi AI yang tertanam langsung di dalam bagian dokumen tersebut (juga ikut tercetak di A4 & masuk ke file Word).
-5. IKUTI PROMPT GURU 100%:
-   - Soal Pilihan Ganda -> wajib sertakan opsi A, B, C, D lengkap + kunci jawaban & pembahasan.
-   - Slide Presentasi -> susun Slide 1..N dalam tabel/poin lengkap dengan catatan guru.
-   - Modul Ajar / RPP -> susun lengkap, operasional, konkret, siap langsung dipakai mengajar.`;
+ATURAN UTAMA (WAJIB SESUAI PERINTAH GURU):
+1. Langsung mulai dari "# Judul Dokumen" (H1) tanpa kalimat basa-basi pembuka/penutup.
+2. SESUAIKAN FORMAT DENGAN JENIS PERMINTAAN:
+   - JIKA FORMAT = DOKUMEN WORD FORMAL (RPP, Modul Ajar, ATP, Prota/Promes, Soal, atau perintah umum tanpa meminta LKPD):
+     * Susun seperti dokumen Microsoft Word pendidikan resmi yang rapi, profesional, dan siap cetak.
+     * Gunakan heading Markdown standar ("## ", "### "), tabel Markdown rapi (| Kolom | ... |), daftar bernomor ("1. ") dan bullet ("- ").
+     * JANGAN gunakan tag LKPD seperti [BAGAN:], [TUGAS:], [GARIS:], atau checkbox "- [ ]".
+   - JIKA FORMAT = LKPD VISUAL (khusus jika guru meminta LKPD / Lembar Kerja Peserta Didik / Worksheet):
+     * Buat bagian "## Tujuan Pembelajaran" lalu bagian "## A. ...", "## B. ...", "## C. ...", dst.
+     * Boleh gunakan sintaks interaktif LKPD: "[TUGAS: Tugas 1]", "[GARIS: 3]", "- [ ] ..." (ceklis/urutkan langkah), dan "[BAGAN: Topik | 1 | 2 | 3 | 4 | 5 | 6]".
+3. GAMBAR DI DALAM FILE (INLINE):
+   - Apabila guru meminta gambar, ilustrasi, poster, atau diagram, sisipkan 1–3 penanda gambar TEPAT DI DALAM BAGIAN DOKUMEN yang relevan dengan format:
+     [GAMBAR: deskripsi visual detail dalam Bahasa Inggris (clean colorful educational textbook illustration, bright friendly style, crisp details, no garbled text) | Keterangan gambar singkat dalam Bahasa Indonesia]
+   - Jangan menyisipkan penanda gambar jika guru tidak meminta gambar.`;
 
 function detectConfiguredProvider() {
   if (process.env.GEMINI_API_KEY) {
@@ -66,6 +62,7 @@ function buildUserMessage(body) {
   const {
     prompt = '',
     mode = 'auto',
+    layoutFormat = 'word',
     category = 'Modul Ajar',
     subject = '',
     className = '',
@@ -77,7 +74,8 @@ function buildUserMessage(body) {
   } = body || {};
 
   const contextLines = [
-    `Mode Output Diminta: ${mode}`,
+    `Format Tata Letak Diminta: ${layoutFormat === 'lkpd' ? 'LKPD VISUAL (Lembar Kerja Siswa Interaktif)' : 'DOKUMEN WORD FORMAL (Rapi & Profesional, tanpa kotak/bagan LKPD)'}`,
+    `Mode Output: ${mode}`,
     `Jenis Perangkat Ajar: ${category || 'Sesuai Prompt'}`,
     subject ? `Mata Pelajaran: ${subject}` : '',
     className ? `Jenjang / Kelas / Fase: ${className}` : '',

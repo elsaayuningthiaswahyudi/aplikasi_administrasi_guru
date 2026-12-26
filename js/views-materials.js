@@ -699,9 +699,9 @@ function viewMaterialDetailModal(materialId) {
           <span class="badge badge-neutral">Sem. ${escapeHtml(item.semester || '-')} • TA ${escapeHtml(item.academicYear || '-')}</span>
         </div>
 
-        ${item.isAiGenerated && typeof renderAiWorksheetSheetHtml === 'function' ? `
+        ${item.isAiGenerated && typeof renderAiDocumentByLayout === 'function' ? `
           <div style="max-height:540px;overflow:auto;padding:4px;">
-            ${renderAiWorksheetSheetHtml({
+            ${renderAiDocumentByLayout({
               title: item.title,
               markdown: item.summary || '',
               images: item.aiImages || [],
@@ -709,6 +709,7 @@ function viewMaterialDetailModal(materialId) {
               subject: item.subject,
               className: item.className,
               theme: item.aiTheme || 'science-blue',
+              layoutFormat: item.aiLayoutFormat || '',
               interactive: false
             })}
           </div>
@@ -773,7 +774,8 @@ function printSingleMaterial(materialId) {
       category: item.category,
       subject: item.subject,
       className: item.className,
-      theme: item.aiTheme || 'science-blue'
+      theme: item.aiTheme || 'science-blue',
+      layoutFormat: item.aiLayoutFormat || ''
     }));
     return;
   }

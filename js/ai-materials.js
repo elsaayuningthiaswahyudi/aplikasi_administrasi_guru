@@ -1,78 +1,93 @@
 /* ============================================================================
-   ai-materials.js — Studio Asisten AI Multimodal Perangkat Ajar Guru
-   Mendukung:
-   1. Teks & Dokumen Pedagogis Terbaik (Modul Ajar, RPP, Slide Presentasi, Soal PG/HOTS,
-      LKPD, ATP, Prota/Promes, Peta Konsep, Poster, dll.) sesuai prompt guru
-   2. Pembuatan Gambar / Ilustrasi / Poster Edukasi AI otomatis (Gemini Image, OpenAI Image,
-      Flux AI Visual gratis tanpa API Key, + SVG Edukasi fallback anti-gagal)
-   3. Revisi prompt lanjutan, Riwayat sesi, Simpan ke Arsip, Cetak A4, & Unduh Word (.doc)
+   ai-materials.js — Studio AI Perangkat Ajar & Lembar Kerja Visual (LKPD Style)
+   Fitur Utama:
+   1. Tampilan lembar dokumen visual bergaya LKPD/Modul modern (header berilustrasi,
+      pita judul, kotak Identitas + Tujuan Pembelajaran, kartu bagian A/B/C/D/E,
+      bagan peta konsep, kotak ceklis pastel, garis isian tulis, & footer motivasi)
+   2. Gambar ilustrasi AI TERTANAM LANGSUNG DI DALAM FILE (inline di dalam bagian
+      dokumen, ikut tampil di Pratinjau, Arsip, Cetak A4/PDF, & file Word .doc!)
+   3. 4 Tema Warna Lembar (Biru Sains, Hijau Merdeka, Ungu Kreatif, Hangat Ceria)
+   4. Jalur AI fleksibel: Server Vercel -> API Key Pribadi -> Smart Visual Engine
    ============================================================================ */
 
 const AI_CONFIG_STORAGE_KEY = 'siadmin_ai_config_v1';
 
-const AI_SYSTEM_PROMPT = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning: Berkesadaran, Bermakna, Menggembirakan), desain media belajar visual, dan asesmen untuk jenjang PAUD, SD, SMP, SMA, hingga SMK.
+const AI_SHEET_THEMES = [
+  { id: 'science-blue', label: 'Biru Sains', dot: '#1e3a8a' },
+  { id: 'merdeka-teal', label: 'Hijau Merdeka', dot: '#0f766e' },
+  { id: 'creative-indigo', label: 'Ungu Kreatif', dot: '#4f46e5' },
+  { id: 'warm-amber', label: 'Hangat Ceria', dot: '#b45309' }
+];
 
-ATURAN WAJIB:
-1. IKUTI PROMPT GURU SECARA PRESISI:
-   - Modul Ajar / RPP -> lengkap, operasional, konkret, siap mengajar.
-   - Soal Pilihan Ganda (A-D) / Uraian HOTS -> tulis soal lengkap beserta opsi A, B, C, D nyata, kunci jawaban, dan pembahasan.
-   - Slide Presentasi -> susun Slide 1 s/d Slide N dengan judul, poin visual ringkas, dan catatan presenter guru.
-   - LKPD -> lembar kerja siap cetak dengan stimulus nyata, langkah bertahap, kolom pengerjaan, dan rubrik.
-   - Gambar / Poster / Ilustrasi / Peta Konsep -> sertakan penanda [GAMBAR: deskripsi visual sangat detail dalam Bahasa Inggris (clean modern educational classroom illustration, bright vivid colors, high quality, no garbled text) | Keterangan gambar dalam Bahasa Indonesia].
-2. Mulai langsung dari "# Judul" (H1) tanpa basa-basi pembuka/penutup. Gunakan "## ", "### ", dan tabel Markdown rapi.`;
+const AI_SYSTEM_PROMPT = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli desain LKPD visual bergambar, Modul Ajar Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning), RPP, Slide Presentasi, dan Soal HOTS untuk jenjang PAUD, SD, SMP, SMA, hingga SMK.
+
+ATURAN FORMAT VISUAL (WAJIB DIIKUTI AGAR DOKUMEN TAMPIL SANGAT RAPI & MENARIK):
+1. Langsung mulai dari "# Judul Dokumen" (H1) tanpa kalimat basa-basi.
+2. Buat bagian-bagian rapi menggunakan "## " (contoh: "## Tujuan Pembelajaran", "## A. Pengertian ...", "## B. Peta Konsep ...", "## C. Aktivitas / Langkah ...", "## D. Latihan & Pengukuran ...").
+3. Gunakan sintaks interaktif berikut agar lembar kerja tampil modern seperti LKPD bergambar siap cetak:
+   - Daftar tujuan: letakkan di bawah "## Tujuan Pembelajaran" dengan bullet "- ".
+   - Badge tugas: "[TUGAS: Tugas 1]" di baris tersendiri.
+   - Garis isian jawaban tulis siswa: "[GARIS: 3]" (angka 2–5) di bawah soal uraian.
+   - Ceklis / urutan langkah berwarna pastel: gunakan "- [ ] Pernyataan atau langkah..."
+   - Bagan / Peta Konsep visual: "[BAGAN: Judul Tengah | Cabang 1 | Cabang 2 | Cabang 3 | Cabang 4 | Cabang 5 | Cabang 6]".
+   - Tabel rapi: Markdown table (| Kolom | ... |).
+4. PENEMPATAN GAMBAR LANGSUNG DI DALAM FILE:
+   - Jika guru meminta gambar, ilustrasi, poster, diagram, atau mode Dokumen + Gambar aktif, sisipkan 1–3 penanda gambar TEPAT DI DALAM BAGIAN DOKUMEN yang membutuhkannya dengan format:
+     [GAMBAR: deskripsi visual rinci dalam Bahasa Inggris (cute colorful educational textbook illustration, bright friendly classroom style, clean light background, crisp details, no garbled text) | Keterangan gambar Bahasa Indonesia]
+   - Penanda ini otomatis menjadi gambar ilustrasi AI yang tertanam langsung di dalam bagian dokumen tersebut.`;
 
 const AI_PROMPT_PRESETS = [
+  {
+    label: 'LKPD Visual + Gambar',
+    mode: 'doc_image',
+    category: 'LKPD / Bahan Ajar',
+    build: (subj, cls) =>
+      `Buatkan LKPD (Lembar Kerja Peserta Didik) yang sangat menarik, bergambar, dan siap cetak untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'}. Sertakan tujuan pembelajaran, bagian A (pengertian + tugas uraian bergaris), bagian B (bagan/peta konsep isian), bagian C (mengurutkan langkah dengan kotak ceklis + gambar ilustrasi), bagian D (tabel pengamatan + aturan/sikap ceklis + gambar ilustrasi), dan bagian E (latihan soal).`
+  },
   {
     label: 'Modul Ajar + Gambar',
     mode: 'doc_image',
     category: 'Modul Ajar',
     build: (subj, cls) =>
-      `Buatkan Modul Ajar Kurikulum Merdeka yang lengkap, kreatif, dan menarik untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'} dengan pendekatan Deep Learning (4 JP / 2 pertemuan). Lengkapi dengan gambar ilustrasi materi, pertanyaan pemantik, ice breaking 5 menit, LKPD kelompok, 5 soal HOTS + kunci jawaban, dan rubrik penilaian.`
+      `Buatkan Modul Ajar Kurikulum Merdeka lengkap dan menarik untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'} (4 JP / 2 pertemuan) dengan pendekatan Deep Learning & Problem Based Learning. Masukkan gambar ilustrasi materi di dalam dokumen, pertanyaan pemantik, ice breaking, LKPD, 5 soal HOTS + kunci jawaban, dan rubrik penilaian.`
   },
   {
     label: 'Gambar / Poster Edukasi',
     mode: 'image',
     category: 'Media / Presentasi',
     build: (subj, cls) =>
-      `Buatkan gambar ilustrasi edukasi yang cerah, modern, dan menarik untuk membantu siswa kelas ${cls || 'VII-A'} memahami konsep inti mata pelajaran ${subj}, lengkap dengan panduan singkat cara guru menjelaskan gambar tersebut di kelas.`
+      `Buatkan gambar ilustrasi poster edukasi yang cerah, modern, dan ramah siswa untuk materi ${subj} kelas ${cls || 'VII-A'}, lengkap dengan poin ringkas materi dan panduan singkat guru di dalam lembarnya.`
   },
   {
     label: 'RPP 1 Lembar Interaktif',
     mode: 'document',
     category: 'RPP',
     build: (subj, cls) =>
-      `Buatkan RPP 1 lembar yang ringkas, sangat operasional, dan menyenangkan untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'} (2 x 40 menit). Sertakan tujuan terukur, ice breaking relevan, langkah Pendahuluan-Inti-Penutup yang aktif, serta instrumen penilaian.`
+      `Buatkan RPP 1 lembar yang rapi, operasional, dan menyenangkan untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'} (2 x 40 menit). Sertakan tujuan pembelajaran, ice breaking 5 menit, langkah Pendahuluan-Inti-Penutup, dan rubrik asesmen.`
   },
   {
-    label: 'Slide Presentasi Materi',
+    label: 'Slide Presentasi + Gambar',
     mode: 'doc_image',
     category: 'Media / Presentasi',
     build: (subj, cls) =>
-      `Buatkan rancangan Slide Presentasi (8 slide) yang menarik, padat, dan visual untuk mengajar mata pelajaran ${subj} kelas ${cls || 'VII-A'}. Sertakan gambar ilustrasi utama, poin singkat tiap slide, pertanyaan interaksi kelas, dan catatan presenter untuk guru.`
+      `Buatkan rancangan 8 Slide Presentasi yang menarik dan visual untuk mengajar ${subj} kelas ${cls || 'VII-A'}. Masukkan gambar ilustrasi pembuka di dalam file, poin singkat tiap slide, kuis interaktif, dan catatan presenter guru.`
   },
   {
     label: '10 Soal PG & HOTS + Kunci',
     mode: 'document',
     category: 'Kisi-Kisi & Soal',
     build: (subj, cls) =>
-      `Buatkan kisi-kisi penilaian dalam tabel beserta 10 soal evaluasi (7 soal pilihan ganda A-D + 3 soal uraian HOTS level C4-C6) untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'}. Wajib sertakan kunci jawaban, pembahasan singkat, dan pedoman penskoran.`
-  },
-  {
-    label: 'LKPD Kelompok + Rubrik',
-    mode: 'document',
-    category: 'LKPD / Bahan Ajar',
-    build: (subj, cls) =>
-      `Buatkan LKPD (Lembar Kerja Peserta Didik) yang kontekstual dan siap cetak untuk mata pelajaran ${subj} kelas ${cls || 'VII-A'}. Sertakan stimulus masalah nyata, aktivitas bertahap (dasar, menengah, HOTS), ruang refleksi siswa, kunci guru, dan rubrik skor 1-4.`
+      `Buatkan kisi-kisi penilaian beserta 10 soal evaluasi (7 pilihan ganda A-D + 3 uraian HOTS) untuk ${subj} kelas ${cls || 'VII-A'}. Sertakan garis jawaban siswa, kunci jawaban, pembahasan singkat, dan pedoman penskoran.`
   }
 ];
 
 const AI_FOLLOWUP_CHIPS = [
-  'Buatkan gambar ilustrasi pendukung yang menarik untuk materi ini',
-  'Tambahkan 5 soal pilihan ganda A-D beserta kunci jawaban & pembahasan',
-  'Tambahkan LKPD kerja kelompok siap cetak',
-  'Tambahkan kegiatan ice breaking 5 menit di awal pelajaran',
+  'Tambahkan gambar ilustrasi yang menarik di dalam bagian materi',
+  'Tambahkan bagian bagan / peta konsep isian siswa',
+  'Tambahkan 5 soal pilihan ganda A-D + kunci jawaban',
+  'Tambahkan bagian daftar ceklis / urutan langkah siswa',
   'Tambahkan rubrik penilaian tabel skor 1-4',
-  'Buat bahasa lebih sederhana & ringkas agar mudah dipahami siswa'
+  'Buat bahasa lebih sederhana & ceria agar mudah dipahami siswa'
 ];
 
 let memoryAiClientConfig = {
@@ -84,6 +99,7 @@ let memoryAiClientConfig = {
 window.aiMaterialsState = {
   prompt: '',
   mode: 'auto', // 'auto' | 'document' | 'doc_image' | 'image'
+  sheetTheme: 'science-blue',
   aspectRatio: '16:9',
   category: '',
   subject: '',
@@ -133,9 +149,7 @@ function saveAiClientConfigFromForm(e) {
 
   memoryAiClientConfig = { provider, apiKey, model };
   if (!(typeof isDemoMode === 'function' && isDemoMode())) {
-    try {
-      localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(memoryAiClientConfig));
-    } catch (err) {}
+    try { localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(memoryAiClientConfig)); } catch (err) {}
   }
 
   window.aiMaterialsState.showSettings = false;
@@ -191,35 +205,34 @@ function getAiConnectionBadgeInfo() {
   if (srv && srv.configured) {
     return {
       tone: 'live',
-      text: `AI Multimodal Aktif • ${srv.label || 'Server AI'} (${srv.model || 'Pro'}) + Gambar AI`
+      text: `AI Multimodal Aktif • ${srv.label || 'Server AI'} (${srv.model || 'Pro'}) + Gambar Inline`
     };
   }
   if (localCfg.apiKey) {
     const labels = { gemini: 'Google Gemini', openai: 'OpenAI', groq: 'Groq AI', openrouter: 'OpenRouter' };
     return {
       tone: 'live',
-      text: `AI Multimodal Aktif • ${labels[localCfg.provider] || localCfg.provider} + Gambar AI`
+      text: `AI Multimodal Aktif • ${labels[localCfg.provider] || localCfg.provider} + Gambar Inline`
     };
   }
   return {
     tone: 'smart',
-    text: 'AI Siap Pakai (Dokumen + Generator Gambar AI) • Opsional hubungkan Gemini/OpenAI'
+    text: 'Studio Visual LKPD & Perangkat Ajar Siap Pakai (Gambar Tertanam di Dalam File)'
   };
 }
 
 /* ============================================================================
-   DETEKSI INTENT PROMPT GURU (TEKS / GAMBAR / DOKUMEN + GAMBAR)
+   DETEKSI INTENT PROMPT GURU
    ============================================================================ */
 function detectPromptIntent(prompt, selectedMode) {
   const text = String(prompt || '').toLowerCase();
-  const asksImage = /\b(gambar|ilustrasi|poster|infografis|komik|kartun|sketsa|gambarlah|gambarkan|lukiskan|visual|foto|mewarnai|diagram gambar|peta pikiran bergambar|flashcard bergambar|image|illustration|drawing)\b/i.test(text);
-  const asksDoc = /\b(modul ajar|rpp|atp|silabus|prota|promes|lkpd|lembar kerja|kisi|soal|evaluasi|ulangan|ujian|slide|presentasi|rubrik|asesmen|materi lengkap|skenario|rencana pembelajaran)\b/i.test(text);
+  const asksImage = /\b(gambar|bergambar|ilustrasi|poster|infografis|komik|kartun|sketsa|gambarlah|gambarkan|lukiskan|visual|foto|mewarnai|diagram gambar|flashcard bergambar|masukkan gambar|tambah gambar|sisipkan gambar|image|illustration)\b/i.test(text);
+  const asksDoc = /\b(lkpd|lembar kerja|modul ajar|rpp|atp|silabus|prota|promes|kisi|soal|evaluasi|ulangan|ujian|slide|presentasi|rubrik|asesmen|materi|skenario|rencana pembelajaran|bab)\b/i.test(text);
 
   if (selectedMode === 'image') return { mode: 'image', wantDoc: false, wantImage: true };
   if (selectedMode === 'doc_image') return { mode: 'doc_image', wantDoc: true, wantImage: true };
   if (selectedMode === 'document') return { mode: 'document', wantDoc: true, wantImage: false };
 
-  // Mode Otomatis: deteksi cerdas dari isi prompt guru
   if (asksImage && asksDoc) return { mode: 'doc_image', wantDoc: true, wantImage: true };
   if (asksImage && !asksDoc) return { mode: 'image', wantDoc: false, wantImage: true };
   return { mode: 'document', wantDoc: true, wantImage: false };
@@ -241,7 +254,7 @@ function renderAiMaterialsTab() {
       ? activeCat
       : (cats[0] || 'Modul Ajar');
   }
-  if (!st.subject) st.subject = p.mainSubject || subjects[0] || 'Matematika';
+  if (!st.subject) st.subject = p.mainSubject || subjects[0] || 'IPA';
   if (!st.className && classes.length > 0) st.className = classes[0];
   if (!st.serverStatus) checkAiServerAvailability();
 
@@ -250,24 +263,24 @@ function renderAiMaterialsTab() {
 
   const modeOptions = [
     { key: 'auto', label: 'Otomatis (Sesuai Prompt)' },
-    { key: 'document', label: 'Dokumen Ajar' },
-    { key: 'doc_image', label: 'Dokumen + Gambar AI' },
-    { key: 'image', label: 'Gambar / Poster AI' }
+    { key: 'doc_image', label: 'Dokumen + Gambar di Dalam File' },
+    { key: 'document', label: 'Dokumen Saja' },
+    { key: 'image', label: 'Gambar / Poster Edukasi' }
   ];
 
   return `
     <div class="stack">
-      <!-- Header Studio AI yang Rapi & Elegan -->
+      <!-- Header Studio AI -->
       <div class="ai-hero-banner">
         <div class="ai-hero-main">
           <div class="ai-hero-icon">${ICONS.sparkles}</div>
           <div>
             <div class="row" style="gap:8px;margin-bottom:4px;">
-              <h3 class="ai-hero-title">Studio AI Perangkat Ajar &amp; Visual</h3>
+              <h3 class="ai-hero-title">Studio AI Perangkat Ajar &amp; LKPD Visual</h3>
               <span class="ai-status-pill ${connInfo.tone}">${escapeHtml(connInfo.text)}</span>
             </div>
             <p class="ai-hero-desc">
-              Tuliskan prompt apa saja — mulai dari <strong>Modul Ajar, RPP, Slide Presentasi, LKPD, Soal PG &amp; HOTS</strong>, hingga <strong>Gambar Ilustrasi &amp; Poster Edukasi</strong>. AI menyesuaikan 100% sesuai permintaan Anda.
+              Cukup tulis prompt Anda — AI menyusun <strong>LKPD bergambar modern, Modul Ajar, RPP, Slide Presentasi, hingga Soal HOTS</strong> dalam tata letak lembar kerja yang menarik, lengkap dengan <strong>gambar ilustrasi yang tertanam langsung di dalam file</strong> (siap cetak A4 &amp; unduh Word).
             </p>
           </div>
         </div>
@@ -281,7 +294,6 @@ function renderAiMaterialsTab() {
       <!-- Composer Prompt Utama -->
       <div class="card ai-composer-card">
         <div class="card-body">
-          <!-- Mode Output Segmented Bar -->
           <div class="ai-composer-top">
             <div class="ai-mode-bar" role="group" aria-label="Mode hasil AI">
               ${modeOptions.map(opt => `
@@ -302,19 +314,17 @@ function renderAiMaterialsTab() {
             </button>
           </div>
 
-          <!-- Kotak Prompt Utama -->
           <div class="ai-prompt-wrap">
             <textarea
               id="ai-prompt-input"
               class="textarea ai-prompt-box"
               rows="4"
-              placeholder="Ketik permintaan Anda di sini... Contoh:&#10;• Buatkan gambar ilustrasi siklus air yang cerah dan mudah dipahami siswa kelas 5 SD&#10;• Buatkan Modul Ajar IPA Kelas VII tentang Tata Surya lengkap dengan gambar planet, LKPD, dan 5 soal PG + kunci jawaban&#10;• Buatkan 8 slide presentasi materi Teks Deskripsi Bahasa Indonesia yang menarik"
+              placeholder="Ketik permintaan Anda di sini... Contoh:&#10;• Buatkan LKPD IPA Kelas VII Bab 1 Hakikat Ilmu Sains dan Metode Ilmiah yang menarik, masukkan gambar alat laboratorium & metode ilmiah di dalamnya&#10;• Buatkan Modul Ajar Matematika Kelas 5 SD tentang Pecahan dilengkapi gambar ilustrasi dan 5 soal PG A-D&#10;• Buatkan poster edukasi tentang Siklus Air yang cerah untuk dipajang di kelas"
               oninput="window.aiMaterialsState.prompt = this.value"
               onkeydown="if((event.metaKey || event.ctrlKey) && event.key === 'Enter'){ event.preventDefault(); runAiMaterialGenerator(false); }"
             >${escapeHtml(st.prompt)}</textarea>
           </div>
 
-          <!-- Inspirasi Prompt Cepat -->
           <div class="ai-presets-wrap">
             <span class="ai-presets-label">Contoh cepat:</span>
             ${AI_PROMPT_PRESETS.map((preset, idx) => `
@@ -324,7 +334,6 @@ function renderAiMaterialsTab() {
             `).join('')}
           </div>
 
-          <!-- Parameter Tambahan (Ringkas & Bisa Dibuka/Tutup) -->
           ${st.showAdvancedParams ? `
             <div class="ai-params-drawer">
               <div class="ai-params-grid">
@@ -336,11 +345,11 @@ function renderAiMaterialsTab() {
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="ai-param-subj">Mata Pelajaran</label>
-                  <input id="ai-param-subj" class="input input-sm" value="${escapeHtml(st.subject)}" placeholder="Matematika, IPA, Bahasa Indonesia..." oninput="window.aiMaterialsState.subject = this.value" />
+                  <input id="ai-param-subj" class="input input-sm" value="${escapeHtml(st.subject)}" placeholder="IPA, Matematika, Bahasa Indonesia..." oninput="window.aiMaterialsState.subject = this.value" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="ai-param-class">Jenjang / Kelas / Fase</label>
-                  <input id="ai-param-class" class="input input-sm" value="${escapeHtml(st.className)}" placeholder="Kelas 5 SD, VII-A, X IPA 1..." oninput="window.aiMaterialsState.className = this.value" />
+                  <input id="ai-param-class" class="input input-sm" value="${escapeHtml(st.className)}" placeholder="Kelas VII SMP, Kelas 5 SD..." oninput="window.aiMaterialsState.className = this.value" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="ai-param-duration">Alokasi Waktu</label>
@@ -363,18 +372,17 @@ function renderAiMaterialsTab() {
                 <div class="form-group">
                   <label class="form-label" for="ai-param-ratio">Rasio Gambar AI</label>
                   <select id="ai-param-ratio" class="select select-sm" onchange="window.aiMaterialsState.aspectRatio = this.value">
-                    <option value="16:9" ${st.aspectRatio === '16:9' ? 'selected' : ''}>Lanskap 16:9 (Slide / Materi)</option>
-                    <option value="1:1" ${st.aspectRatio === '1:1' ? 'selected' : ''}>Persegi 1:1 (Poster / Kartu)</option>
+                    <option value="16:9" ${st.aspectRatio === '16:9' ? 'selected' : ''}>Lanskap 16:9 (Lembar / Slide)</option>
+                    <option value="1:1" ${st.aspectRatio === '1:1' ? 'selected' : ''}>Persegi 1:1 (Ilustrasi / Poster)</option>
                   </select>
                 </div>
               </div>
             </div>
           ` : ''}
 
-          <!-- Baris Aksi Generate -->
           <div class="ai-action-row">
             <span class="form-hint">
-              Tips: Ketik kata <strong>"gambar"</strong> / <strong>"ilustrasi"</strong> / <strong>"poster"</strong> di prompt untuk otomatis membuat gambar AI. Tekan <code>Ctrl+Enter</code> untuk kirim cepat.
+              Jika Anda menulis <strong>"masukkan gambar"</strong> atau memilih <strong>Dokumen + Gambar</strong>, ilustrasi AI akan langsung tertanam rapi di dalam bagian dokumen!
             </span>
             <div class="row" style="gap:8px;">
               ${st.prompt ? `
@@ -383,14 +391,13 @@ function renderAiMaterialsTab() {
                 </button>
               ` : ''}
               <button type="button" class="btn btn-primary" ${st.isGenerating ? 'disabled' : ''} onclick="runAiMaterialGenerator(false)">
-                ${icon('sparkles')} ${st.isGenerating ? 'AI Sedang Berkarya...' : 'Buat dengan AI'}
+                ${icon('sparkles')} ${st.isGenerating ? 'AI Sedang Mendesain Lembar...' : 'Buat Perangkat Ajar AI'}
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Riwayat Cepat Sesi Ini -->
       ${st.history.length > 1 && !st.isGenerating ? `
         <div class="ai-history-bar">
           <span class="ai-presets-label">Riwayat sesi:</span>
@@ -408,8 +415,8 @@ function renderAiMaterialsTab() {
         <div class="card ai-loading-card">
           <div class="card-body" style="text-align:center;padding:38px 20px;">
             <div class="ai-spinner"></div>
-            <h4 style="margin:14px 0 6px;font-size:16px;">AI sedang menyusun perangkat ajar &amp; visual sesuai prompt Anda...</h4>
-            <p class="text-muted" style="margin:0;font-size:13px;">Mohon tunggu beberapa detik, hasil akan tampil rapi dan langsung siap digunakan.</p>
+            <h4 style="margin:14px 0 6px;font-size:16px;">AI sedang merancang lembar perangkat ajar &amp; menanamkan ilustrasi...</h4>
+            <p class="text-muted" style="margin:0;font-size:13px;">Menyusun layout visual, kotak aktivitas, bagan, ceklis, dan gambar pendukung sesuai prompt Anda.</p>
           </div>
         </div>
       ` : ''}
@@ -425,11 +432,11 @@ function renderAiSettingsPanel(cfg) {
     <div class="card ai-settings-panel">
       <div class="card-header">
         <div>
-          <h3 class="card-title">Pengaturan Koneksi AI Terbaik (Opsional)</h3>
+          <h3 class="card-title">Pengaturan Koneksi AI Live (Opsional)</h3>
           <p class="card-subtitle">
             ${srv?.configured
-              ? `Server Vercel sudah aktif menggunakan ${escapeHtml(srv.label)} (${escapeHtml(srv.model)}). Semua guru langsung menikmati AI Live + Gambar AI tanpa pengaturan tambahan.`
-              : 'Hubungkan API Key gratis dari Google AI Studio (Gemini 2.5 Flash — mendukung Teks & Gambar AI) atau OpenAI / Groq. Untuk aktif otomatis bagi semua guru, admin cukup menambah GEMINI_API_KEY di Environment Variables Vercel.'}
+              ? `Server Vercel sudah aktif menggunakan ${escapeHtml(srv.label)} (${escapeHtml(srv.model)}). Semua guru langsung menikmati AI Live + Gambar AI tertanam otomatis.`
+              : 'Hubungkan API Key gratis Google Gemini 2.5 Flash (aistudio.google.com) atau OpenAI / Groq untuk hasil AI super mendalam & kreatif. Admin juga bisa menaruh GEMINI_API_KEY di Environment Variables Vercel.'}
           </p>
         </div>
       </div>
@@ -438,19 +445,19 @@ function renderAiSettingsPanel(cfg) {
           <div class="form-group">
             <label class="form-label" for="ai-cfg-provider">Penyedia AI</label>
             <select id="ai-cfg-provider" class="select select-sm">
-              <option value="gemini" ${cfg.provider === 'gemini' ? 'selected' : ''}>Google Gemini 2.5 Flash (Direkomendasikan • Gratis di aistudio.google.com)</option>
+              <option value="gemini" ${cfg.provider === 'gemini' ? 'selected' : ''}>Google Gemini 2.5 Flash (Direkomendasikan • Teks &amp; Gambar AI)</option>
               <option value="openai" ${cfg.provider === 'openai' ? 'selected' : ''}>OpenAI (GPT-4o / GPT-Image)</option>
               <option value="groq" ${cfg.provider === 'groq' ? 'selected' : ''}>Groq AI — Llama 3.3 70B (Gratis &amp; Super Cepat)</option>
-              <option value="openrouter" ${cfg.provider === 'openrouter' ? 'selected' : ''}>OpenRouter (Multi-Model Terbaik)</option>
+              <option value="openrouter" ${cfg.provider === 'openrouter' ? 'selected' : ''}>OpenRouter (Multi-Model)</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="ai-cfg-model">Nama Model (Opsional — Kosongkan = Terbaik Otomatis)</label>
-            <input id="ai-cfg-model" class="input input-sm" value="${escapeHtml(cfg.model)}" placeholder="Contoh: gemini-2.5-flash / gemini-2.5-pro / gpt-4o" />
+            <label class="form-label" for="ai-cfg-model">Nama Model (Opsional)</label>
+            <input id="ai-cfg-model" class="input input-sm" value="${escapeHtml(cfg.model)}" placeholder="Kosongkan = default terbaik otomatis" />
           </div>
           <div class="form-group full">
-            <label class="form-label" for="ai-cfg-key">API Key (Disimpan lokal di browser Anda)</label>
-            <input id="ai-cfg-key" type="password" class="input input-sm" value="${escapeHtml(cfg.apiKey)}" placeholder="Tempel API Key di sini (mis. AIza... / sk-... / gsk_...)" autocomplete="off" />
+            <label class="form-label" for="ai-cfg-key">API Key Pribadi (Disimpan di browser Anda)</label>
+            <input id="ai-cfg-key" type="password" class="input input-sm" value="${escapeHtml(cfg.apiKey)}" placeholder="Tempel API Key (AIza... / sk-... / gsk_...)" autocomplete="off" />
           </div>
           <div class="form-group full">
             <div class="row" style="justify-content:flex-end;gap:8px;">
@@ -464,53 +471,6 @@ function renderAiSettingsPanel(cfg) {
   `;
 }
 
-function renderAiImagesGallery(images) {
-  if (!Array.isArray(images) || images.length === 0) return '';
-  const st = window.aiMaterialsState;
-  return `
-    <div class="ai-images-section">
-      <div class="ai-images-header">
-        <span class="form-label" style="margin:0;">Visual / Gambar Ilustrasi Hasil AI (${images.length})</span>
-        <span class="form-hint">Klik gambar untuk memperbesar, unduh PNG, atau buat variasi baru</span>
-      </div>
-      <div class="ai-images-grid ${images.length === 1 ? 'single' : ''}">
-        ${images.map((img, idx) => `
-          <figure class="ai-image-card">
-            <div class="ai-image-frame" onclick="previewAiImageModal(${idx})">
-              <img
-                src="${escapeHtml(img.url)}"
-                alt="${escapeHtml(img.caption || 'Ilustrasi AI')}"
-                loading="eager"
-                onerror="handleAiImageFallback(this, ${idx})"
-              />
-              ${st.regeneratingImgId === img.id ? `
-                <div class="ai-img-overlay-loading">
-                  <div class="ai-spinner"></div>
-                  <span>Membuat variasi gambar baru...</span>
-                </div>
-              ` : ''}
-            </div>
-            <figcaption class="ai-image-caption">
-              <div class="ai-image-caption-text">
-                <strong>${escapeHtml(img.caption || 'Ilustrasi Pembelajaran')}</strong>
-                <span>${escapeHtml(img.engine || 'AI Visual')}</span>
-              </div>
-              <div class="row" style="gap:6px;">
-                <button type="button" class="btn btn-outline btn-xs" ${st.regeneratingImgId === img.id ? 'disabled' : ''} onclick="regenerateAiImage(${idx})" title="Buat variasi gambar baru">
-                  ${icon('sparkles')} Variasi Baru
-                </button>
-                <button type="button" class="btn btn-primary btn-xs" onclick="downloadAiImage(${idx})" title="Unduh gambar">
-                  ${icon('download')} Unduh
-                </button>
-              </div>
-            </figcaption>
-          </figure>
-        `).join('')}
-      </div>
-    </div>
-  `;
-}
-
 function renderAiResultCard(st) {
   const meta = st.generatedMeta || {};
   return `
@@ -519,15 +479,14 @@ function renderAiResultCard(st) {
         <div style="flex:1;min-width:240px;">
           <div class="row" style="gap:7px;margin-bottom:6px;">
             <span class="badge ${getMaterialCategoryBadgeClass(meta.category || st.category)}">${escapeHtml(meta.category || st.category)}</span>
-            <span class="badge ${meta.isLiveAi ? 'badge-success' : 'badge-info'}">${escapeHtml(meta.engine || 'Asisten AI')}</span>
-            ${st.generatedImages.length > 0 ? `<span class="badge badge-indigo">${st.generatedImages.length} Gambar AI</span>` : ''}
-            <span class="badge badge-neutral">${escapeHtml(meta.subject || st.subject)} • ${escapeHtml(meta.className || st.className || 'Semua Kelas')}</span>
+            <span class="badge ${meta.isLiveAi ? 'badge-success' : 'badge-info'}">${escapeHtml(meta.engine || 'Studio AI')}</span>
+            ${st.generatedImages.length > 0 ? `<span class="badge badge-indigo">${st.generatedImages.length} Gambar Tertanam</span>` : ''}
           </div>
           <h3 class="card-title">${escapeHtml(st.generatedTitle || 'Hasil Perangkat Ajar AI')}</h3>
         </div>
         <div class="row" style="gap:7px;">
           <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.editMode = !window.aiMaterialsState.editMode; renderCurrentView();">
-            ${icon('edit')} ${st.editMode ? 'Lihat Pratinjau' : 'Edit Manual'}
+            ${icon('edit')} ${st.editMode ? 'Lihat Desain Lembar' : 'Edit Teks'}
           </button>
           <button type="button" class="btn btn-outline btn-xs" onclick="copyAiMaterialText()">
             ${icon('copy')} Salin
@@ -536,7 +495,7 @@ function renderAiResultCard(st) {
             ${icon('download')} Word (.doc)
           </button>
           <button type="button" class="btn btn-outline btn-xs" onclick="printAiMaterial()">
-            ${icon('printer')} Cetak A4
+            ${icon('printer')} Cetak A4 / PDF
           </button>
           <button type="button" class="btn btn-primary btn-xs" onclick="saveAiResultToArchive()">
             ${icon('plus')} Simpan ke Arsip
@@ -545,37 +504,59 @@ function renderAiResultCard(st) {
       </div>
 
       <div class="card-body">
-        ${!meta.isLiveAi ? `
-          <div class="ai-offline-notice">
-            <span><strong>Mode AI Cepat Standar:</strong> Dokumen &amp; visual langsung dibuat sesuai prompt. Untuk kecerdasan AI paling mendalam (Gemini 2.5 / GPT-4o), hubungkan API Key gratis di Pengaturan AI.</span>
-            <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.showSettings=true; renderCurrentView();">Hubungkan Gemini / OpenAI</button>
+        <!-- Bar Tema Warna Lembar + Info AI -->
+        <div class="ai-sheet-toolbar">
+          <div class="row" style="gap:8px;">
+            <span class="ai-presets-label" style="margin:0;">Tema Lembar:</span>
+            ${AI_SHEET_THEMES.map(th => `
+              <button
+                type="button"
+                class="ai-theme-chip ${st.sheetTheme === th.id ? 'active' : ''}"
+                onclick="window.aiMaterialsState.sheetTheme='${th.id}'; renderCurrentView();"
+              >
+                <span class="ai-theme-dot" style="background:${th.dot};"></span>
+                ${escapeHtml(th.label)}
+              </button>
+            `).join('')}
           </div>
-        ` : ''}
+          ${!meta.isLiveAi ? `
+            <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.showSettings=true; renderCurrentView();">
+              ${icon('sparkles')} Hubungkan Gemini / OpenAI Live
+            </button>
+          ` : ''}
+        </div>
 
-        <!-- Galeri Gambar AI (jika ada) -->
-        ${renderAiImagesGallery(st.generatedImages)}
-
-        <!-- Konten Dokumen Rapi / Mode Edit -->
         ${st.editMode ? `
           <div class="stack" style="gap:10px;">
             <div class="form-group">
-              <label class="form-label" for="ai-edit-title">Judul Dokumen</label>
+              <label class="form-label" for="ai-edit-title">Judul Lembar / Dokumen</label>
               <input id="ai-edit-title" class="input" value="${escapeHtml(st.generatedTitle)}" oninput="window.aiMaterialsState.generatedTitle = this.value" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="ai-edit-content">Isi Perangkat Ajar (Format Markdown)</label>
+              <label class="form-label" for="ai-edit-content">Isi Dokumen (Markdown + Sintaks Visual [TUGAS:], [GARIS:], [BAGAN:], ![Caption](ai-img://...))</label>
               <textarea id="ai-edit-content" class="textarea" rows="18" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.6;" oninput="window.aiMaterialsState.generatedContent = this.value">${escapeHtml(st.generatedContent)}</textarea>
             </div>
           </div>
-        ` : (st.generatedContent ? `
-          <div class="ai-doc-render">
-            ${renderAiMarkdownToHtml(st.generatedContent)}
+        ` : `
+          <!-- Lembar Kerja / Dokumen Visual Bergaya LKPD Profesional -->
+          <div class="ai-sheet-stage">
+            ${renderAiWorksheetSheetHtml({
+              title: st.generatedTitle,
+              markdown: st.generatedContent,
+              images: st.generatedImages,
+              category: meta.category || st.category,
+              subject: meta.subject || st.subject,
+              className: meta.className || st.className,
+              duration: st.duration,
+              theme: st.sheetTheme || 'science-blue',
+              interactive: true
+            })}
           </div>
-        ` : '')}
+        `}
 
         <!-- Kotak Revisi / Prompt Lanjutan -->
         <div class="ai-followup-section">
-          <div class="form-label" style="margin-bottom:6px;">Sempurnakan / Tambahkan dengan Prompt Lanjutan</div>
+          <div class="form-label" style="margin-bottom:6px;">Sempurnakan / Tambahkan Elemen dengan Prompt Lanjutan</div>
           <div class="ai-presets-wrap" style="margin-bottom:8px;">
             ${AI_FOLLOWUP_CHIPS.map((chip, idx) => `
               <button type="button" class="quick-fill-chip" onclick="applyAiFollowUpChip(${idx})">${escapeHtml(chip)}</button>
@@ -586,7 +567,7 @@ function renderAiResultCard(st) {
               id="ai-followup-input"
               class="input input-sm"
               value="${escapeHtml(st.followUp)}"
-              placeholder="Contoh: Buatkan gambar ilustrasinya, tambahkan 5 soal PG A-D + kunci, atau ubah untuk kelas 4 SD..."
+              placeholder="Contoh: Masukkan gambar mikroskop di bagian D, tambahkan bagan peta konsep, atau tambahkan 5 soal pilihan ganda..."
               oninput="window.aiMaterialsState.followUp = this.value"
               onkeydown="if(event.key==='Enter'){ event.preventDefault(); runAiMaterialGenerator(true); }"
             />
@@ -595,6 +576,316 @@ function renderAiResultCard(st) {
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================================
+   RENDERER LEMBAR KERJA VISUAL BERGAYA LKPD MODERN (PRATINJAU, ARSIP, CETAK A4)
+   ============================================================================ */
+function parseMarkdownIntoVisualSections(markdown) {
+  const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+  let docTitle = '';
+  let tujuanLines = [];
+  const sections = [];
+  let current = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+
+    if (!docTitle && /^#\s+(.+)$/.test(trimmed)) {
+      docTitle = trimmed.replace(/^#\s+/, '').replace(/\*\*/g, '').trim();
+      continue;
+    }
+
+    if (/^##\s+(.+)$/.test(trimmed)) {
+      const heading = trimmed.replace(/^##\s+/, '').replace(/\*\*/g, '').trim();
+      if (/^tujuan\s+pembelajaran/i.test(heading)) {
+        current = { isTujuan: true, title: heading, lines: [] };
+      } else {
+        current = { isTujuan: false, title: heading, lines: [] };
+        sections.push(current);
+      }
+      continue;
+    }
+
+    if (current) {
+      if (current.isTujuan) {
+        if (trimmed) tujuanLines.push(raw);
+      } else {
+        current.lines.push(raw);
+      }
+    } else if (trimmed) {
+      current = { isTujuan: false, title: 'Pengantar Materi', lines: [raw] };
+      sections.push(current);
+    }
+  }
+
+  return { docTitle, tujuanLines, sections };
+}
+
+function getHeaderBadgeInfo(category, title) {
+  const combined = `${category || ''} ${title || ''}`.toLowerCase();
+  if (/lkpd|lembar kerja/i.test(combined)) {
+    return { main: 'LKPD', sub: 'LEMBAR KERJA PESERTA DIDIK', isStudentSheet: true };
+  }
+  if (/rpp/i.test(combined)) {
+    return { main: 'RPP', sub: 'RENCANA PELAKSANAAN PEMBELAJARAN', isStudentSheet: false };
+  }
+  if (/modul/i.test(combined)) {
+    return { main: 'MODUL AJAR', sub: 'PERANGKAT PEMBELAJARAN KURIKULUM MERDEKA', isStudentSheet: false };
+  }
+  if (/soal|kisi|evaluasi|ulangan|ujian/i.test(combined)) {
+    return { main: 'EVALUASI', sub: 'LEMBAR SOAL & ASESMEN PESERTA DIDIK', isStudentSheet: true };
+  }
+  if (/slide|presentasi/i.test(combined)) {
+    return { main: 'BAHAN TAYANG', sub: 'RANCANGAN SLIDE PRESENTASI PEMBELAJARAN', isStudentSheet: false };
+  }
+  if (/atp|silabus/i.test(combined)) {
+    return { main: 'ATP / SILABUS', sub: 'ALUR TUJUAN PEMBELAJARAN', isStudentSheet: false };
+  }
+  if (/prota|promes/i.test(combined)) {
+    return { main: 'PROTA & PROMES', sub: 'PROGRAM TAHUNAN & PROGRAM SEMESTER', isStudentSheet: false };
+  }
+  if (/poster|visual|media|gambar/i.test(combined)) {
+    return { main: 'MEDIA VISUAL', sub: 'POSTER & ILUSTRASI PEMBELAJARAN', isStudentSheet: false };
+  }
+  return { main: (category || 'PERANGKAT AJAR').toUpperCase(), sub: 'DOKUMEN ADMINISTRASI PEMBELAJARAN', isStudentSheet: false };
+}
+
+function buildHeaderAccentSvg(side = 'left') {
+  if (side === 'left') {
+    return `<svg viewBox="0 0 110 100" class="ws-accent-svg" aria-hidden="true">
+      <circle cx="24" cy="22" r="14" fill="#bae6fd" opacity="0.7"/>
+      <circle cx="88" cy="18" r="8" fill="#fde68a" opacity="0.85"/>
+      <rect x="26" y="42" width="54" height="44" rx="8" fill="#ffffff" stroke="#1e3a8a" stroke-width="2.5"/>
+      <path d="M53 42v44" stroke="#1e3a8a" stroke-width="2"/>
+      <path d="M33 54h13M33 63h13M33 72h10M60 54h13M60 63h13M60 72h10" stroke="#0d9488" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="78" cy="34" r="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+      <path d="M78 27v14M71 34h14" stroke="#d97706" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 110 100" class="ws-accent-svg" aria-hidden="true">
+    <circle cx="82" cy="24" r="14" fill="#c7d2fe" opacity="0.7"/>
+    <ellipse cx="42" cy="26" rx="18" ry="8" fill="none" stroke="#0f766e" stroke-width="2" transform="rotate(-25 42 26)"/>
+    <ellipse cx="42" cy="26" rx="18" ry="8" fill="none" stroke="#2563eb" stroke-width="2" transform="rotate(35 42 26)"/>
+    <circle cx="42" cy="26" r="4" fill="#f59e0b"/>
+    <path d="M58 46l18 0l10 34a4 4 0 0 1-3.8 5.2H51.8A4 4 0 0 1 48 80z" fill="#e0f2fe" stroke="#1e3a8a" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M53 68h28l5 12a3 3 0 0 1-2.8 4H50.8a3 3 0 0 1-2.8-4z" fill="#38bdf8" opacity="0.8"/>
+    <circle cx="67" cy="61" r="2.5" fill="#0284c7"/>
+    <circle cx="72" cy="54" r="2" fill="#0284c7"/>
+  </svg>`;
+}
+
+function renderAiWorksheetSheetHtml({
+  title = '',
+  markdown = '',
+  images = [],
+  category = 'LKPD / Bahan Ajar',
+  subject = '',
+  className = '',
+  duration = '',
+  theme = 'science-blue',
+  interactive = true
+}) {
+  const p = appState?.profile || {};
+  const parsed = parseMarkdownIntoVisualSections(markdown);
+  const fullTitle = title || parsed.docTitle || `${category} — ${subject || 'Materi'}`;
+  const cleanRibbon = fullTitle
+    .replace(/^(LKPD|Modul Ajar|RPP|Slide Presentasi|Kisi-Kisi & Soal Evaluasi|Visual Edukasi)\s*[—:-]\s*/i, '')
+    .trim() || fullTitle;
+
+  const badge = getHeaderBadgeInfo(category, fullTitle);
+  const subjUpper = `${(subject || p.mainSubject || 'MATA PELAJARAN').toUpperCase()}${className ? ` • ${className.toUpperCase()}` : ''}`;
+
+  // Kumpulkan gambar yang sudah direferensikan di dalam markdown agar gambar tak terduplikasi
+  const usedImgIds = new Set();
+  const imgById = new Map();
+  (images || []).forEach((img, idx) => {
+    const id = img.id || `img_${idx}`;
+    imgById.set(id, { ...img, _idx: idx });
+  });
+
+  // Render tiap bagian dokumen menjadi kartu-kartu visual rapi
+  const renderedSections = parsed.sections.map((sec, sIdx) => {
+    const bodyHtml = renderAiMarkdownToHtml(sec.lines.join('\n'), {
+      images,
+      imgById,
+      usedImgIds,
+      interactive
+    });
+    // Bagian pendek tanpa tabel lebar & tanpa bagan lebar bisa duduk 2 kolom berdampingan
+    const hasWideBlock = /<table|ws-bagan-wrap|ws-inline-img-full/i.test(bodyHtml) || sec.lines.length > 10;
+    return {
+      title: sec.title,
+      bodyHtml,
+      isWide: hasWideBlock,
+      index: sIdx
+    };
+  });
+
+  // Jika ada gambar hasil AI yang belum tertanam di markdown, tanamkan otomatis di dalam bagian pertama yang relevan!
+  const unreferencedImages = (images || []).filter((img, idx) => !usedImgIds.has(img.id || `img_${idx}`));
+  let extraEmbeddedBlock = '';
+  if (unreferencedImages.length > 0) {
+    const figs = unreferencedImages.map((img, i) => {
+      const realIdx = (images || []).indexOf(img);
+      return renderInlineAiFigureHtml(img, realIdx >= 0 ? realIdx : i, interactive, true);
+    }).join('');
+    if (renderedSections.length > 0) {
+      renderedSections[0].bodyHtml = `${figs}${renderedSections[0].bodyHtml}`;
+      renderedSections[0].isWide = true;
+    } else {
+      extraEmbeddedBlock = `<div class="ws-section-card ws-span-2"><div class="ws-section-pill">Ilustrasi Visual Pembelajaran</div><div class="ws-section-body">${figs}</div></div>`;
+    }
+  }
+
+  // Susun Tujuan Pembelajaran (dari section Tujuan Pembelajaran jika ada, atau fallback ringkas)
+  let tujuanHtml = '';
+  if (parsed.tujuanLines.length > 0) {
+    tujuanHtml = renderAiMarkdownToHtml(parsed.tujuanLines.join('\n'), { images, imgById, usedImgIds, interactive });
+  } else {
+    tujuanHtml = `<ul class="ai-doc-list">
+      <li>Memahami konsep inti <strong>${escapeHtml(cleanRibbon)}</strong> secara tepat.</li>
+      <li>Menganalisis contoh penerapan materi dalam kehidupan sehari-hari.</li>
+      <li>Menyelesaikan aktivitas dan refleksi pembelajaran secara mandiri maupun kolaboratif.</li>
+    </ul>`;
+  }
+
+  // Kotak Identitas kiri (Siswa untuk LKPD/Soal; Guru & Sekolah untuk Modul/RPP/ATP)
+  const identityBoxHtml = badge.isStudentSheet ? `
+    <div class="ws-identity-card">
+      <div class="ws-id-row"><span>Nama</span><span class="ws-dots">: ....................................................</span></div>
+      <div class="ws-id-row"><span>Kelas</span><span class="ws-dots">: ${escapeHtml(className || '....................................................')}</span></div>
+      <div class="ws-id-row"><span>No. Absen</span><span class="ws-dots">: ....................................................</span></div>
+      <div class="ws-id-row"><span>Tanggal</span><span class="ws-dots">: ....................................................</span></div>
+    </div>
+  ` : `
+    <div class="ws-identity-card">
+      <div class="ws-id-row"><span>Sekolah</span><span class="ws-id-val">: <strong>${escapeHtml(p.schoolName || 'Satuan Pendidikan')}</strong></span></div>
+      <div class="ws-id-row"><span>Guru</span><span class="ws-id-val">: ${escapeHtml(p.teacherName || 'Guru Mata Pelajaran')}</span></div>
+      <div class="ws-id-row"><span>Kelas / Sem</span><span class="ws-id-val">: ${escapeHtml(className || '-')} • Sem. ${escapeHtml(p.semester || 'Ganjil')} (${escapeHtml(p.academicYear || '2026/2027')})</span></div>
+      <div class="ws-id-row"><span>Alokasi</span><span class="ws-id-val">: ${escapeHtml(duration || '2 x 40 Menit')}</span></div>
+    </div>
+  `;
+
+  // Pasangkan bagian non-wide agar terlihat seperti layout majalah/LKPD 2 kolom
+  const cardsHtml = renderedSections.map(sec => `
+    <section class="ws-section-card ${sec.isWide ? 'ws-span-2' : ''}">
+      <div class="ws-section-pill">${escapeHtml(sec.title)}</div>
+      <div class="ws-section-body">
+        ${sec.bodyHtml}
+      </div>
+    </section>
+  `).join('');
+
+  return `
+    <article class="ws-sheet ws-theme-${escapeHtml(theme)}">
+      <!-- Header Visual Berilustrasi + Pita Judul -->
+      <header class="ws-header">
+        <div class="ws-header-side left">${buildHeaderAccentSvg('left')}</div>
+        <div class="ws-header-center">
+          <div class="ws-header-main">${escapeHtml(badge.main)}</div>
+          <div class="ws-header-sub">${escapeHtml(badge.sub)}</div>
+          <div class="ws-header-meta">${escapeHtml(subjUpper)}</div>
+          <div class="ws-ribbon"><span>${escapeHtml(cleanRibbon.toUpperCase())}</span></div>
+        </div>
+        <div class="ws-header-side right">${buildHeaderAccentSvg('right')}</div>
+      </header>
+
+      <!-- Baris Identitas & Tujuan Pembelajaran -->
+      <div class="ws-top-grid">
+        ${identityBoxHtml}
+        <div class="ws-tujuan-card">
+          <div class="ws-tujuan-pill">Tujuan Pembelajaran</div>
+          <div class="ws-tujuan-body">${tujuanHtml}</div>
+        </div>
+      </div>
+
+      <!-- Grid Kartu Bagian A, B, C, D, E... (Gambar Tertanam Langsung di Dalamnya) -->
+      <div class="ws-sections-grid">
+        ${cardsHtml}
+        ${extraEmbeddedBlock}
+      </div>
+
+      <!-- Pita Footer Motivasi -->
+      <footer class="ws-footer-bar">
+        <div class="ws-footer-ribbon">
+          ${badge.isStudentSheet
+            ? 'Kerjakan dengan teliti, jujur, dan penuh semangat. Selamat belajar!'
+            : `${escapeHtml(p.schoolName || 'Aplikasi Administrasi Guru')} • Disusun oleh ${escapeHtml(p.teacherName || 'Guru Mata Pelajaran')}`}
+        </div>
+      </footer>
+    </article>
+  `;
+}
+
+function renderInlineAiFigureHtml(img, idx, interactive = true, fullWidth = false) {
+  if (!img || !img.url) return '';
+  const st = window.aiMaterialsState || {};
+  const isRegen = interactive && st.regeneratingImgId && st.regeneratingImgId === img.id;
+  return `
+    <figure class="ws-inline-figure ${fullWidth ? 'ws-inline-img-full' : ''}">
+      <div class="ws-inline-img-box" ${interactive ? `onclick="previewAiImageModal(${idx})"` : ''}>
+        <img
+          src="${escapeHtml(img.url)}"
+          alt="${escapeHtml(img.caption || 'Ilustrasi Pembelajaran')}"
+          ${interactive ? `onerror="handleAiImageFallback(this, ${idx})"` : ''}
+        />
+        ${isRegen ? `
+          <div class="ai-img-overlay-loading">
+            <div class="ai-spinner"></div>
+            <span>Membuat variasi gambar...</span>
+          </div>
+        ` : ''}
+      </div>
+      <figcaption class="ws-inline-caption">
+        <span>${escapeHtml(img.caption || 'Ilustrasi Materi Pembelajaran')}</span>
+        ${interactive ? `
+          <div class="ws-inline-img-actions">
+            <button type="button" class="btn btn-outline btn-xs" ${isRegen ? 'disabled' : ''} onclick="regenerateAiImage(${idx})" title="Buat ulang variasi gambar">
+              ${icon('sparkles')} Ganti Variasi
+            </button>
+            <button type="button" class="btn btn-primary btn-xs" onclick="downloadAiImage(${idx})" title="Unduh gambar">
+              ${icon('download')} Unduh
+            </button>
+          </div>
+        ` : ''}
+      </figcaption>
+    </figure>
+  `;
+}
+
+function renderBaganVisualHtml(rawArgs) {
+  const parts = String(rawArgs || '').split('|').map(s => s.trim()).filter(Boolean);
+  const centerLabel = parts[0] || 'Topik Utama';
+  const nodes = parts.slice(1);
+  while (nodes.length < 6) nodes.push('...........................');
+  const leftNodes = nodes.slice(0, 3);
+  const rightNodes = nodes.slice(3, 6);
+
+  return `
+    <div class="ws-bagan-wrap">
+      <div class="ws-bagan-col">
+        ${leftNodes.map((txt, i) => `
+          <div class="ws-bagan-node">
+            <span class="ws-bagan-num">${i + 1}.</span>
+            <span class="ws-bagan-text">${formatInlineMarkdown(txt)}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="ws-bagan-connector" aria-hidden="true"><span>&#8592;</span><span>&#8592;</span><span>&#8592;</span></div>
+      <div class="ws-bagan-center">${formatInlineMarkdown(centerLabel)}</div>
+      <div class="ws-bagan-connector" aria-hidden="true"><span>&#8594;</span><span>&#8594;</span><span>&#8594;</span></div>
+      <div class="ws-bagan-col">
+        ${rightNodes.map((txt, i) => `
+          <div class="ws-bagan-node">
+            <span class="ws-bagan-num">${i + 4}.</span>
+            <span class="ws-bagan-text">${formatInlineMarkdown(txt)}</span>
+          </div>
+        `).join('')}
       </div>
     </div>
   `;
@@ -610,7 +901,7 @@ function applyAiPromptPreset(idx) {
   const cats = getMaterialCategories();
   if (cats.includes(preset.category)) st.category = preset.category;
   st.mode = preset.mode || 'auto';
-  const subj = st.subject || appState.profile?.mainSubject || 'Matematika';
+  const subj = st.subject || appState.profile?.mainSubject || 'IPA';
   const cls = st.className || getUniqueClasses()[0] || 'VII-A';
   st.prompt = preset.build(subj, cls);
   renderCurrentView();
@@ -675,9 +966,9 @@ async function runAiMaterialGenerator(isFollowUp = false) {
     prompt: promptVal,
     mode: intent.mode,
     aspectRatio: st.aspectRatio || '16:9',
-    category: document.getElementById('ai-param-cat')?.value || st.category || 'Modul Ajar',
-    subject: (document.getElementById('ai-param-subj')?.value ?? st.subject ?? '').trim() || 'Umum',
-    className: (document.getElementById('ai-param-class')?.value ?? st.className ?? '').trim() || 'Semua Kelas',
+    category: document.getElementById('ai-param-cat')?.value || st.category || 'LKPD / Bahan Ajar',
+    subject: (document.getElementById('ai-param-subj')?.value ?? st.subject ?? '').trim() || 'IPA',
+    className: (document.getElementById('ai-param-class')?.value ?? st.className ?? '').trim() || 'VII-A',
     duration: (document.getElementById('ai-param-duration')?.value ?? st.duration ?? '').trim() || '2 x 40 Menit',
     style: document.getElementById('ai-param-style')?.value || st.style || 'Otomatis',
     previousContent: isFollowUp ? st.generatedContent : '',
@@ -689,6 +980,17 @@ async function runAiMaterialGenerator(isFollowUp = false) {
       semester: appState.profile?.semester || 'Ganjil'
     }
   };
+
+  // Otomatis sesuaikan kategori jika prompt jelas meminta LKPD / RPP / Modul / Soal
+  if (!isFollowUp) {
+    const low = promptVal.toLowerCase();
+    const cats = getMaterialCategories();
+    if (/\blkpd\b|lembar kerja/i.test(low) && cats.includes('LKPD / Bahan Ajar')) payload.category = 'LKPD / Bahan Ajar';
+    else if (/\brpp\b/i.test(low) && cats.includes('RPP')) payload.category = 'RPP';
+    else if (/modul ajar/i.test(low) && cats.includes('Modul Ajar')) payload.category = 'Modul Ajar';
+    else if (/\bslide\b|presentasi|poster/i.test(low) && cats.includes('Media / Presentasi')) payload.category = 'Media / Presentasi';
+    else if (/kisi-kisi|soal/i.test(low) && !/modul|rpp|lkpd/i.test(low) && cats.includes('Kisi-Kisi & Soal')) payload.category = 'Kisi-Kisi & Soal';
+  }
 
   st.category = payload.category;
   st.subject = payload.subject;
@@ -704,7 +1006,6 @@ async function runAiMaterialGenerator(isFollowUp = false) {
     const localCfg = getAiClientConfig();
     const srv = await checkAiServerAvailability();
 
-    // 1. Jalur Utama: Server AI Vercel (terbaik & otomatis)
     if (srv && srv.configured) {
       try {
         result = await callVercelAiEndpoint(payload);
@@ -713,33 +1014,36 @@ async function runAiMaterialGenerator(isFollowUp = false) {
       }
     }
 
-    // 2. Jalur Kedua: API Key pribadi guru (Gemini / OpenAI / Groq / OpenRouter)
     if (!result && localCfg.apiKey) {
       try {
         result = await callDirectAiProvider(localCfg, payload, intent);
       } catch (directErr) {
-        showToast(`Koneksi ${localCfg.provider.toUpperCase()} gagal: ${directErr.message}. Menggunakan Mode AI Cepat.`, 'warning');
+        showToast(`Koneksi ${localCfg.provider.toUpperCase()} gagal: ${directErr.message}. Menggunakan Studio Visual Cerdas.`, 'warning');
       }
     }
 
-    // 3. Jalur Ketiga: Smart Generator Cerdas + Generator Gambar AI (Flux AI + SVG Fallback)
     if (!result) {
-      result = await generateSmartMultimodalFallback(payload, intent);
+      result = await generateSmartMultimodalFallback(payload, intent, isFollowUp ? st.generatedImages : []);
     }
 
-    // Jika guru meminta gambar (mode image / doc_image / follow-up minta gambar) tapi belum ada gambar, buatkan otomatis!
+    let finalContent = result.content || '';
     let finalImages = Array.isArray(result.images) ? [...result.images] : [];
-    if (isFollowUp && st.generatedImages.length > 0 && finalImages.length === 0) {
-      finalImages = [...st.generatedImages];
+    if (isFollowUp && st.generatedImages.length > 0) {
+      const existingIds = new Set(finalImages.map(x => x.id));
+      st.generatedImages.forEach(oldImg => {
+        if (!existingIds.has(oldImg.id)) finalImages.unshift(oldImg);
+      });
     }
+
+    // Jika guru meminta gambar namun hasil belum menyertakan gambar, buatkan & tanamkan langsung di dalam isi dokumen!
     if (intent.wantImage && finalImages.length === 0) {
       const topic = inferTopicFromPrompt(activeText || promptVal, payload.subject);
       const visPrompt = buildEducationalImagePrompt(activeText || promptVal, topic, payload.subject, payload.className);
       const imgObj = await createAiImageObject(visPrompt, `Ilustrasi: ${topic}`, payload.aspectRatio, localCfg, srv);
       finalImages.push(imgObj);
+      finalContent = `${finalContent}\n\n## Ilustrasi Visual Materi\n![${imgObj.caption}](ai-img://${imgObj.id})`;
     }
 
-    // Pastikan setiap gambar punya fallback SVG anti-rusak
     finalImages = finalImages.map((img, i) => ({
       ...img,
       id: img.id || `img_${Date.now()}_${i}`,
@@ -747,7 +1051,7 @@ async function runAiMaterialGenerator(isFollowUp = false) {
     }));
 
     st.generatedTitle = result.title;
-    st.generatedContent = result.content;
+    st.generatedContent = finalContent;
     st.generatedImages = finalImages;
     st.generatedMeta = {
       engine: result.engine,
@@ -770,8 +1074,8 @@ async function runAiMaterialGenerator(isFollowUp = false) {
 
     showToast(
       isFollowUp
-        ? 'Perangkat ajar berhasil disempurnakan!'
-        : `Berhasil dibuat${finalImages.length > 0 ? ` (${finalImages.length} gambar AI)` : ''} — ${result.engine}`,
+        ? 'Lembar perangkat ajar berhasil disempurnakan!'
+        : `Berhasil dirancang${finalImages.length > 0 ? ` (${finalImages.length} gambar tertanam di dalam file)` : ''} — ${result.engine}`,
       'success'
     );
   } catch (err) {
@@ -783,10 +1087,10 @@ async function runAiMaterialGenerator(isFollowUp = false) {
 }
 
 /* ============================================================================
-   PEMBUATAN GAMBAR AI (GEMINI IMAGE -> OPENAI IMAGE -> FLUX AI -> SVG FALLBACK)
+   PEMBUATAN GAMBAR AI INLINE (GEMINI IMAGE -> OPENAI IMAGE -> FLUX AI -> SVG)
    ============================================================================ */
 function buildEducationalImagePrompt(rawPrompt, topic, subject, className) {
-  return `High-quality educational classroom illustration about "${rawPrompt}" (topic: ${topic}, subject: ${subject}, level: ${className}). Clean modern textbook diagram and colorful vector-inspired artwork, friendly inviting educational aesthetic, clear visual storytelling, crisp lighting, rich details, balanced composition, no garbled text or watermarks`;
+  return `Charming colorful educational textbook worksheet illustration about "${rawPrompt}" (topic: ${topic}, subject: ${subject}, grade: ${className}). Clean bright white/soft pastel background, crisp modern cartoon-vector art style suitable for Indonesian school LKPD worksheet, friendly engaging details, no garbled text or watermarks`;
 }
 
 function buildPollinationsFluxUrl(visualPrompt, aspectRatio = '16:9', seed = null) {
@@ -800,7 +1104,6 @@ async function createAiImageObject(visualPrompt, caption, aspectRatio = '16:9', 
   const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const cfg = localCfg || getAiClientConfig();
 
-  // 1. Jika Server Vercel aktif, panggil /api/ai-perangkat action:'image'
   if (srv && srv.configured && typeof fetch === 'function') {
     try {
       const res = await fetch('/api/ai-perangkat', {
@@ -815,7 +1118,6 @@ async function createAiImageObject(visualPrompt, caption, aspectRatio = '16:9', 
     } catch (e) {}
   }
 
-  // 2. Jika guru punya Gemini API Key pribadi -> Gemini Native Image Generation
   if (cfg.apiKey && cfg.provider === 'gemini' && typeof fetch === 'function') {
     for (const m of ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation']) {
       try {
@@ -834,43 +1136,26 @@ async function createAiImageObject(visualPrompt, caption, aspectRatio = '16:9', 
           const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
           if (imgPart) {
             const mime = imgPart.inlineData.mimeType || 'image/png';
-            return {
-              id,
-              caption,
-              prompt: visualPrompt,
-              url: `data:${mime};base64,${imgPart.inlineData.data}`,
-              engine: `Gemini Image (${m})`
-            };
+            return { id, caption, prompt: visualPrompt, url: `data:${mime};base64,${imgPart.inlineData.data}`, engine: `Gemini Image (${m})` };
           }
         }
       } catch (e) {}
     }
   }
 
-  // 3. Jika guru punya OpenAI API Key pribadi -> OpenAI Image
   if (cfg.apiKey && cfg.provider === 'openai' && typeof fetch === 'function') {
     try {
       const res = await fetch('https://api.openai.com/v1/images/generations', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.apiKey}`
-        },
-        body: JSON.stringify({
-          model: 'dall-e-3',
-          prompt: visualPrompt,
-          size: aspectRatio === '1:1' ? '1024x1024' : '1792x1024'
-        })
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify({ model: 'dall-e-3', prompt: visualPrompt, size: aspectRatio === '1:1' ? '1024x1024' : '1792x1024' })
       });
       const data = await res.json().catch(() => ({}));
       const imgUrl = data?.data?.[0]?.url;
-      if (res.ok && imgUrl) {
-        return { id, caption, prompt: visualPrompt, url: imgUrl, engine: 'OpenAI DALL-E 3' };
-      }
+      if (res.ok && imgUrl) return { id, caption, prompt: visualPrompt, url: imgUrl, engine: 'OpenAI DALL-E 3' };
     } catch (e) {}
   }
 
-  // 4. Generator Gambar AI Gratis Berkualitas Tinggi (Flux AI via Pollinations)
   return {
     id,
     caption,
@@ -880,56 +1165,46 @@ async function createAiImageObject(visualPrompt, caption, aspectRatio = '16:9', 
   };
 }
 
-/* Fallback Poster/Infografis Edukasi SVG Berkualitas Tinggi jika jaringan gambar eksternal terblokir */
 function buildEducationalFallbackSvgDataUri(titleText, subject, className, detailText = '') {
   const safeTitle = escapeXml(String(titleText || 'Ilustrasi Pembelajaran').slice(0, 56));
-  const safeSubj = escapeXml(String(subject || 'Pendidikan').slice(0, 32));
-  const safeCls = escapeXml(String(className || 'Kelas').slice(0, 24));
-  const safeDetail = escapeXml(String(detailText || '').replace(/\s+/g, ' ').slice(0, 95));
-  const school = escapeXml((appState?.profile?.schoolName || 'Aplikasi Administrasi Guru').slice(0, 48));
+  const safeSubj = escapeXml(String(subject || 'Pendidikan').slice(0, 28));
+  const safeCls = escapeXml(String(className || 'Kelas').slice(0, 20));
+  const safeDetail = escapeXml(String(detailText || '').replace(/\s+/g, ' ').slice(0, 90));
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="720" viewBox="0 0 1152 720">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f766e"/>
-      <stop offset="55%" stop-color="#0d9488"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
-    </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
-      <stop offset="100%" stop-color="#f0fdfa" stop-opacity="0.96"/>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="50%" stop-color="#f0fdfa"/>
+      <stop offset="100%" stop-color="#fef3c7"/>
     </linearGradient>
   </defs>
-  <rect width="1152" height="720" fill="url(#bg)"/>
-  <circle cx="130" cy="110" r="140" fill="#ffffff" fill-opacity="0.08"/>
-  <circle cx="1040" cy="610" r="190" fill="#ffffff" fill-opacity="0.09"/>
-  <circle cx="960" cy="130" r="75" fill="#fde68a" fill-opacity="0.22"/>
-  <rect x="64" y="56" width="1024" height="608" rx="30" fill="url(#card)"/>
-  <rect x="108" y="100" width="240" height="40" rx="20" fill="#ccfbf1"/>
-  <text x="228" y="126" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#0f766e">${safeSubj} • ${safeCls}</text>
-  <text x="108" y="210" font-family="system-ui, -apple-system, sans-serif" font-size="40" font-weight="800" fill="#0f172a">${safeTitle}</text>
-  <text x="108" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="19" fill="#475569">${safeDetail}</text>
-  <g transform="translate(108, 305)">
-    <rect x="0" y="0" width="290" height="225" rx="20" fill="#ecfdf5" stroke="#99f6e4" stroke-width="2"/>
-    <circle cx="52" cy="54" r="24" fill="#0f766e"/>
-    <text x="52" y="61" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="800" fill="#fff">1</text>
-    <text x="28" y="118" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Amati &amp; Pahami</text>
-    <text x="28" y="150" font-family="system-ui, sans-serif" font-size="16" fill="#475569">Eksplorasi konsep inti</text>
-    <text x="28" y="176" font-family="system-ui, sans-serif" font-size="16" fill="#475569">melalui contoh nyata.</text>
-    <rect x="322" y="0" width="290" height="225" rx="20" fill="#eff6ff" stroke="#bfdbfe" stroke-width="2"/>
-    <circle cx="374" cy="54" r="24" fill="#2563eb"/>
-    <text x="374" y="61" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="800" fill="#fff">2</text>
-    <text x="350" y="118" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Diskusi &amp; Analisis</text>
-    <text x="350" y="150" font-family="system-ui, sans-serif" font-size="16" fill="#475569">Kolaborasi kelompok</text>
-    <text x="350" y="176" font-family="system-ui, sans-serif" font-size="16" fill="#475569">memecahkan tantangan.</text>
-    <rect x="644" y="0" width="290" height="225" rx="20" fill="#fef3c7" stroke="#fde68a" stroke-width="2"/>
-    <circle cx="696" cy="54" r="24" fill="#d97706"/>
-    <text x="696" y="61" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="800" fill="#fff">3</text>
-    <text x="672" y="118" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Karya &amp; Refleksi</text>
-    <text x="672" y="150" font-family="system-ui, sans-serif" font-size="16" fill="#475569">Presentasikan solusi</text>
-    <text x="672" y="176" font-family="system-ui, sans-serif" font-size="16" fill="#475569">dan simpulkan manfaat.</text>
+  <rect width="960" height="540" rx="24" fill="url(#sky)"/>
+  <circle cx="95" cy="95" r="70" fill="#bae6fd" opacity="0.5"/>
+  <circle cx="870" cy="450" r="95" fill="#fde68a" opacity="0.5"/>
+  <rect x="44" y="38" width="872" height="464" rx="22" fill="#ffffff" stroke="#93c5fd" stroke-width="3"/>
+  <rect x="78" y="72" width="220" height="36" rx="18" fill="#1e3a8a"/>
+  <text x="188" y="96" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${safeSubj} • ${safeCls}</text>
+  <text x="78" y="160" font-family="system-ui, sans-serif" font-size="34" font-weight="800" fill="#0f172a">${safeTitle}</text>
+  <text x="78" y="196" font-family="system-ui, sans-serif" font-size="16" fill="#475569">${safeDetail}</text>
+  <g transform="translate(78, 232)">
+    <rect x="0" y="0" width="246" height="196" rx="18" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+    <circle cx="123" cy="56" r="28" fill="#1e3a8a"/>
+    <text x="123" y="65" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="800" fill="#fff">1</text>
+    <text x="123" y="118" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#1e3a8a">Amati &amp; Kenali</text>
+    <text x="123" y="148" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#475569">Identifikasi konsep utama</text>
+    <rect x="279" y="0" width="246" height="196" rx="18" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
+    <circle cx="402" cy="56" r="28" fill="#0f766e"/>
+    <text x="402" y="65" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="800" fill="#fff">2</text>
+    <text x="402" y="118" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#0f766e">Uji &amp; Diskusikan</text>
+    <text x="402" y="148" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#475569">Eksplorasi &amp; kolaborasi</text>
+    <rect x="558" y="0" width="246" height="196" rx="18" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/>
+    <circle cx="681" cy="56" r="28" fill="#d97706"/>
+    <text x="681" y="65" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="800" fill="#fff">3</text>
+    <text x="681" y="118" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#b45309">Simpulkan Hasil</text>
+    <text x="681" y="148" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#475569">Sajikan karya &amp; refleksi</text>
   </g>
-  <text x="108" y="615" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#64748b">${school} • Media Visual Pembelajaran</text>
+  <path d="M326 330h28M605 330h28" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
 </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -949,7 +1224,7 @@ function handleAiImageFallback(imgEl, idx) {
   imgEl.dataset.fallbackApplied = '1';
   const fallback = item.fallbackSvg || buildEducationalFallbackSvgDataUri(item.caption, window.aiMaterialsState.subject, window.aiMaterialsState.className, item.prompt);
   item.url = fallback;
-  item.engine = 'Visual Infografis Edukasi';
+  item.engine = 'Visual Edukasi SVG';
   imgEl.src = fallback;
 }
 
@@ -965,9 +1240,10 @@ async function regenerateAiImage(idx) {
     const nextImg = await createAiImageObject(target.prompt, target.caption, st.aspectRatio || '16:9', localCfg, srv);
     st.generatedImages[idx] = {
       ...nextImg,
+      id: target.id, // pertahankan ID agar posisi inline ![Caption](ai-img://id) tetap sinkron!
       fallbackSvg: target.fallbackSvg
     };
-    showToast('Variasi gambar AI baru berhasil dibuat!', 'success');
+    showToast('Variasi gambar baru berhasil diperbarui di dalam dokumen!', 'success');
   } catch (err) {
     showToast('Gagal membuat variasi gambar baru.', 'error');
   } finally {
@@ -1067,18 +1343,17 @@ function buildDirectAiUserPrompt(payload, intent) {
     `Alokasi Waktu: ${payload.duration}`,
     payload.style && payload.style !== 'Otomatis' ? `Pendekatan / Model: ${payload.style}` : '',
     payload.profile?.teacherName ? `Nama Guru: ${payload.profile.teacherName}` : '',
-    payload.profile?.schoolName ? `Sekolah: ${payload.profile.schoolName}` : '',
-    payload.profile?.academicYear ? `Tahun Ajaran: ${payload.profile.academicYear} (Semester ${payload.profile.semester || 'Ganjil'})` : ''
+    payload.profile?.schoolName ? `Sekolah: ${payload.profile.schoolName}` : ''
   ].filter(Boolean);
 
   const imgHint = intent.wantImage
-    ? '\nWAJIB sertakan 1–2 penanda [GAMBAR: deskripsi visual rinci dalam Bahasa Inggris untuk gambar edukasi | Keterangan singkat Bahasa Indonesia].'
+    ? '\nWAJIB: Sisipkan 1–2 penanda [GAMBAR: deskripsi visual edukasi sangat detail dalam Bahasa Inggris | Keterangan singkat Bahasa Indonesia] LANGSUNG DI DALAM BAGIAN DOKUMEN yang relevan.'
     : '';
 
   if (payload.previousContent && payload.followUpInstruction) {
-    return `KONTEKS IDENTITAS:\n${lines.join('\n')}\n\nDOKUMEN SEBELUMNYA:\n${payload.previousContent}\n\nINSTRUKSI REVISI GURU:\n${payload.followUpInstruction}${imgHint}\n\nTulis ulang dokumen lengkap yang sudah disempurnakan mulai dari judul "# ...".`;
+    return `KONTEKS:\n${lines.join('\n')}\n\nDOKUMEN SEBELUMNYA:\n${payload.previousContent}\n\nINSTRUKSI REVISI GURU:\n${payload.followUpInstruction}${imgHint}\n\nTulis ulang dokumen lengkap mulai dari "# ...".`;
   }
-  return `KONTEKS IDENTITAS:\n${lines.join('\n')}\n\nPROMPT GURU:\n${payload.prompt}${imgHint}\n\nSusun hasil terbaik, lengkap, akurat, menarik, dan siap pakai.`;
+  return `KONTEKS:\n${lines.join('\n')}\n\nPROMPT GURU:\n${payload.prompt}${imgHint}\n\nSusun hasil visual terbaik bergaya LKPD/Modul modern siap cetak.`;
 }
 
 async function callDirectAiProvider(cfg, payload, intent) {
@@ -1115,10 +1390,7 @@ async function callDirectAiProvider(cfg, payload, intent) {
     const model = cfg.model || target.model;
     const res = await fetch(target.url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
       body: JSON.stringify({
         model,
         temperature: 0.7,
@@ -1137,18 +1409,18 @@ async function callDirectAiProvider(cfg, payload, intent) {
 
   if (!content) throw new Error('Respons AI kosong.');
 
-  // Parse penanda [GAMBAR: ... | ...] dan buat gambarnya
+  // Ganti penanda [GAMBAR: prompt | caption] SECARA INLINE dengan ![Caption](ai-img://id)
   const images = [];
   const rx = /\[GAMBAR:\s*([^|\]]+?)(?:\s*\|\s*([^\]]+))?\]/gi;
   let m;
   const found = [];
-  while ((m = rx.exec(content)) !== null && found.length < 2) {
+  while ((m = rx.exec(content)) !== null && found.length < 3) {
     found.push({ full: m[0], visualPrompt: m[1].trim(), caption: (m[2] || 'Ilustrasi Pembelajaran').trim() });
   }
   for (const f of found) {
     const imgObj = await createAiImageObject(f.visualPrompt, f.caption, payload.aspectRatio || '16:9', cfg, null);
     images.push(imgObj);
-    content = content.replace(f.full, '').replace(/\n{3,}/g, '\n\n');
+    content = content.replace(f.full, `\n![${f.caption}](ai-img://${imgObj.id})\n`);
   }
 
   return {
@@ -1167,22 +1439,23 @@ function extractAiDocTitle(md, fallback) {
 }
 
 /* ============================================================================
-   SMART GENERATOR MULTIMODAL (FALLBACK CERDAS & LENGKAP TANPA API KEY)
-   Menyesuaikan format dengan jenis permintaan guru: Gambar/Poster, Slide,
-   Soal PG A-D, LKPD, ATP, Prota/Promes, RPP, Modul Ajar, dll.
+   SMART VISUAL GENERATOR (LKPD BERGAMBAR, MODUL, SLIDE, SOAL — TANPA API KEY)
+   Menghasilkan struktur LKPD visual A/B/C/D/E + bagan + ceklis + garis isian
+   + gambar ilustrasi AI tertanam langsung di dalam bagian dokumen!
    ============================================================================ */
 function inferTopicFromPrompt(prompt, subject) {
   const clean = String(prompt || '').replace(/\s+/g, ' ').trim();
   const patterns = [
-    /(?:materi|topik|tema|bab|tentang|mengenai|ilustrasi|gambar|poster)\s+([^.,;\n()]{3,85})/i,
-    /(?:modul ajar|rpp|lkpd|soal|slide|presentasi|atp|silabus|prota|promes)\s+(?:kurikulum\s+merdeka\s+)?(?:untuk\s+)?(?:mata pelajaran\s+)?([^.,;\n()]{3,85})/i
+    /(?:bab\s*\d+\s*[-–:]?\s*)([^.,;\n()]{4,85})/i,
+    /(?:materi|topik|tema|tentang|mengenai|ilustrasi|gambar|poster)\s+([^.,;\n()]{3,85})/i,
+    /(?:lkpd|modul ajar|rpp|soal|slide|presentasi|atp|silabus|prota|promes)\s+(?:kurikulum\s+merdeka\s+)?(?:untuk\s+)?(?:mata pelajaran\s+)?([^.,;\n()]{3,85})/i
   ];
   for (const rx of patterns) {
     const m = clean.match(rx);
     if (m && m[1]) {
       const candidate = m[1]
-        .replace(/^(kurikulum\s+merdeka|kurikulum\s+2013|ringkas|lengkap|interaktif|menarik|edukasi|yang\s+cerah)\s*/i, '')
-        .replace(/\s+(dengan|yang|untuk|kelas|fase|lengkap|lengkapi|sertakan|namun|sangat|agar).*$/i, '')
+        .replace(/^(kurikulum\s+merdeka|kurikulum\s+2013|ringkas|lengkap|interaktif|menarik|edukasi|yang\s+cerah|yang\s+sangat\s+menarik)\s*/i, '')
+        .replace(/\s+(dengan|yang|untuk|kelas|fase|lengkap|lengkapi|sertakan|masukkan|namun|sangat|agar|di\s+dalam).*$/i, '')
         .trim();
       if (candidate.length >= 3 && !/^(yang|untuk|dan|di|ke|dari|ini|itu)$/i.test(candidate)) {
         return candidate;
@@ -1192,225 +1465,241 @@ function inferTopicFromPrompt(prompt, subject) {
   return `Pembelajaran ${subject}`;
 }
 
-function inferPhaseFromClass(cls) {
-  const s = String(cls || '').toUpperCase();
-  if (/FASE\s*[A-F]/.test(s)) return s.match(/FASE\s*[A-F]/)[0];
-  if (/\b(1|2|I|II)\b/.test(s) && /SD/i.test(s)) return 'Fase A';
-  if (/\b(3|4|III|IV)\b/.test(s)) return 'Fase B';
-  if (/\b(5|6|V|VI)\b/.test(s)) return 'Fase C';
-  if (/\b(7|8|9|VII|VIII|IX)\b/.test(s)) return 'Fase D';
-  if (/\b(10|X)\b/.test(s)) return 'Fase E';
-  if (/\b(11|12|XI|XII)\b/.test(s)) return 'Fase F';
-  return 'Sesuai Jenjang';
-}
-
-async function generateSmartMultimodalFallback(payload, intent) {
+async function generateSmartMultimodalFallback(payload, intent, existingImages = []) {
   const prompt = String(payload.prompt || '').trim();
   const followUp = String(payload.followUpInstruction || '').trim();
-  const cat = payload.category || 'Modul Ajar';
-  const subj = payload.subject || 'Mata Pelajaran';
-  const cls = payload.className || 'Semua Kelas';
-  const phase = inferPhaseFromClass(cls);
-  const duration = payload.duration || '2 x 40 Menit (1 Pertemuan)';
-  const p = payload.profile || {};
-  const teacher = p.teacherName || 'Guru Mata Pelajaran';
-  const school = p.schoolName || 'Satuan Pendidikan';
-  const year = p.academicYear || '2026/2027';
-  const sem = p.semester || 'Ganjil';
-
+  const cat = payload.category || 'LKPD / Bahan Ajar';
+  const subj = payload.subject || 'IPA';
+  const cls = payload.className || 'VII-A';
+  const duration = payload.duration || '2 x 40 Menit';
   const combinedIntent = `${prompt} ${followUp}`.toLowerCase();
   const topic = inferTopicFromPrompt(prompt, subj);
   const images = [];
 
-  // Jika meminta gambar (mode image / doc_image / revisi minta gambar)
-  if (intent.wantImage) {
-    const imgPromptSource = followUp && /gambar|ilustrasi|poster|visual/i.test(followUp)
-      ? `${followUp} — ${topic}`
-      : (prompt || topic);
-    const visualPrompt = buildEducationalImagePrompt(imgPromptSource, topic, subj, cls);
-    const imgObj = await createAiImageObject(visualPrompt, `Ilustrasi Visual: ${topic}`, payload.aspectRatio || '16:9', null, null);
-    images.push(imgObj);
-  }
-
   // Mode Fokus Gambar / Poster Edukasi
   if (intent.mode === 'image' && !payload.previousContent) {
+    const visPrompt = buildEducationalImagePrompt(prompt || topic, topic, subj, cls);
+    const imgObj = await createAiImageObject(visPrompt, `Ilustrasi Visual: ${topic}`, payload.aspectRatio || '16:9', null, null);
+    images.push(imgObj);
+
     const title = `Visual Edukasi — ${topic}`;
     const content = `# ${title}
 
-## Deskripsi & Manfaat Media Visual
-- **Topik Visual:** ${topic} (${subj} — ${cls})
-- **Tujuan Penggunaan:** Mempermudah peserta didik memahami konsep **${topic}** secara visual, konkret, dan menyenangkan di kelas maupun pada slide/LKPD.
-- **Saran Pemanfaatan Guru:**
-  1. Tampilkan gambar di layar proyektor atau cetak pada lembar LKPD siswa.
-  2. Ajukan pertanyaan pemantik: *"Bagian apa yang paling menarik perhatian kalian pada gambar ini, dan apa hubungannya dengan ${topic}?"*
-  3. Minta siswa menjelaskan ulang alur/makna gambar dengan bahasa mereka sendiri secara berpasangan.`;
+## Tujuan Pembelajaran
+- Mengamati dan memahami konsep inti **${topic}** melalui media gambar visual.
+- Mengaitkan ilustrasi pembelajaran dengan contoh nyata di lingkungan sekitar.
+
+## A. Ilustrasi Visual Utama
+![${imgObj.caption}](ai-img://${imgObj.id})
+
+## B. Panduan Diskusi Kelas (Guru & Siswa)
+[TUGAS: Aktivitas Pengamatan Visual]
+1. Amati gambar ilustrasi **${topic}** di atas bersama teman sebangkumu selama 2 menit.
+2. Tuliskan 3 hal penting yang kamu temukan dari gambar tersebut!
+[GARIS: 3]
+
+## C. Ceklis Pemahaman Siswa
+- [ ] Saya dapat menjelaskan konsep utama pada gambar **${topic}**
+- [ ] Saya dapat menyebutkan contoh nyata **${topic}** dalam kehidupan sehari-hari
+- [ ] Saya siap mempresentasikan hasil pengamatan di depan kelas`;
+
+    return { title, content, images, engine: 'Studio AI Visual', model: 'flux-visual-v3', isLiveAi: false };
+  }
+
+  // Revisi lanjutan di Studio Cerdas
+  if (payload.previousContent && followUp) {
+    let updated = payload.previousContent.trim();
+    const additions = [];
+    if (/gambar|ilustrasi|poster|visual/i.test(followUp)) {
+      const visPrompt = buildEducationalImagePrompt(`${followUp} — ${topic}`, topic, subj, cls);
+      const imgObj = await createAiImageObject(visPrompt, `Ilustrasi: ${inferTopicFromPrompt(followUp, topic)}`, payload.aspectRatio || '16:9', null, null);
+      images.push(imgObj);
+      additions.push(`## Ilustrasi Pendukung Materi\n![${imgObj.caption}](ai-img://${imgObj.id})\nPerhatikan gambar di atas, lalu diskusikan hubungannya dengan materi **${topic}**!\n[GARIS: 2]`);
+    }
+    if (/bagan|peta konsep|mind\s*map/i.test(followUp)) {
+      additions.push(`## Bagan / Peta Konsep Isian\nLengkapilah bagan konsep **${topic}** berikut ini!\n[BAGAN: ${topic} | .................... | .................... | .................... | .................... | .................... | ....................]`);
+    }
+    if (/soal|hots|pilihan ganda|pg\b|uraian|kuis|evaluasi/i.test(followUp)) {
+      additions.push(buildSmartHotsSection(topic, subj, followUp));
+    }
+    if (/ceklis|urutkan|langkah/i.test(followUp)) {
+      additions.push(`## Daftar Ceklis & Urutan Langkah\nBerilah tanda centang (✓) pada pernyataan yang tepat terkait **${topic}**:\n- [ ] Mengamati permasalahan nyata secara teliti\n- [ ] Merumuskan pertanyaan dan dugaan sementara\n- [ ] Melakukan eksplorasi / percobaan sesuai petunjuk\n- [ ] Mencatat data dan menarik kesimpulan secara jujur`);
+    }
+    if (/rubrik|penilaian|skor/i.test(followUp)) {
+      additions.push(buildSmartRubricSection(topic));
+    }
+    if (additions.length === 0) {
+      additions.push(`## Catatan Tambahan Sesuai Permintaan Guru\n- **Fokus Revisi:** ${followUp}\n- Materi **${topic}** (${subj} — ${cls}) telah diperkaya agar lebih menarik dan operasional di kelas.`);
+    }
+    updated = `${updated}\n\n${additions.join('\n\n')}`;
+    return {
+      title: extractAiDocTitle(updated, `${cat} — ${topic}`),
+      content: updated,
+      images,
+      engine: 'Studio AI Visual',
+      model: 'smart-visual-v3',
+      isLiveAi: false
+    };
+  }
+
+  // Tentukan jenis dokumen visual yang diminta
+  const isLkpd = /\blkpd\b|lembar kerja/i.test(combinedIntent) || /lkpd/i.test(cat);
+  const isSlide = /\b(slide|presentasi|powerpoint|ppt)\b/i.test(combinedIntent);
+  const isSoalOnly = (/\b(soal|kisi-kisi|ulangan|ujian|pilihan ganda)\b/i.test(combinedIntent) || /soal|kisi/i.test(cat)) && !/\b(modul ajar|rpp|lkpd)\b/i.test(combinedIntent);
+
+  // Siapkan gambar inline jika diminta (atau jika LKPD/Modul + Gambar)
+  let img1 = null;
+  let img2 = null;
+  if (intent.wantImage) {
+    const p1 = buildEducationalImagePrompt(`Visual educational diagram and steps of ${topic} for ${subj} ${cls}`, topic, subj, cls);
+    img1 = await createAiImageObject(p1, `Ilustrasi Proses & Konsep ${topic}`, payload.aspectRatio || '16:9', null, null);
+    images.push(img1);
+
+    if (isLkpd || /modul/i.test(combinedIntent)) {
+      const p2 = buildEducationalImagePrompt(`Classroom tools, practical objects, or real-life examples of ${topic} in ${subj} for students`, topic, subj, cls);
+      img2 = await createAiImageObject(p2, `Contoh Nyata & Pengamatan ${topic}`, payload.aspectRatio || '16:9', null, null);
+      images.push(img2);
+    }
+  }
+
+  if (isLkpd) {
+    const title = `LKPD — ${topic}`;
+    const content = `# ${title}
+
+## Tujuan Pembelajaran
+- Memahami konsep inti dan unsur-unsur penting pada materi **${topic}**.
+- Mengurutkan langkah kerja/proses terkait **${topic}** dengan tepat.
+- Menganalisis contoh pengamatan dan penerapannya dalam kehidupan sehari-hari.
+- Menyelesaikan latihan soal secara teliti, mandiri, dan jujur.
+
+## A. Pengertian & Konsep Dasar
+**${topic}** merupakan salah satu konsep penting dalam pelajaran **${subj}** yang dipelajari melalui pengamatan, penalaran, dan penerapan nyata di sekitar kita.
+[TUGAS: Tugas 1]
+Tuliskan menurut pendapatmu sendiri, apa yang dimaksud dengan **${topic}** dan berikan 1 contohnya dalam kehidupan sehari-hari!
+[GARIS: 3]
+
+## B. Peta Konsep / Cabang Materi
+**${topic}** memiliki beberapa unsur atau bagian penting. Lengkapilah bagan berikut dengan teliti!
+[BAGAN: ${topic.slice(0, 24)} | .................... | .................... | .................... | .................... | .................... | ....................]
+
+## C. Urutan Langkah & Eksplorasi
+Urutkan atau beri tanda centang (✓) pada langkah-langkah utama memahami **${topic}** berikut ini:
+- [ ] Mengamati fenomena atau contoh nyata di lingkungan sekitar
+- [ ] Merumuskan pertanyaan kunci terkait ${topic}
+- [ ] Menyusun dugaan awal (hipotesis) bersama kelompok
+- [ ] Melakukan eksplorasi / percobaan dengan teliti
+- [ ] Mengumpulkan data dan mencatat hasil pengamatan
+- [ ] Menarik kesimpulan dan mempresentasikan hasil belajar
+${img1 ? `\n![${img1.caption}](ai-img://${img1.id})` : ''}
+
+## D. Pengamatan & Tabel Analisis
+Perhatikan contoh/objek terkait **${topic}** berikut ini, lalu lengkapi tabel pengamatan dengan benar!
+${img2 ? `![${img2.caption}](ai-img://${img2.id})\n` : ''}| No | Objek / Contoh Pengamatan | Ciri Utama | Fungsi / Manfaat |
+| :---: | :--- | :--- | :--- |
+| 1 | Contoh 1 (${topic}) | ........................... | ........................... |
+| 2 | Contoh 2 (${topic}) | ........................... | ........................... |
+| 3 | Contoh 3 (${topic}) | ........................... | ........................... |
+
+## E. Sikap Ilmiah & Keselamatan Belajar
+Berilah tanda centang (✓) pada pernyataan yang mencerminkan sikap belajar yang baik dan aman:
+- [ ] Membaca petunjuk kerja dengan teliti sebelum memulai tugas
+- [ ] Bekerja sama dan menghargai pendapat teman sekelompok
+- [ ] Menjaga kebersihan dan kerapian alat/bahan belajar
+- [ ] Mencatat hasil pengamatan secara jujur apa adanya
+
+## F. Latihan Penguatan & Refleksi
+[TUGAS: Tugas Akhir]
+1. Sebutkan 3 hal utama yang harus diperhatikan saat mempelajari **${topic}**!
+[GARIS: 3]
+2. Tuliskan kesimpulan singkat dari kegiatan LKPD hari ini!
+[GARIS: 2]`;
 
     return {
       title,
       content,
       images,
-      engine: 'AI Visual & Kurikulum',
-      model: 'flux-smart-v2',
+      engine: images.length > 0 ? 'Studio LKPD Visual + Gambar AI' : 'Studio LKPD Visual',
+      model: 'lkpd-visual-v3',
       isLiveAi: false
     };
   }
-
-  // Revisi lanjutan di Mode Cerdas
-  if (payload.previousContent && followUp) {
-    let updated = payload.previousContent.trim();
-    const additions = [];
-    if (/soal|hots|pilihan ganda|pg\b|uraian|kuis|evaluasi/i.test(followUp)) {
-      additions.push(buildSmartHotsSection(topic, subj, followUp));
-    }
-    if (/lkpd|lembar kerja|kelompok/i.test(followUp)) {
-      additions.push(buildSmartLkpdSection(topic, subj));
-    }
-    if (/ice\s*breaking|permainan|games|semangat/i.test(followUp)) {
-      additions.push(`## Tambahan Kegiatan Ice Breaking (5 Menit)\n- **Nama Aktivitas:** *Estafet Kata Kunci ${topic}*\n- **Aturan Main:** Guru menyebutkan 1 konsep inti **${topic}**, siswa bergantian menyebutkan 1 contoh nyata di sekitar mereka dalam 5 detik.\n- **Manfaat:** Membangun suasana kelas yang fokus, aktif, dan menggembirakan.`);
-    }
-    if (/rubrik|penilaian|skor/i.test(followUp)) {
-      additions.push(buildSmartRubricSection(topic));
-    }
-    if (/slide|presentasi/i.test(followUp)) {
-      additions.push(buildSmartSlideSection(topic, subj, cls));
-    }
-    if (additions.length === 0 && images.length === 0) {
-      additions.push(`## Catatan Penyempurnaan Sesuai Prompt Guru\n- **Instruksi:** ${followUp}\n- **Penyesuaian:** Struktur dan penjelasan materi **${topic}** (${subj} — ${cls}) telah disesuaikan agar lebih jelas, komunikatif, dan mudah langsung diterapkan.`);
-    }
-    if (additions.length > 0) {
-      updated = `${updated}\n\n---\n\n${additions.join('\n\n')}`;
-    }
-    return {
-      title: extractAiDocTitle(updated, `${cat} — ${topic}`),
-      content: updated,
-      images,
-      engine: 'AI Cerdas Kurikulum',
-      model: 'smart-kurikulum-v2',
-      isLiveAi: false
-    };
-  }
-
-  // Deteksi tipe dokumen khusus dari prompt
-  const isSlide = /\b(slide|presentasi|powerpoint|ppt)\b/i.test(combinedIntent);
-  const isProta = /prota|promes/i.test(cat) || /prota|promes/i.test(combinedIntent);
-  const isAtp = /atp|silabus/i.test(cat) || /atp|silabus/i.test(combinedIntent);
-  const isSoalOnly = (/\b(soal|kisi-kisi|ulangan|ujian|pilihan ganda)\b/i.test(combinedIntent) || /soal|kisi/i.test(cat)) && !/\b(modul ajar|rpp)\b/i.test(combinedIntent);
-
-  const title = isSlide
-    ? `Slide Presentasi — ${topic}`
-    : isSoalOnly
-      ? `Kisi-Kisi & Soal Evaluasi — ${topic}`
-      : `${cat} — ${topic}`;
-
-  const sections = [`# ${title}`];
-  sections.push(`## 1. Identitas Perangkat Ajar
-| Komponen | Keterangan |
-| :--- | :--- |
-| **Satuan Pendidikan** | ${school} |
-| **Guru Pengampu** | ${teacher} |
-| **Mata Pelajaran** | ${subj} |
-| **Jenjang / Kelas / Fase** | ${cls} (${phase}) |
-| **Semester / Tahun Ajaran** | ${sem} / ${year} |
-| **Materi / Topik Utama** | ${topic} |
-| **Alokasi Waktu** | ${duration} |`);
 
   if (isSlide) {
-    sections.push(buildSmartSlideSection(topic, subj, cls));
-  } else if (isSoalOnly) {
-    sections.push(buildSmartHotsSection(topic, subj, prompt));
-  } else if (isProta) {
-    sections.push(`## 2. Program Tahunan (Prota) — ${subj} (${cls})
-| No | Semester | Materi Pokok / Bab | Alokasi | Keterangan |
-| :---: | :---: | :--- | :---: | :--- |
-| 1 | Ganjil | Konsep Dasar ${topic} | 8 JP | Asesmen Awal & Formatif |
-| 2 | Ganjil | Penerapan & Studi Kasus ${topic} | 10 JP | LKPD & Proyek Kelompok |
-| 3 | Ganjil | Penilaian Tengah Semester (UTS) | 4 JP | Remedial & Pengayaan |
-| 4 | Genap | Pengayaan & Aplikasi Lanjutan ${subj} | 12 JP | Praktik & Presentasi |
-| 5 | Genap | Asesmen Sumatif Akhir (UAS) | 4 JP | Refleksi & Portofolio |`);
-  } else if (isAtp) {
-    sections.push(`## 2. Alur Tujuan Pembelajaran (ATP) — ${subj} (${cls})
-| No | Elemen | Tujuan Pembelajaran | Materi Pokok | JP | Profil Lulusan | Asesmen |
-| :---: | :--- | :--- | :--- | :---: | :--- | :--- |
-| 1 | Pemahaman | Menjelaskan konsep dasar **${topic}** secara tepat | Konsep ${topic} | 2 JP | Penalaran Kritis | Kuis Awal |
-| 2 | Penerapan | Memecahkan masalah kontekstual terkait **${topic}** | Aplikasi ${topic} | 4 JP | Kolaborasi, Kreatif | LKPD & Observasi |
-| 3 | Refleksi | Mempresentasikan solusi **${topic}** dengan runtut | Evaluasi ${topic} | 2 JP | Komunikasi | Rubrik & Sumatif |`);
-  } else {
-    let modelBelajar = payload.style && payload.style !== 'Otomatis' ? payload.style : 'Problem Based Learning (PBL) & Pembelajaran Mendalam';
-    if (/pjbl|proyek|project/i.test(combinedIntent)) modelBelajar = 'Project Based Learning (PjBL)';
-    else if (/discovery/i.test(combinedIntent)) modelBelajar = 'Discovery Learning';
-    else if (/diferensiasi/i.test(combinedIntent)) modelBelajar = 'Pembelajaran Berdiferensiasi';
+    const title = `Slide Presentasi — ${topic}`;
+    const content = `# ${title}
 
-    sections.push(`## 2. Tujuan Pembelajaran & Pemahaman Bermakna
-1. Peserta didik mampu menjelaskan konsep utama **${topic}** dengan bahasa sendiri secara akurat.
-2. Peserta didik mampu menganalisis dan memecahkan permasalahan nyata terkait **${topic}** melalui kerja kelompok.
-3. Peserta didik mampu mempresentasikan hasil karya/solusi **${topic}** dengan percaya diri.
+## Tujuan Pembelajaran
+- Menyajikan materi **${topic}** secara visual, ringkas, dan mudah diikuti seluruh siswa.
+- Mendorong partisipasi aktif kelas melalui pertanyaan pemantik dan kuis cepat.
 
-- **Pertanyaan Pemantik:** *Bagaimana ${topic} memengaruhi aktivitas kita sehari-hari, dan cara apa yang paling tepat untuk memanfaatkannya?*
-- **Dimensi Profil Lulusan:** Penalaran Kritis, Kolaborasi, Kreativitas, dan Kemandirian.`);
+## A. Ilustrasi Pembuka Slide
+${img1 ? `![${img1.caption}](ai-img://${img1.id})\n` : ''}Gunakan tampilan visual pembuka ini pada **Slide 1** untuk menarik perhatian siswa sebelum menjelaskan konsep inti **${topic}**.
 
-    sections.push(`## 3. Langkah Pembelajaran (${modelBelajar} • ${duration})
-### A. Pendahuluan (15 Menit)
-1. Salam, doa, cek kehadiran, dan pengkondisian suasana belajar yang positif.
-2. **Apersepsi & Ice Breaking (5 Menit):** Tanya jawab cepat / permainan *Tebak Kata Kunci* terkait **${topic}** untuk membangkitkan fokus siswa.
-3. Penyampaian tujuan pembelajaran dan alur aktivitas kelas hari ini.
+## B. Rancangan 8 Slide Presentasi Siap Tayang
+| Slide | Judul Slide | Poin Utama di Layar | Catatan Presenter (Guru) |
+| :---: | :--- | :--- | :--- |
+| **1** | **Sampul: ${topic}** | Judul utama, ${subj} (${cls}), ilustrasi visual pembuka | Ajak siswa menebak isi pelajaran dari gambar sampul. |
+| **2** | **Pertanyaan Pemantik** | 2 pertanyaan kontekstual dari keseharian siswa | Beri waktu 1 menit diskusi berpasangan (*Think-Pair-Share*). |
+| **3** | **Tujuan Belajar** | 3 target belajar singkat dengan ikon checklist | Sampaikan manfaat nyata materi bagi kehidupan siswa. |
+| **4** | **Konsep Inti** | Definisi ringkas + 3 kata kunci utama | Gunakan analogi sederhana agar cepat dipahami. |
+| **5** | **Peta Konsep & Contoh** | Bagan alur + contoh langkah penyelesaian | Libatkan siswa menjawab langkah selanjutnya. |
+| **6** | **Tantangan Kelompok** | 1 kasus nyata + timer diskusi 10 menit | Keliling mendampingi kelompok yang perlu bantuan. |
+| **7** | **Kuis Cepat Interaktif** | 3 soal pilihan A/B/C/D untuk cek pemahaman | Ajak siswa menjawab serentak dengan acungan jari. |
+| **8** | **Kesimpulan & Refleksi** | 3 poin rangkuman + kalimat motivasi penutup | Minta 2 siswa menyimpulkan dengan bahasa sendiri. |`;
 
-### B. Kegiatan Inti (50 Menit)
-1. **Orientasi Masalah / Visual:** Guru menampilkan stimulus masalah (atau ilustrasi visual) mengenai **${topic}** lalu memancing rasa ingin tahu siswa.
-2. **Eksplorasi & Diskusi Kelompok:** Siswa dalam kelompok heterogen (3–4 orang) mengerjakan LKPD bertahap (dasar → analisis → HOTS).
-3. **Pendampingan Terdiferensiasi:** Guru memberi *scaffolding* bagi kelompok yang memerlukan bantuan dan tantangan ekstra bagi kelompok mahir.
-4. **Presentasi & Penguatan:** Perwakilan kelompok memaparkan hasil diskusi; guru menegaskan konsep kunci dan meluruskan miskonsepsi.
-
-### C. Penutup & Refleksi (15 Menit)
-1. Siswa bersama guru merangkum 3 poin inti materi **${topic}**.
-2. Refleksi singkat (*1 hal yang sudah dipahami & 1 hal yang ingin diperdalam*) dan asesmen formatif singkat.`);
-
-    if (/lkpd|lembar kerja/i.test(combinedIntent) || /lkpd/i.test(cat)) {
-      sections.push(buildSmartLkpdSection(topic, subj));
-    }
-    if (/soal|hots|pilihan ganda|pg\b|kisi|evaluasi/i.test(combinedIntent)) {
-      sections.push(buildSmartHotsSection(topic, subj, prompt));
-    }
-    sections.push(buildSmartRubricSection(topic));
+    return { title, content, images, engine: images.length > 0 ? 'Studio Slide + Gambar AI' : 'Studio Slide Visual', model: 'slide-visual-v3', isLiveAi: false };
   }
+
+  if (isSoalOnly) {
+    const title = `Kisi-Kisi & Soal Evaluasi — ${topic}`;
+    const content = `# ${title}
+
+## Tujuan Pembelajaran
+- Mengukur pencapaian pemahaman konsep, penerapan, dan penalaran kritis (HOTS) siswa pada materi **${topic}**.
+- Memberikan umpan balik terukur untuk tindak lanjut pengayaan maupun remedial.
+
+${img1 ? `## A. Stimulus Visual Soal\n![${img1.caption}](ai-img://${img1.id})\n` : ''}${buildSmartHotsSection(topic, subj, prompt)}`;
+
+    return { title, content, images, engine: 'Studio Asesmen Visual', model: 'soal-visual-v3', isLiveAi: false };
+  }
+
+  // Default: Modul Ajar / RPP Visual Modern
+  const title = `${cat} — ${topic}`;
+  const modelBelajar = payload.style && payload.style !== 'Otomatis' ? payload.style : 'Problem Based Learning (PBL) & Deep Learning';
+  const content = `# ${title}
+
+## Tujuan Pembelajaran
+- Memahami konsep inti **${topic}** secara akurat dan bermakna.
+- Menganalisis permasalahan nyata terkait **${topic}** melalui diskusi kolaboratif.
+- Menyajikan solusi atau karya sederhana dengan percaya diri dan bertanggung jawab.
+
+## A. Pemahaman Bermakna & Pemantik
+- **Pemahaman Bermakna:** Menguasai **${topic}** membekali siswa kemampuan berpikir kritis dan pemecahan masalah nyata.
+- **Pertanyaan Pemantik:** *Pernahkah kalian melihat penerapan ${topic} di sekitar kita? Mengapa hal itu penting dipahami?*
+- **Dimensi Profil Lulusan:** Penalaran Kritis, Kolaborasi, Kreativitas, dan Kemandirian.
+${img1 ? `\n![${img1.caption}](ai-img://${img1.id})` : ''}
+
+## B. Peta Konsep Pembelajaran
+[BAGAN: ${topic.slice(0, 24)} | Konsep Inti | Contoh Nyata | Diskusi Kelompok | Praktik / LKPD | Asesmen HOTS | Refleksi Diri]
+
+## C. Langkah Pembelajaran (${modelBelajar} • ${duration})
+- [ ] **Pendahuluan (15 Menit):** Salam, doa, cek kehadiran, apersepsi, & *ice breaking* 5 menit terkait ${topic}
+- [ ] **Orientasi Masalah (15 Menit):** Guru menampilkan stimulus/ilustrasi visual **${topic}** dan pertanyaan pemantik
+- [ ] **Eksplorasi Kelompok (20 Menit):** Siswa berdiskusi mengisi LKPD bertahap (dasar, menengah, HOTS)
+- [ ] **Presentasi & Penguatan (15 Menit):** Perwakilan kelompok memaparkan hasil; guru memberi penguatan konsep
+- [ ] **Penutup & Refleksi (15 Menit):** Menyimpulkan 3 poin kunci, refleksi singkat, dan asesmen formatif
+${img2 ? `\n![${img2.caption}](ai-img://${img2.id})` : ''}
+
+${/soal|hots|pilihan ganda|pg\b/i.test(combinedIntent) ? `${buildSmartHotsSection(topic, subj, prompt)}\n\n` : ''}${buildSmartRubricSection(topic)}`;
 
   return {
     title,
-    content: sections.join('\n\n'),
+    content,
     images,
-    engine: images.length > 0 ? 'AI Visual + Kurikulum Cerdas' : 'AI Cerdas Kurikulum',
-    model: 'smart-kurikulum-v2',
+    engine: images.length > 0 ? 'Studio AI Visual + Gambar' : 'Studio AI Kurikulum',
+    model: 'modul-visual-v3',
     isLiveAi: false
   };
-}
-
-function buildSmartSlideSection(topic, subj, cls) {
-  return `## Rancangan Slide Presentasi (8 Slide Siap Tayang)
-| Slide | Judul Slide | Poin Utama di Layar | Catatan Presenter (Guru) |
-| :---: | :--- | :--- | :--- |
-| **1** | **Sampul: ${topic}** | Judul besar, Mata Pelajaran ${subj}, Kelas ${cls}, visual ilustrasi pembuka | Sapa siswa dengan antusias dan ajak menebak isi materi dari gambar sampul. |
-| **2** | **Pertanyaan Pemantik** | 2 pertanyaan kontekstual dari kehidupan sehari-hari siswa | Beri waktu 1 menit diskusi berpasangan (*Think-Pair-Share*). |
-| **3** | **Tujuan Belajar Hari Ini** | 3 target capaian singkat dengan ikon checklist | Jelaskan manfaat nyata menguasai materi ini. |
-| **4** | **Konsep Inti ${topic}** | Definisi ringkas + 3 kata kunci penting (hindari teks panjang) | Berikan analogi sederhana yang dekat dengan dunia siswa. |
-| **5** | **Contoh Nyata & Ilustrasi** | Gambar/diagram + langkah pemecahan masalah bertahap | Tanyakan langkah berikutnya kepada siswa agar kelas aktif. |
-| **6** | **Tantangan Kelompok (Mini LKPD)** | 1 studi kasus singkat + timer 10 menit | Bagi kelas menjadi kelompok 3–4 siswa, keliling memantau. |
-| **7** | **Kuis Cepat Interaktif (3 Soal)** | 3 soal singkat pilihan A/B/C/D untuk cek pemahaman | Ajak siswa menjawab serentak dengan acungan jari/kartu huruf. |
-| **8** | **Kesimpulan & Refleksi** | 3 poin rangkuman + 1 kalimat motivasi penutup | Minta 2 siswa menyimpulkan materi dengan kata-kata sendiri. |`;
-}
-
-function buildSmartLkpdSection(topic, subj) {
-  return `## Lampiran: LKPD (Lembar Kerja Peserta Didik)
-**Topik:** ${topic} (${subj}) • **Nama / Kelompok:** ...........................
-
-### Petunjuk Pengerjaan
-1. Amati studi kasus / ilustrasi yang diberikan guru bersama kelompokmu.
-2. Jawablah setiap tahapan soal secara runtut dan sertakan alasannya.
-3. Siapkan 1 perwakilan untuk berbagi hasil diskusi di depan kelas.
-
-### Aktivitas Bertahap
-1. **[Level 1 — Pemahaman]:** Jelaskan pengertian dan 2 ciri utama dari **${topic}** menggunakan bahasamu sendiri!
-2. **[Level 2 — Penerapan]:** Berikan 1 contoh nyata **${topic}** di rumah atau sekolah, lalu uraikan proses/langkah kerjanya!
-3. **[Level 3 — HOTS / Analisis]:** Jika salah satu langkah pada **${topic}** dilewati atau keliru, apa dampak yang terjadi? Bagaimana cara memperbaikinya?
-4. **[Refleksi Diri]:** Hal paling menarik apa yang kamu pelajari hari ini?`;
 }
 
 function buildSmartHotsSection(topic, subj, hintText) {
@@ -1421,26 +1710,24 @@ function buildSmartHotsSection(topic, subj, hintText) {
   const kisi = `| No | Indikator Pencapaian | Level | Bentuk | Bobot |
 | :---: | :--- | :---: | :---: | :---: |
 | 1 | Memahami konsep dasar ${topic} | C2 | ${wantsPg ? 'Pilihan Ganda' : 'Uraian'} | 15 |
-| 2 | Menerapkan ${topic} dalam situasi nyata | C3 | ${wantsPg ? 'Pilihan Ganda' : 'Uraian'} | 20 |
-| 3 | Menganalisis hubungan sebab-akibat pada ${topic} | C4 (HOTS) | Uraian | 25 |
+| 2 | Menerapkan ${topic} pada konteks nyata | C3 | ${wantsPg ? 'Pilihan Ganda' : 'Uraian'} | 20 |
+| 3 | Menganalisis permasalahan terkait ${topic} | C4 (HOTS) | Uraian | 25 |
 | 4 | Mengevaluasi ketepatan strategi penyelesaian | C5 (HOTS) | Uraian | 20 |
-| 5 | Merancang solusi kontekstual berbasis ${topic} | C6 (HOTS) | Studi Kasus | 20 |`;
+| 5 | Merancang solusi kreatif berbasis ${topic} | C6 (HOTS) | Studi Kasus | 20 |`;
 
   const questions = [];
   if (wantsPg) {
-    questions.push(`1. **(Pilihan Ganda — C2)** Manakah pernyataan yang paling tepat menggambarkan konsep inti **${topic}** dalam pelajaran ${subj}?\n   - A. Hanya berupa hafalan istilah tanpa penerapan nyata\n   - B. Konsep sistematis yang membantu memahami dan memecahkan masalah sehari-hari terkait ${topic}\n   - C. Tidak memiliki keterkaitan dengan materi lain di kelas\n   - D. Hanya berlaku pada satu contoh tunggal\n   *(Kunci: **B** — konsep ${topic} bersifat aplikatif dan terstruktur.)*`);
-    questions.push(`2. **(Pilihan Ganda — C3)** Langkah awal yang paling tepat sebelum menyelesaikan studi kasus tentang **${topic}** adalah...\n   - A. Langsung menebak hasil akhir tanpa membaca informasi\n   - B. Mengabaikan data pendukung pada soal\n   - C. Mengidentifikasi informasi penting dan unsur utama ${topic} pada permasalahan\n   - D. Menyalin jawaban tanpa memahami langkahnya\n   *(Kunci: **C** — identifikasi data kunci menjamin ketepatan analisis.)*`);
-    questions.push(`3. **(Pilihan Ganda — C4 HOTS)** Apabila dalam sebuah praktik **${topic}** ditemukan hasil yang tidak sesuai harapan, tindakan ilmiah/kritis yang sebaiknya dilakukan siswa adalah...\n   - A. Memeriksa ulang setiap tahapan langkah kerja dan mengidentifikasi letak kekeliruan\n   - B. Menghentikan kegiatan dan mengganti topik lain\n   - C. Mengubah data agar terlihat benar\n   - D. Mengabaikan ketidaksesuaian hasil\n   *(Kunci: **A** — evaluasi proses adalah inti berpikir kritis HOTS.)*`);
+    questions.push(`1. **(PG — C2)** Pernyataan paling tepat mengenai konsep inti **${topic}** dalam ${subj} adalah...\n   - A. Sekadar hafalan istilah tanpa penerapan\n   - B. Konsep sistematis yang membantu memahami & memecahkan masalah nyata terkait ${topic}\n   - C. Tidak berkaitan dengan kehidupan sehari-hari\n   - D. Hanya berlaku pada satu contoh tunggal\n   *(Kunci: **B**)*`);
+    questions.push(`2. **(PG — C3)** Langkah awal paling tepat saat menyelesaikan studi kasus tentang **${topic}** adalah...\n   - A. Menebak hasil akhir secara acak\n   - B. Mengabaikan data pendukung\n   - C. Mengidentifikasi informasi kunci dan unsur utama ${topic}\n   - D. Menyalin jawaban tanpa analisis\n   *(Kunci: **C**)*`);
+    questions.push(`3. **(PG — C4 HOTS)** Jika hasil praktik **${topic}** tidak sesuai dugaan awal, sikap ilmiah yang tepat adalah...\n   - A. Memeriksa ulang setiap tahapan kerja dan mencari letak kekeliruan\n   - B. Mengubah data agar terlihat sesuai\n   - C. Menghentikan percobaan tanpa catatan\n   - D. Mengabaikan ketidaksesuaian\n   *(Kunci: **A**)*`);
   }
 
   const uraianBank = [
-    `Jelaskan konsep dasar **${topic}** dengan bahasamu sendiri serta berikan 1 contoh konkret di lingkungan sekitar!`,
-    `*(HOTS — Analisis)* Bandingkan dua cara penyelesaian masalah terkait **${topic}**. Cara mana yang lebih efektif dan jelaskan alasanmu!`,
-    `*(HOTS — Evaluasi)* Seorang teman menarik kesimpulan yang kurang tepat tentang **${topic}**. Temukan kekeliruannya dan tuliskan perbaikan yang tepat!`,
-    `*(HOTS — Kreasi)* Buatlah 1 contoh persoalan nyata mengenai **${topic}** beserta langkah penyelesaian lengkapnya!`,
-    `Sebutkan 3 hal penting yang harus diperhatikan agar tidak terjadi miskonsepsi saat mempelajari **${topic}**!`,
-    `Bagaimana manfaat penguasaan **${topic}** bagi kehidupan sehari-hari di era digital saat ini?`,
-    `Tuliskan rangkuman 3 poin kunci yang wajib diingat dari materi **${topic}**!`
+    `Jelaskan pengertian **${topic}** dengan bahasamu sendiri beserta 1 contoh nyata!\n[GARIS: 2]`,
+    `*(HOTS — Analisis)* Bandingkan dua cara penyelesaian masalah terkait **${topic}**, mana yang paling efektif?\n[GARIS: 2]`,
+    `*(HOTS — Evaluasi)* Jika terjadi kesalahan pada langkah pertama **${topic}**, apa dampaknya dan bagaimana memperbaikinya?\n[GARIS: 2]`,
+    `*(HOTS — Kreasi)* Buatlah 1 contoh masalah kontekstual beserta solusi lengkapnya mengenai **${topic}**!\n[GARIS: 2]`,
+    `Tuliskan 3 poin kunci penting yang kamu pelajari dari materi **${topic}**!\n[GARIS: 2]`
   ];
 
   let idx = 0;
@@ -1449,29 +1736,25 @@ function buildSmartHotsSection(topic, subj, hintText) {
     idx++;
   }
 
-  return `## Lampiran: Kisi-Kisi & Soal Evaluasi (${totalSoal} Soal)
+  return `## Kisi-Kisi & Soal Evaluasi (${totalSoal} Soal)
 ### Kisi-Kisi Penilaian
 ${kisi}
 
 ### Butir Soal & Kunci Jawaban
-${questions.join('\n\n')}
-
-### Pedoman Penskoran
-- **Skor Penuh:** Jawaban tepat, runtut, disertai alasan logis atau contoh nyata.
-- **Nilai Akhir:** \`(Skor Diperoleh / Skor Maksimal) × 100\`.`;
+${questions.join('\n\n')}`;
 }
 
 function buildSmartRubricSection(topic) {
   return `## Rubrik Penilaian Kinerja & Pemahaman
 | Kriteria | Sangat Baik (4) | Baik (3) | Cukup (2) | Perlu Bimbingan (1) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pemahaman ${topic}** | Sangat akurat, lengkap, dan memberi contoh nyata | Benar dan cukup lengkap | Memahami sebagian konsep | Belum memahami konsep dasar |
-| **Analisis & Solusi** | Langkah runtut, kritis, hasil tepat 100% | Langkah benar dengan sedikit kekurangan detail | Perlu arahan agar runtut | Memerlukan pendampingan penuh |
-| **Kolaborasi & Presentasi** | Sangat aktif, komunikatif, percaya diri | Aktif dan mampu menjelaskan hasil | Terlibat terbatas | Belum aktif berkontribusi |`;
+| **Pemahaman ${topic}** | Sangat akurat, lengkap, & memberi contoh nyata | Benar dan cukup lengkap | Memahami sebagian konsep | Belum memahami konsep dasar |
+| **Analisis & Ketelitian** | Runtut, kritis, & hasil tepat 100% | Langkah benar, detail cukup | Perlu arahan agar runtut | Perlu pendampingan penuh |
+| **Kolaborasi & Sikap** | Sangat aktif, jujur, & komunikatif | Aktif dan bekerja sama baik | Terlibat terbatas | Belum aktif berkontribusi |`;
 }
 
 /* ============================================================================
-   KONVERTER MARKDOWN -> HTML RAPI (PRATINJAU, CETAK A4 & EKSPOR WORD)
+   KONVERTER MARKDOWN + SINTAKS VISUAL LKPD -> HTML (TERMASUK GAMBAR INLINE)
    ============================================================================ */
 function formatInlineMarkdown(text) {
   let s = escapeHtml(text);
@@ -1481,7 +1764,14 @@ function formatInlineMarkdown(text) {
   return s;
 }
 
-function renderAiMarkdownToHtml(markdown) {
+const WS_CHECKLIST_COLORS = ['pastel-rose', 'pastel-amber', 'pastel-lime', 'pastel-sky', 'pastel-violet', 'pastel-teal', 'pastel-peach'];
+
+function renderAiMarkdownToHtml(markdown, opts = {}) {
+  const images = opts.images || window.aiMaterialsState?.generatedImages || [];
+  const imgById = opts.imgById || new Map(images.map((im, idx) => [im.id || `img_${idx}`, { ...im, _idx: idx }]));
+  const usedImgIds = opts.usedImgIds || new Set();
+  const interactive = opts.interactive !== false;
+
   const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
   const out = [];
   let i = 0;
@@ -1490,12 +1780,64 @@ function renderAiMarkdownToHtml(markdown) {
     const line = lines[i].trim();
     if (!line) { i++; continue; }
 
+    // 1. Inline Image Markdown: ![Caption](url or ai-img://id)
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      const cap = imgMatch[1].trim();
+      const src = imgMatch[2].trim();
+      let imgObj = null;
+      let idx = -1;
+      if (src.startsWith('ai-img://')) {
+        const id = src.slice('ai-img://'.length);
+        const found = imgById.get(id);
+        if (found) {
+          imgObj = found;
+          idx = found._idx;
+          usedImgIds.add(id);
+        }
+      } else {
+        imgObj = { id: `ext_${i}`, caption: cap || 'Ilustrasi Materi', url: src, engine: 'Gambar Tertanam' };
+      }
+      if (imgObj) {
+        out.push(renderInlineAiFigureHtml(imgObj, idx >= 0 ? idx : 0, interactive && idx >= 0, false));
+      }
+      i++;
+      continue;
+    }
+
+    // 2. [TUGAS: Label] -> Badge amber cantik
+    const tugasMatch = line.match(/^\[TUGAS:\s*([^\]]+)\]$/i);
+    if (tugasMatch) {
+      out.push(`<div class="ws-task-badge">${escapeHtml(tugasMatch[1].trim())}</div>`);
+      i++;
+      continue;
+    }
+
+    // 3. [GARIS: N] -> Garis tulis jawaban siswa
+    const garisMatch = line.match(/^\[GARIS:\s*(\d+)\]$/i);
+    if (garisMatch) {
+      const count = Math.min(Math.max(Number(garisMatch[1]) || 3, 1), 8);
+      out.push(`<div class="ws-writing-lines">${'<div class="ws-line"></div>'.repeat(count)}</div>`);
+      i++;
+      continue;
+    }
+
+    // 4. [BAGAN: Pusat | 1 | 2 | 3 | 4 | 5 | 6] -> Peta konsep visual
+    const baganMatch = line.match(/^\[BAGAN:\s*([^\]]+)\]$/i);
+    if (baganMatch) {
+      out.push(renderBaganVisualHtml(baganMatch[1]));
+      i++;
+      continue;
+    }
+
+    // Horizontal rule
     if (/^[-*_]{3,}$/.test(line)) {
       out.push('<hr class="ai-doc-hr" />');
       i++;
       continue;
     }
 
+    // Headings
     const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
     if (hMatch) {
       const level = hMatch[1].length;
@@ -1505,6 +1847,7 @@ function renderAiMarkdownToHtml(markdown) {
       continue;
     }
 
+    // Markdown Table
     if (line.startsWith('|') && i + 1 < lines.length && /^\|?[\s:|-]+\|?$/.test(lines[i + 1].trim())) {
       const parseRow = rowStr =>
         rowStr.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
@@ -1516,8 +1859,8 @@ function renderAiMarkdownToHtml(markdown) {
         i++;
       }
       out.push(`
-        <div class="table-wrap" style="margin:10px 0 14px;">
-          <table class="report-table ai-doc-table">
+        <div class="table-wrap" style="margin:8px 0 12px;">
+          <table class="report-table ws-table">
             <thead><tr>${headers.map(h => `<th>${formatInlineMarkdown(h)}</th>`).join('')}</tr></thead>
             <tbody>${bodyRows.map(r => `<tr>${headers.map((_, idx) => `<td>${formatInlineMarkdown(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody>
           </table>
@@ -1526,9 +1869,33 @@ function renderAiMarkdownToHtml(markdown) {
       continue;
     }
 
+    // Visual Checklist (- [ ] ...) -> Baris ceklis pastel seperti LKPD!
+    if (/^[-*]\s+\[\s?[xX✓]?\s?\]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^[-*]\s+\[\s?[xX✓]?\s?\]\s+/.test(lines[i].trim())) {
+        const rawItem = lines[i].trim();
+        const checked = /^[-*]\s+\[[xX✓]\]/.test(rawItem);
+        const text = rawItem.replace(/^[-*]\s+\[\s?[xX✓]?\s?\]\s+/, '');
+        items.push({ checked, text });
+        i++;
+      }
+      out.push(`
+        <div class="ws-checklist">
+          ${items.map((it, idx) => `
+            <div class="ws-check-row">
+              <span class="ws-check-box ${it.checked ? 'checked' : ''}">${it.checked ? '✓' : ''}</span>
+              <span class="ws-check-bar ${WS_CHECKLIST_COLORS[idx % WS_CHECKLIST_COLORS.length]}">${formatInlineMarkdown(it.text)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `);
+      continue;
+    }
+
+    // Unordered list
     if (/^[-*•]\s+/.test(line)) {
       const items = [];
-      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim()) && !/^[-*]\s+\[\s?[xX✓]?\s?\]\s+/.test(lines[i].trim())) {
         items.push(lines[i].trim().replace(/^[-*•]\s+/, ''));
         i++;
       }
@@ -1536,6 +1903,7 @@ function renderAiMarkdownToHtml(markdown) {
       continue;
     }
 
+    // Ordered list
     if (/^\d+\.\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
@@ -1546,6 +1914,7 @@ function renderAiMarkdownToHtml(markdown) {
       continue;
     }
 
+    // Blockquote
     if (line.startsWith('>')) {
       const quoteLines = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -1556,10 +1925,13 @@ function renderAiMarkdownToHtml(markdown) {
       continue;
     }
 
+    // Paragraph
     const paraLines = [];
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !/^!\[([^\]]*)\]\(([^)]+)\)$/.test(lines[i].trim()) &&
+      !/^\[(TUGAS|GARIS|BAGAN):/i.test(lines[i].trim()) &&
       !/^#{1,4}\s+/.test(lines[i].trim()) &&
       !/^[-*•]\s+/.test(lines[i].trim()) &&
       !/^\d+\.\s+/.test(lines[i].trim()) &&
@@ -1577,7 +1949,7 @@ function renderAiMarkdownToHtml(markdown) {
 }
 
 /* ============================================================================
-   SIMPAN KE ARSIP, SALIN, CETAK A4 & UNDUH WORD (.DOC) — TERMASUK GAMBAR AI
+   SIMPAN KE ARSIP, SALIN, CETAK A4 & UNDUH WORD (.DOC) DENGAN GAMBAR TERTANAM
    ============================================================================ */
 function saveAiResultToArchive() {
   const st = window.aiMaterialsState;
@@ -1588,12 +1960,12 @@ function saveAiResultToArchive() {
 
   if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
   const meta = st.generatedMeta || {};
-  const category = meta.category || st.category || 'Modul Ajar';
+  const category = meta.category || st.category || 'LKPD / Bahan Ajar';
   const cats = getMaterialCategories();
   if (!cats.includes(category)) cats.push(category);
 
-  // Simpan gambar ringan (URL atau data URI < 220 KB agar localStorage aman)
   const storedImages = (st.generatedImages || []).map(img => ({
+    id: img.id,
     caption: img.caption || 'Ilustrasi AI',
     engine: img.engine || 'AI Visual',
     url: (img.url && img.url.length < 220000) ? img.url : (img.fallbackSvg || '')
@@ -1611,6 +1983,7 @@ function saveAiResultToArchive() {
     status: 'Final',
     summary: st.generatedContent || '',
     aiImages: storedImages,
+    aiTheme: st.sheetTheme || 'science-blue',
     linkUrl: '',
     fileName: '',
     fileSize: 0,
@@ -1652,57 +2025,82 @@ function fallbackCopyText(text) {
     document.body.removeChild(ta);
     showToast('Teks perangkat ajar berhasil disalin.', 'success');
   } catch (e) {
-    showToast('Gagal menyalin otomatis. Gunakan mode Edit Manual untuk menyalin.', 'warning');
+    showToast('Gagal menyalin otomatis. Gunakan mode Edit Teks.', 'warning');
   }
 }
 
-function renderPrintableAiImagesHtml(images) {
-  if (!Array.isArray(images) || images.length === 0) return '';
-  return `
-    <div style="margin:12px 0 16px;text-align:center;">
-      ${images.map(img => `
-        <div style="margin-bottom:12px;">
-          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.caption || 'Ilustrasi')}" style="max-width:100%;max-height:320px;border-radius:8px;border:1px solid #cbd5e1;" />
-          ${img.caption ? `<div style="font-size:11.5px;color:#475569;margin-top:4px;font-style:italic;">${escapeHtml(img.caption)}</div>` : ''}
-        </div>
-      `).join('')}
-    </div>
-  `;
-}
-
-function buildPrintableAiDocumentHtml(title, markdownContent, images = []) {
-  const p = appState.profile || {};
-  return `
-    <div class="report-paper">
-      ${buildKopSekolahHtml()}
-      ${renderPrintableAiImagesHtml(images)}
-      <div class="ai-doc-render ai-doc-print">
-        ${renderAiMarkdownToHtml(markdownContent)}
-      </div>
-      <div class="signature-grid">
-        <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div><div>NIP. ${escapeHtml(p.principalNip || '-')}</div></div>
-        <div></div>
-        <div><div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(p.teacherNip || '-')}</div></div>
-      </div>
-    </div>
-  `;
+function buildPrintableAiDocumentHtml(title, markdownContent, images = [], meta = {}) {
+  const sheetHtml = renderAiWorksheetSheetHtml({
+    title,
+    markdown: markdownContent,
+    images,
+    category: meta.category || window.aiMaterialsState?.category || 'LKPD / Bahan Ajar',
+    subject: meta.subject || window.aiMaterialsState?.subject || appState?.profile?.mainSubject || '',
+    className: meta.className || window.aiMaterialsState?.className || '',
+    duration: meta.duration || window.aiMaterialsState?.duration || '',
+    theme: meta.theme || window.aiMaterialsState?.sheetTheme || 'science-blue',
+    interactive: false
+  });
+  return `<div class="report-paper ws-print-wrapper">${sheetHtml}</div>`;
 }
 
 function printAiMaterial() {
   const st = window.aiMaterialsState;
   if (!st.generatedContent && st.generatedImages.length === 0) return;
-  printDocumentHtml(buildPrintableAiDocumentHtml(st.generatedTitle, st.generatedContent, st.generatedImages));
+  const meta = st.generatedMeta || {};
+  printDocumentHtml(buildPrintableAiDocumentHtml(st.generatedTitle, st.generatedContent, st.generatedImages, {
+    category: meta.category || st.category,
+    subject: meta.subject || st.subject,
+    className: meta.className || st.className,
+    duration: st.duration,
+    theme: st.sheetTheme
+  }));
 }
 
-function downloadAiMaterialWord() {
+async function resolveImageToDataUriForWord(img) {
+  if (!img || !img.url) return img;
+  if (img.url.startsWith('data:')) return img;
+  try {
+    const res = await fetch(img.url);
+    if (!res.ok) return img;
+    const blob = await res.blob();
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    if (typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+      return { ...img, url: dataUrl };
+    }
+  } catch (e) {}
+  return img;
+}
+
+async function downloadAiMaterialWord() {
   const st = window.aiMaterialsState;
   if (!st.generatedContent && st.generatedImages.length === 0) return;
-  const p = appState.profile || {};
+  const meta = st.generatedMeta || {};
   const safeName = (st.generatedTitle || 'Perangkat_Ajar_AI')
     .replace(/[^a-zA-Z0-9\s_-]/g, '')
     .trim()
     .replace(/\s+/g, '_')
     .slice(0, 60) || 'Perangkat_Ajar_AI';
+
+  showToast('Menyiapkan file Word (.doc) lengkap dengan gambar tertanam...', 'info');
+  const embeddedImages = await Promise.all((st.generatedImages || []).map(resolveImageToDataUriForWord));
+
+  const bodySheetHtml = renderAiWorksheetSheetHtml({
+    title: st.generatedTitle,
+    markdown: st.generatedContent,
+    images: embeddedImages,
+    category: meta.category || st.category,
+    subject: meta.subject || st.subject,
+    className: meta.className || st.className,
+    duration: st.duration,
+    theme: st.sheetTheme || 'science-blue',
+    interactive: false
+  });
 
   const docHtml = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
@@ -1710,35 +2108,33 @@ function downloadAiMaterialWord() {
 <meta charset="utf-8" />
 <title>${escapeHtml(st.generatedTitle || 'Perangkat Ajar')}</title>
 <style>
-  body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.5; color: #111827; margin: 20mm; }
-  .kop-header { text-align: center; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
-  .kop-school { font-size: 15pt; font-weight: bold; text-transform: uppercase; }
-  .kop-addr { font-size: 9.5pt; color: #475569; margin-top: 3px; }
-  h2 { font-size: 14pt; color: #0f766e; margin: 14px 0 8px; }
-  h3 { font-size: 12pt; color: #0f172a; margin: 14px 0 6px; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; }
-  h4 { font-size: 11pt; color: #1e293b; margin: 10px 0 4px; }
-  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 10pt; }
-  th, td { border: 1px solid #64748b; padding: 6px 8px; vertical-align: top; text-align: left; }
-  th { background: #f1f5f9; font-weight: bold; }
-  ul, ol { margin: 4px 0 10px 20px; }
-  li { margin-bottom: 4px; }
-  .sig-table { width: 100%; border: none; margin-top: 28px; }
-  .sig-table td { border: none; width: 45%; text-align: center; vertical-align: top; }
+  body { font-family: Calibri, Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #0f172a; margin: 14mm; }
+  .ws-header { text-align: center; background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .ws-header-side { display: none; }
+  .ws-header-main { font-size: 22pt; font-weight: 800; color: #1e3a8a; }
+  .ws-header-sub { font-size: 9pt; font-weight: 700; color: #334155; letter-spacing: 0.5px; }
+  .ws-header-meta { font-size: 13pt; font-weight: 800; color: #0f766e; margin-top: 3px; }
+  .ws-ribbon { display: inline-block; background: #1e3a8a; color: #ffffff; font-weight: 700; padding: 5px 16px; border-radius: 6px; margin-top: 6px; font-size: 10pt; }
+  .ws-identity-card, .ws-tujuan-card, .ws-section-card { border: 1.5px solid #94a3b8; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #ffffff; }
+  .ws-tujuan-pill, .ws-section-pill { display: inline-block; background: #1e3a8a; color: #ffffff; font-weight: 700; padding: 3px 12px; border-radius: 999px; font-size: 9.5pt; margin-bottom: 6px; }
+  .ws-task-badge { display: inline-block; background: #fef3c7; color: #92400e; font-weight: 700; padding: 2px 10px; border-radius: 6px; margin: 4px 0; }
+  .ws-line { border-bottom: 1px dotted #64748b; height: 18px; }
+  .ws-check-row { margin-bottom: 5px; }
+  .ws-check-box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #334155; margin-right: 6px; text-align: center; }
+  .ws-check-bar { background: #f1f5f9; padding: 2px 8px; border-radius: 4px; }
+  .ws-inline-figure { text-align: center; margin: 10px 0; }
+  .ws-inline-figure img { max-width: 100%; height: auto; border: 1px solid #cbd5e1; border-radius: 8px; }
+  .ws-inline-caption { font-size: 9pt; color: #475569; font-style: italic; margin-top: 4px; }
+  .ws-bagan-center { text-align: center; font-weight: 800; background: #dcfce7; border: 1.5px solid #15803d; padding: 6px; border-radius: 999px; margin: 6px 0; }
+  .ws-bagan-node { border: 1px solid #94a3b8; border-radius: 999px; padding: 4px 10px; margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.5pt; }
+  th, td { border: 1px solid #64748b; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #dbeafe; color: #1e3a8a; font-weight: 700; }
+  .ws-footer-ribbon { text-align: center; background: #fde68a; color: #78350f; font-weight: 700; padding: 6px 14px; border-radius: 999px; margin-top: 12px; }
 </style>
 </head>
 <body>
-  <div class="kop-header">
-    <div class="kop-school">${escapeHtml(p.schoolName || 'SEKOLAH / MADRASAH')}</div>
-    <div class="kop-addr">${escapeHtml(p.schoolAddress || '')}${p.schoolNpsn ? ` • NPSN: ${escapeHtml(p.schoolNpsn)}` : ''}</div>
-  </div>
-  ${renderPrintableAiImagesHtml(st.generatedImages)}
-  ${renderAiMarkdownToHtml(st.generatedContent)}
-  <table class="sig-table">
-    <tr>
-      <td>Mengetahui,<br/>Kepala Sekolah<br/><br/><br/><br/><strong>${escapeHtml(p.principalName || '...........................')}</strong><br/>NIP. ${escapeHtml(p.principalNip || '-')}</td>
-      <td>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran<br/><br/><br/><br/><strong>${escapeHtml(p.teacherName || '...........................')}</strong><br/>NIP. ${escapeHtml(p.teacherNip || '-')}</td>
-    </tr>
-  </table>
+  ${bodySheetHtml}
 </body>
 </html>`;
 
@@ -1751,5 +2147,5 @@ function downloadAiMaterialWord() {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  showToast(`File "${safeName}.doc" berhasil diunduh (siap dibuka di Microsoft Word / Google Docs).`, 'success');
+  showToast(`File "${safeName}.doc" (dengan gambar tertanam di dalamnya) berhasil diunduh!`, 'success');
 }

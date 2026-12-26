@@ -2,27 +2,29 @@
    api/ai-perangkat.mjs — Vercel Serverless Function (Node.js Fluid Compute)
    Asisten AI Multimodal Perangkat Ajar Guru:
    - Teks & Dokumen Pedagogis Terbaik (Gemini 2.5 Flash/Pro, OpenAI GPT-4o, Groq Llama 3.3 70B, OpenRouter)
-   - Generasi Gambar / Ilustrasi Edukasi (Gemini Native Image Gen, OpenAI DALL-E 3 / GPT-Image, + Pollinations Flux)
+   - Generasi Gambar / Ilustrasi Edukasi Inline di Dalam Dokumen (Gemini Image, OpenAI Image, Flux AI)
    ============================================================================ */
 
-const SYSTEM_INSTRUCTION = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning: Berkesadaran, Bermakna, Menggembirakan), Kurikulum 2013, desain visual pembelajaran, dan penyusunan instrumen asesmen untuk jenjang PAUD, SD, SMP, SMA, hingga SMK.
+const SYSTEM_INSTRUCTION = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia — ahli Kurikulum Merdeka, Pembelajaran Mendalam (Deep Learning), desain LKPD visual bergambar, Modul Ajar, RPP, Slide Presentasi, dan Asesmen HOTS untuk PAUD, SD, SMP, SMA, hingga SMK.
 
-PRINSIP UTAMA (WAJIB DIIKUTI):
-1. IKUTI PROMPT GURU SECARA PRESISI:
-   - Jika guru meminta Modul Ajar / RPP → buat lengkap, operasional, dan inspiratif.
-   - Jika guru meminta Soal Pilihan Ganda (A, B, C, D) / Uraian HOTS → tulis soal lengkap dengan opsi jawaban nyata, kunci jawaban, dan pembahasan (bukan placeholder!).
-   - Jika guru meminta Slide Presentasi → buat pembagian Slide 1, Slide 2, dst. lengkap dengan poin singkat yang kuat dan catatan guru/presenter.
-   - Jika guru meminta LKPD → buat lembar kerja siap cetak lengkap dengan stimulus, langkah aktivitas bertahap, kolom jawaban, dan rubrik.
-   - Jika guru meminta Poster / Peta Konsep / Cerita Bergambar / Gambar Ilustrasi → buat deskripsi visual, konten ringkas yang menarik, dan panduan penggunaannya di kelas.
-   - Jika guru meminta hal khusus lainnya → sesuaikan formatnya 100% dengan permintaan guru, JANGAN memaksakan format kaku yang tidak diminta.
-2. FORMAT RAPI & SIAP CETAK:
-   - Gunakan Bahasa Indonesia yang jernih, menarik, profesional, dan sesuai tingkat usia siswa.
-   - Mulai langsung dari "# Judul Dokumen" (H1) tanpa kalimat basa-basi pembuka/penutup.
-   - Gunakan "## " untuk bagian utama, "### " untuk sub-bagian, dan tabel Markdown (| Kolom | ... |) untuk Identitas, Kisi-Kisi, Rubrik, Prota/Promes, atau Jadwal Kegiatan.
-3. DUKUNGAN GAMBAR / ILUSTRASI AI:
-   - Apabila guru meminta gambar, ilustrasi, poster, diagram, atau mode Dokumen + Gambar aktif, sisipkan 1 sampai 2 penanda khusus pada posisi yang paling tepat dengan format PERSIS:
-     [GAMBAR: deskripsi visual sangat detail dalam Bahasa Inggris untuk generator gambar edukasi (style: clean educational illustration, bright friendly classroom colors, clear visual composition, high detail, no gibberish text) | Keterangan singkat gambar dalam Bahasa Indonesia]
-   - Penanda [GAMBAR: ... | ...] akan otomatis diubah sistem menjadi gambar ilustrasi AI berkualitas tinggi di dalam dokumen.`;
+ATURAN FORMAT VISUAL (AGAR HASIL TAMPIL RAPI, MENARIK & SIAP CETAK SEPERTI LKPD PROFESIONAL):
+1. Langsung mulai dari "# Judul Utama" (H1) tanpa kalimat basa-basi pembuka/penutup.
+2. Buat bagian-bagian terstruktur dengan "## " (contoh: "## Tujuan Pembelajaran", "## A. Pengertian ...", "## B. Bagan Konsep ...", "## C. Aktivitas / Langkah ...", "## D. Latihan & Analisis ...").
+3. Gunakan elemen interaktif khusus berikut agar tampilan otomatis berubah menjadi lembar kerja visual yang sangat menarik:
+   - Daftar tujuan pembelajaran: letakkan di bawah "## Tujuan Pembelajaran" menggunakan bullet "- ".
+   - Label tugas khusus: tulis "[TUGAS: Tugas 1]" di baris tersendiri.
+   - Garis isian jawaban tulis siswa (untuk LKPD/soal uraian): tulis "[GARIS: 3]" (angka 2–5) tepat di bawah pertanyaan.
+   - Daftar ceklis / urutkan langkah berwarna pastel: gunakan "- [ ] Pernyataan atau langkah..."
+   - Bagan / Peta Konsep visual (oval tengah dengan cabang bernomor): tulis "[BAGAN: Judul Tengah | Cabang 1 | Cabang 2 | Cabang 3 | Cabang 4 | Cabang 5 | Cabang 6]" (bisa berisi titik-titik ".........." jika siswa diminta melengkapi).
+   - Tabel rapi: gunakan tabel Markdown (| Kolom 1 | Kolom 2 | ... |).
+4. PENEMPATAN GAMBAR DI DALAM FILE (INLINE):
+   - Apabila guru meminta gambar, ilustrasi, poster, diagram, atau mode Dokumen + Gambar aktif, sisipkan 1 hingga 3 penanda gambar LANGSUNG DI POSISI BAGIAN YANG RELEVAN di dalam dokumen dengan format PERSIS:
+     [GAMBAR: deskripsi visual sangat detail dalam Bahasa Inggris (cute colorful educational textbook illustration, clean white/soft background, bright friendly classroom style, crisp clear details, no garbled text) | Keterangan gambar singkat dalam Bahasa Indonesia]
+   - Penanda tersebut akan otomatis diganti menjadi gambar ilustrasi AI yang tertanam langsung di dalam bagian dokumen tersebut (juga ikut tercetak di A4 & masuk ke file Word).
+5. IKUTI PROMPT GURU 100%:
+   - Soal Pilihan Ganda -> wajib sertakan opsi A, B, C, D lengkap + kunci jawaban & pembahasan.
+   - Slide Presentasi -> susun Slide 1..N dalam tabel/poin lengkap dengan catatan guru.
+   - Modul Ajar / RPP -> susun lengkap, operasional, konkret, siap langsung dipakai mengajar.`;
 
 function detectConfiguredProvider() {
   if (process.env.GEMINI_API_KEY) {
@@ -89,16 +91,16 @@ function buildUserMessage(body) {
 
   const imageDirective =
     mode === 'doc_image'
-      ? '\nWAJIB: Sertakan 1–2 penanda [GAMBAR: detailed English visual prompt | Keterangan Bahasa Indonesia] agar dokumen dilengkapi ilustrasi gambar edukasi yang relevan.'
+      ? '\nWAJIB: Sisipkan 2 penanda [GAMBAR: detailed English educational illustration prompt | Keterangan Bahasa Indonesia] langsung di dalam bagian dokumen yang paling relevan agar gambar tertanam rapi di dalam lembar kerja.'
       : mode === 'image'
-        ? '\nFOKUS GAMBAR: Guru meminta pembuatan gambar/ilustrasi/poster edukasi. Sertakan 1 penanda [GAMBAR: detailed English visual prompt | Keterangan Bahasa Indonesia] yang sangat akurat dan indah, diikuti penjelasan singkat cara guru memanfaatkannya di kelas.'
-        : '\nJika prompt guru menyebut gambar/ilustrasi/poster/diagram/komik/visual, sertakan penanda [GAMBAR: detailed English visual prompt | Keterangan Bahasa Indonesia].';
+        ? '\nFOKUS GAMBAR: Guru meminta pembuatan gambar/ilustrasi/poster edukasi. Sisipkan 1–2 penanda [GAMBAR: detailed English visual prompt | Keterangan Bahasa Indonesia] yang sangat indah dan akurat, dilengkapi panduan singkat pemanfaatan di kelas.'
+        : '\nJika prompt guru meminta gambar/ilustrasi/poster/diagram/visual, sisipkan 1–3 penanda [GAMBAR: detailed English visual prompt | Keterangan Bahasa Indonesia] tepat di dalam bagian yang membutuhkannya.';
 
   if (previousContent && followUpInstruction) {
-    return `KONTEKS IDENTITAS:\n${contextLines.join('\n')}\n\nDOKUMEN SEBELUMNYA:\n${previousContent}\n\nINSTRUKSI REVISI GURU:\n${followUpInstruction}${imageDirective}\n\nPerbarui dokumen secara utuh sesuai instruksi revisi guru. Langsung mulai dari "# ...".`;
+    return `KONTEKS IDENTITAS:\n${contextLines.join('\n')}\n\nDOKUMEN SEBELUMNYA:\n${previousContent}\n\nINSTRUKSI REVISI GURU:\n${followUpInstruction}${imageDirective}\n\nPerbarui dokumen secara utuh sesuai instruksi revisi guru. Pertahankan penanda gambar yang sudah ada kecuali diminta mengganti. Langsung mulai dari "# ...".`;
   }
 
-  return `KONTEKS IDENTITAS:\n${contextLines.join('\n')}\n\nPROMPT GURU:\n${prompt}${imageDirective}\n\nSusun hasil terbaik, sangat akurat, rapi, menarik, dan siap pakai sesuai permintaan guru di atas.`;
+  return `KONTEKS IDENTITAS:\n${contextLines.join('\n')}\n\nPROMPT GURU:\n${prompt}${imageDirective}\n\nSusun hasil terbaik, sangat rapi, visual, menarik, akurat, dan siap cetak A4/Word sesuai permintaan guru di atas.`;
 }
 
 async function callGeminiText(apiKey, model, userMessage) {
@@ -113,10 +115,7 @@ async function callGeminiText(apiKey, model, userMessage) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 8192
-        }
+        generationConfig: { temperature: 0.7, maxOutputTokens: 8192 }
       })
     });
     const data = await res.json().catch(() => ({}));
@@ -153,11 +152,9 @@ async function callOpenAICompatibleText(endpoint, apiKey, model, userMessage, ex
   return { content, model };
 }
 
-/* Generasi Gambar AI di Server (Gemini Native Image -> OpenAI Image -> Pollinations Flux URL) */
 async function generateServerAiImage(imagePrompt, aspectRatio = '16:9') {
-  const cleanPrompt = `${String(imagePrompt || '').trim()}. Clean modern educational illustration for Indonesian school classroom, vivid balanced colors, sharp details, kid-friendly, professional textbook art style, no garbled text.`;
+  const cleanPrompt = `${String(imagePrompt || '').trim()}. Clean charming educational textbook illustration for Indonesian school worksheet, bright vivid friendly colors, crisp vector-inspired outlines, clean light background, no garbled text.`;
 
-  // 1. Coba Google Gemini Image Generation jika GEMINI_API_KEY tersedia
   if (process.env.GEMINI_API_KEY) {
     const imgModels = [
       process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
@@ -171,9 +168,7 @@ async function generateServerAiImage(imagePrompt, aspectRatio = '16:9') {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: cleanPrompt }] }],
-            generationConfig: {
-              responseModalities: ['IMAGE', 'TEXT']
-            }
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -194,7 +189,6 @@ async function generateServerAiImage(imagePrompt, aspectRatio = '16:9') {
     }
   }
 
-  // 2. Coba OpenAI Image Generation jika OPENAI_API_KEY tersedia
   if (process.env.OPENAI_API_KEY) {
     try {
       const size = aspectRatio === '1:1' ? '1024x1024' : '1536x1024';
@@ -214,19 +208,14 @@ async function generateServerAiImage(imagePrompt, aspectRatio = '16:9') {
       if (res.ok) {
         const b64 = data?.data?.[0]?.b64_json;
         const imgUrl = data?.data?.[0]?.url;
-        if (b64) {
-          return { url: `data:image/png;base64,${b64}`, engine: 'OpenAI Image AI' };
-        }
-        if (imgUrl) {
-          return { url: imgUrl, engine: 'OpenAI Image AI' };
-        }
+        if (b64) return { url: `data:image/png;base64,${b64}`, engine: 'OpenAI Image AI' };
+        if (imgUrl) return { url: imgUrl, engine: 'OpenAI Image AI' };
       }
     } catch (err) {
       console.error('[api/ai-perangkat] OpenAI image generation failed:', err);
     }
   }
 
-  // 3. Fallback gratis berkualitas tinggi: Pollinations Flux URL
   const seed = Math.floor(Math.random() * 900000) + 100000;
   const w = aspectRatio === '1:1' ? 1024 : 1152;
   const h = aspectRatio === '1:1' ? 1024 : 720;
@@ -260,7 +249,6 @@ export async function POST(request) {
       return Response.json({ ok: false, error: 'Payload tidak valid.' }, { status: 400 });
     }
 
-    // Endpoint khusus generasi gambar AI
     if (body.action === 'image') {
       const imgPrompt = String(body.imagePrompt || body.prompt || '').trim();
       if (!imgPrompt) {
@@ -273,11 +261,7 @@ export async function POST(request) {
     const cfg = detectConfiguredProvider();
     if (!cfg) {
       return Response.json(
-        {
-          ok: false,
-          code: 'NOT_CONFIGURED',
-          error: 'API Key AI server belum diatur di Environment Variables Vercel.'
-        },
+        { ok: false, code: 'NOT_CONFIGURED', error: 'API Key AI server belum diatur di Environment Variables Vercel.' },
         { status: 503 }
       );
     }
@@ -292,61 +276,46 @@ export async function POST(request) {
     if (cfg.provider === 'gemini') {
       result = await callGeminiText(cfg.apiKey, cfg.model, userMessage);
     } else if (cfg.provider === 'openai') {
-      result = await callOpenAICompatibleText(
-        'https://api.openai.com/v1/chat/completions',
-        cfg.apiKey,
-        cfg.model,
-        userMessage
-      );
+      result = await callOpenAICompatibleText('https://api.openai.com/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
     } else if (cfg.provider === 'groq') {
-      result = await callOpenAICompatibleText(
-        'https://api.groq.com/openai/v1/chat/completions',
-        cfg.apiKey,
-        cfg.model,
-        userMessage
-      );
+      result = await callOpenAICompatibleText('https://api.groq.com/openai/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
     } else {
-      result = await callOpenAICompatibleText(
-        'https://openrouter.ai/api/v1/chat/completions',
-        cfg.apiKey,
-        cfg.model,
-        userMessage,
-        { 'X-Title': 'Aplikasi Administrasi Guru' }
-      );
+      result = await callOpenAICompatibleText('https://openrouter.ai/api/v1/chat/completions', cfg.apiKey, cfg.model, userMessage, { 'X-Title': 'Aplikasi Administrasi Guru' });
     }
 
-    // Deteksi penanda [GAMBAR: prompt | caption] dan hasilkan gambar jika ada
+    // Ganti setiap penanda [GAMBAR: prompt | caption] SECARA INLINE dengan ![Caption](ai-img://id)
     const images = [];
     const markerRegex = /\[GAMBAR:\s*([^|\]]+?)(?:\s*\|\s*([^\]]+))?\]/gi;
-    let match;
     const markers = [];
-    while ((match = markerRegex.exec(result.content)) !== null && markers.length < 2) {
+    let match;
+    while ((match = markerRegex.exec(result.content)) !== null && markers.length < 3) {
       markers.push({
         full: match[0],
         visualPrompt: match[1].trim(),
-        caption: (match[2] || 'Ilustrasi Pembelajaran AI').trim()
+        caption: (match[2] || 'Ilustrasi Pembelajaran').trim()
       });
     }
 
-    let cleanedContent = result.content;
+    let finalContent = result.content;
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
+      const imgId = `img_${Date.now()}_${i}`;
       const generated = await generateServerAiImage(m.visualPrompt, body.aspectRatio || '16:9');
       images.push({
-        id: `img_${Date.now()}_${i}`,
+        id: imgId,
         caption: m.caption,
         prompt: m.visualPrompt,
         url: generated.url,
         engine: generated.engine
       });
-      cleanedContent = cleanedContent.replace(m.full, '').replace(/\n{3,}/g, '\n\n');
+      finalContent = finalContent.replace(m.full, `\n![${m.caption}](ai-img://${imgId})\n`);
     }
 
     const fallbackTitle = `${body.category || 'Perangkat Ajar'} — ${body.subject || 'Materi'}`;
     return Response.json({
       ok: true,
-      title: extractTitleFromMarkdown(cleanedContent, fallbackTitle),
-      content: cleanedContent.trim(),
+      title: extractTitleFromMarkdown(finalContent, fallbackTitle),
+      content: finalContent.trim(),
       images,
       provider: cfg.label,
       model: result.model

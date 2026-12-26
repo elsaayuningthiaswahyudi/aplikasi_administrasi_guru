@@ -699,33 +699,29 @@ function viewMaterialDetailModal(materialId) {
           <span class="badge badge-neutral">Sem. ${escapeHtml(item.semester || '-')} • TA ${escapeHtml(item.academicYear || '-')}</span>
         </div>
 
-        ${Array.isArray(item.aiImages) && item.aiImages.length > 0 ? `
-          <div class="ai-images-grid ${item.aiImages.length === 1 ? 'single' : ''}">
-            ${item.aiImages.map(img => `
-              <figure class="ai-image-card">
-                <div class="ai-image-frame">
-                  <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.caption || item.title)}" />
-                </div>
-                ${img.caption ? `<figcaption class="ai-image-caption"><div class="ai-image-caption-text"><strong>${escapeHtml(img.caption)}</strong><span>${escapeHtml(img.engine || 'AI Visual')}</span></div></figcaption>` : ''}
-              </figure>
-            `).join('')}
+        ${item.isAiGenerated && typeof renderAiWorksheetSheetHtml === 'function' ? `
+          <div style="max-height:540px;overflow:auto;padding:4px;">
+            ${renderAiWorksheetSheetHtml({
+              title: item.title,
+              markdown: item.summary || '',
+              images: item.aiImages || [],
+              category: item.category,
+              subject: item.subject,
+              className: item.className,
+              theme: item.aiTheme || 'science-blue',
+              interactive: false
+            })}
           </div>
-        ` : ''}
-
-        <div class="card" style="background:var(--surface-alt);">
-          <div class="card-body">
-            <div class="form-label" style="margin-bottom:8px;">${item.isAiGenerated ? 'Isi Perangkat Ajar (Disusun oleh Asisten AI)' : 'Tujuan Pembelajaran / Ringkasan Materi'}</div>
-            ${item.isAiGenerated && typeof renderAiMarkdownToHtml === 'function' ? `
-              <div class="ai-doc-render" style="max-height:460px;overflow:auto;padding-right:4px;">
-                ${renderAiMarkdownToHtml(item.summary || '')}
-              </div>
-            ` : `
+        ` : `
+          <div class="card" style="background:var(--surface-alt);">
+            <div class="card-body">
+              <div class="form-label" style="margin-bottom:8px;">Tujuan Pembelajaran / Ringkasan Materi</div>
               <div style="white-space:pre-line;font-size:13.5px;line-height:1.65;color:var(--text);">
                 ${escapeHtml(item.summary || 'Belum ada ringkasan materi yang ditulis.')}
               </div>
-            `}
+            </div>
           </div>
-        </div>
+        `}
 
         ${(item.fileName || item.linkUrl) ? `
           <div class="row" style="gap:10px;">
@@ -773,7 +769,12 @@ function printSingleMaterial(materialId) {
   const item = (appState.teachingMaterials || []).find(m => m.id === materialId);
   if (!item) return;
   if (item.isAiGenerated && typeof buildPrintableAiDocumentHtml === 'function') {
-    printDocumentHtml(buildPrintableAiDocumentHtml(item.title, item.summary || '', item.aiImages || []));
+    printDocumentHtml(buildPrintableAiDocumentHtml(item.title, item.summary || '', item.aiImages || [], {
+      category: item.category,
+      subject: item.subject,
+      className: item.className,
+      theme: item.aiTheme || 'science-blue'
+    }));
     return;
   }
   const p = appState.profile;

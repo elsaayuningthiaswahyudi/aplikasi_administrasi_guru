@@ -320,16 +320,8 @@ function renderAiMaterialsTab() {
             <div class="ai-gemini-welcome-icon">${ICONS.sparkles}</div>
             <h2 class="ai-gemini-welcome-title">Halo, ${escapeHtml(getShortTeacherGreetingName())}</h2>
             <p class="ai-gemini-welcome-sub">
-              Mau buat perangkat ajar apa hari ini? Cukup ketik permintaan Anda di kotak bawah — otomatis menyusun <strong>LKPD bergambar, Modul Ajar, RPP, Slide, hingga Soal HOTS</strong> siap cetak A4 &amp; Word.
+              Tulis permintaan perangkat ajar apa saja di kotak bawah (LKPD bergambar, Modul Ajar, RPP, Slide, Soal, atau Gambar Ilustrasi), lalu tekan <strong>Kirim</strong>.
             </p>
-            <div class="ai-gemini-suggestions">
-              ${AI_PROMPT_PRESETS.map((preset, idx) => `
-                <button type="button" class="ai-suggestion-card" onclick="applyAiPromptPreset(${idx})">
-                  <span class="ai-suggestion-title">${escapeHtml(preset.label)}</span>
-                  <span class="ai-suggestion-desc">Klik untuk mengisi prompt contoh</span>
-                </button>
-              `).join('')}
-            </div>
           </div>
         ` : `
           <div class="ai-gemini-thread">
@@ -360,53 +352,6 @@ function renderAiMaterialsTab() {
 
       <!-- SATU Kotak Prompt Utama Bergaya Gemini Web -->
       <div class="ai-gemini-dock" onpaste="handleSinglePromptImagePaste(event)">
-        ${st.showAdvancedParams ? `
-          <div class="ai-params-drawer" style="margin-bottom:10px;">
-            <div class="ai-params-grid">
-              <div class="form-group">
-                <label class="form-label" for="ai-param-cat">Kategori Arsip</label>
-                <select id="ai-param-cat" class="select select-sm" onchange="window.aiMaterialsState.category = this.value">
-                  ${cats.map(c => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="ai-param-subj">Mata Pelajaran</label>
-                <input id="ai-param-subj" class="input input-sm" value="${escapeHtml(st.subject)}" placeholder="Otomatis dari prompt" oninput="window.aiMaterialsState.subject = this.value" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="ai-param-class">Jenjang / Kelas</label>
-                <input id="ai-param-class" class="input input-sm" value="${escapeHtml(st.className)}" placeholder="Otomatis dari prompt" oninput="window.aiMaterialsState.className = this.value" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="ai-param-duration">Alokasi Waktu</label>
-                <input id="ai-param-duration" class="input input-sm" value="${escapeHtml(st.duration)}" placeholder="2 x 40 Menit" oninput="window.aiMaterialsState.duration = this.value" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="ai-param-style">Model Belajar</label>
-                <select id="ai-param-style" class="select select-sm" onchange="window.aiMaterialsState.style = this.value">
-                  ${[
-                    'Otomatis',
-                    'Deep Learning (Berkesadaran, Bermakna, Menggembirakan)',
-                    'Problem Based Learning (PBL)',
-                    'Project Based Learning (PjBL)',
-                    'Discovery / Inquiry Learning',
-                    'Pembelajaran Berdiferensiasi',
-                    'Gamifikasi & Interaktif'
-                  ].map(opt => `<option value="${escapeHtml(opt)}" ${st.style === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-          </div>
-        ` : ''}
-
-        ${hasConversation && !st.isGenerating ? `
-          <div class="ai-quick-refine-strip">
-            ${AI_FOLLOWUP_CHIPS.slice(0, 4).map((chip, idx) => `
-              <button type="button" class="quick-fill-chip" onclick="sendQuickRefinePrompt(${idx})">${escapeHtml(chip)}</button>
-            `).join('')}
-          </div>
-        ` : ''}
-
         ${st.pendingPromptImage ? `
           <div class="ai-pending-img-pill">
             <img src="${escapeHtml(st.pendingPromptImage.url)}" alt="Lampiran" />
@@ -421,8 +366,8 @@ function renderAiMaterialsTab() {
             class="ai-gemini-textarea"
             rows="2"
             placeholder="${hasConversation
-              ? 'Tulis lanjutan untuk menyempurnakan hasil di atas... (Enter untuk kirim, Shift+Enter baris baru)'
-              : 'Minta buatkan LKPD bergambar, Modul Ajar, RPP, Slide, atau Soal... (Enter untuk kirim)'}"
+              ? 'Tulis lanjutan untuk menyempurnakan hasil di atas... (Enter untuk kirim)'
+              : 'Tulis prompt perangkat ajar di sini... Contoh: Buatkan LKPD IPA kelas 7 materi alat laboratorium beserta gambarnya'}"
             oninput="window.aiMaterialsState.prompt = this.value; autoResizeAiTextarea(this);"
             onkeydown="if(event.key === 'Enter' && !event.shiftKey){ event.preventDefault(); submitSingleAiPrompt(); }"
           >${escapeHtml(st.prompt)}</textarea>
@@ -430,12 +375,9 @@ function renderAiMaterialsTab() {
           <div class="ai-gemini-input-footer">
             <div class="row" style="gap:6px;">
               <button type="button" class="ai-dock-tool-btn" onclick="document.getElementById('ai-prompt-img-upload').click()" title="Lampirkan gambar untuk dimasukkan ke file">
-                ${icon('upload')} <span>Gambar</span>
+                ${icon('upload')} <span>Lampirkan Gambar</span>
               </button>
               <input id="ai-prompt-img-upload" type="file" accept="image/*" style="display:none;" onchange="handleSinglePromptImagePick(event)" />
-              <button type="button" class="ai-dock-tool-btn ${st.showAdvancedParams ? 'active' : ''}" onclick="window.aiMaterialsState.showAdvancedParams = !window.aiMaterialsState.showAdvancedParams; renderCurrentView();" title="Atur detail mapel, kelas, & alokasi waktu">
-                <span>${escapeHtml(st.subject || 'Mapel')} • ${escapeHtml(st.className || 'Kelas')}</span>
-              </button>
             </div>
 
             <button

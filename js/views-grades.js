@@ -435,6 +435,141 @@ function saveStudentCompetencyOverride(e, subj, studentId) {
   renderCurrentView();
 }
 
+/* ============================================================================
+   HALAMAN MENU KHUSUS: CAPAIAN KOMPETENSI (PORTAL GURU)
+   Otomatis masuk ke Laporan Belajar Siswa & tersinkron ke Portal Admin Sekolah
+   ============================================================================ */
+function renderCompetenciesView() {
+  if (!Array.isArray(appState.subjects)) appState.subjects = [];
+  if (!appState.competencyTargets || typeof appState.competencyTargets !== 'object') {
+    appState.competencyTargets = {};
+  }
+  if (appState.subjects.length === 0) {
+    window.gradesViewState.subject = '';
+  } else if (!window.gradesViewState.subject || !appState.subjects.includes(window.gradesViewState.subject)) {
+    window.gradesViewState.subject = appState.subjects[0];
+  }
+  const subj = window.gradesViewState.subject;
+  const cls = window.gradesViewState.className || 'ALL';
+  const classes = getUniqueClasses();
+  const students = appState.students.filter(s => cls === 'ALL' || s.className === cls);
+  const totalConfigured = Object.values(appState.competencyTargets).filter(v =>
+    v && (String(v.achieved || '').trim() || String(v.needsSupport || '').trim())
+  ).length;
+  const isSchoolGuru = typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount);
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Sinkronisasi Otomatis Capaian Kompetensi:</strong> Deskripsi capaian kompetensi yang Anda isi di sini <strong>otomatis masuk ke Laporan Belajar Siswa</strong>${isSchoolGuru ? ' dan <strong>langsung tergabung ke Laporan Hasil Belajar (2 Lembar) di Portal Admin Sekolah</strong>' : ''}.
+        </div>
+        <button type="button" class="btn btn-primary btn-xs" onclick="navigateTo('reports')">Lihat Laporan Belajar →</button>
+      </div>
+
+      <!-- Bar Pilih Mata Pelajaran -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Pilih Mata Pelajaran yang Diampu</h3>
+            <p class="card-subtitle">Total ${totalConfigured} capaian kompetensi jenjang/kelas sudah diisi</p>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="openAddSubjectModal()">${icon('plus')} Tambah Mapel</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="navigateTo('grades')">${icon('award')} Input Nilai</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${appState.subjects.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada mata pelajaran</h4>
+              <p>Tambahkan mata pelajaran terlebih dahulu untuk mengisi Capaian Kompetensi.</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openAddSubjectModal()">${icon('plus')} Tambah Mata Pelajaran</button>
+            </div>
+          ` : `
+            <div class="subject-pills-bar" style="margin-bottom:0;" aria-label="Pilih Mata Pelajaran">
+              <span class="subject-pills-label">Mata Pelajaran:</span>
+              ${appState.subjects.map(m => `
+                <div class="subject-pill ${m === subj ? 'active' : ''}">
+                  <button type="button" class="subject-pill-select" onclick="selectGradeSubject('${escapeHtml(m)}')">${escapeHtml(m)}</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+
+      ${subj ? renderCompetencyTargetsCard(subj, classes, cls) : ''}
+
+      <!-- Pratinjau Otomatis Capaian Kompetensi per Siswa -->
+      ${subj ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Pratinjau Capaian Kompetensi Siswa — ${escapeHtml(subj)}</h3>
+              <p class="card-subtitle">Kalimat berikut otomatis muncul di Laporan Belajar Siswa sesuai Nilai Akhir &amp; Jenjang Kelas tiap siswa</p>
+            </div>
+            <select class="select select-sm" style="width:auto;" onchange="window.gradesViewState.className=this.value; renderCurrentView();">
+              <option value="ALL" ${cls === 'ALL' ? 'selected' : ''}>Semua Kelas (${appState.students.length} siswa)</option>
+              ${classes.map(c => `<option value="${escapeHtml(c)}" ${cls === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="card-body">
+            ${students.length === 0 ? `
+              <div class="empty-state">
+                <h4>Belum ada siswa di kelas ini</h4>
+                <p>Tambahkan data siswa di menu Data Siswa untuk melihat pratinjau capaian kompetensi per siswa.</p>
+              </div>
+            ` : `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:36px;" class="text-center">No</th>
+                      <th style="min-width:170px;">Nama Siswa &amp; Kelas</th>
+                      <th class="text-center" style="width:90px;">Nilai Akhir</th>
+                      <th>Capaian Kompetensi (Otomatis di Laporan)</th>
+                      <th class="text-right" style="width:110px;">Khusus</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${students.map((s, idx) => {
+                      const rec = appState.grades[`${subj}__${s.id}`] || {};
+                      const sum = calculateGradeSummary(rec, subj, s.className);
+                      const comp = typeof buildCompetencyDescription === 'function'
+                        ? buildCompetencyDescription(subj, s.className, sum.finalScore, sum.kkm, rec.competencyNote || '', appState.competencyTargets)
+                        : { lines: [], fullText: '' };
+                      return `
+                        <tr>
+                          <td class="text-center text-muted">${idx + 1}</td>
+                          <td>
+                            <div class="font-bold">${escapeHtml(s.name)}</div>
+                            <div class="text-muted" style="font-size:11.5px;">Kelas ${escapeHtml(s.className || '-')}</div>
+                          </td>
+                          <td class="text-center font-bold" style="font-size:14px;color:var(--primary);">${sum.finalScore ?? '-'}</td>
+                          <td style="font-size:12.5px;line-height:1.45;">
+                            ${comp.lines.length > 0
+                              ? comp.lines.map(ln => `<div>${escapeHtml(ln)}</div>`).join('')
+                              : '<span class="text-muted" style="font-style:italic;">Belum diisi — isi pada form Capaian Kompetensi di atas.</span>'}
+                            ${rec.competencyNote ? '<div style="margin-top:4px;"><span class="badge badge-indigo" style="font-size:10px;">Kustom khusus siswa ini</span></div>' : ''}
+                          </td>
+                          <td class="text-right">
+                            <button type="button" class="btn btn-outline btn-xs" onclick="openStudentCompetencyModal('${escapeHtml(subj)}', '${s.id}')">${icon('edit')} Ubah</button>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderGradeColumnEditorPanel(subj, cfg, totalWeight) {
   return `
     <div class="grade-config-panel">

@@ -12,6 +12,7 @@ const VIEW_META = {
   attendance: { title: 'Absensi Kelas', subtitle: 'Catat kehadiran harian, rekap bulanan, dan kirim notifikasi WA ke orang tua' },
   schedule: { title: 'Jadwal & Jurnal Mengajar', subtitle: 'Susun jadwal mengajar mingguan serta jurnal materi harian kelas' },
   grades: { title: 'Rekap Nilai Siswa', subtitle: 'Input nilai harian, UTS, UAS, praktik dengan perhitungan akhir & ranking otomatis' },
+  competencies: { title: 'Capaian Kompetensi', subtitle: 'Atur capaian kompetensi per mata pelajaran & jenjang kelas — otomatis masuk Laporan Belajar Siswa & Portal Admin' },
   reports: { title: 'Laporan Belajar Siswa', subtitle: 'Pratinjau rapor ringkas, cetak PDF A4, dan kirim langsung ke WhatsApp wali murid' },
   notes: { title: 'Ekstrakurikuler & Catatan Lain', subtitle: 'Catat ekstrakurikuler, prestasi, bimbingan konseling, dan checklist administrasi' },
   excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' },
@@ -134,6 +135,7 @@ function renderCurrentView() {
     case 'attendance': html = renderAttendanceView(); break;
     case 'schedule': html = renderScheduleView(); break;
     case 'grades': html = renderGradesView(); break;
+    case 'competencies': html = renderCompetenciesView(); break;
     case 'reports': html = renderReportsView(); break;
     case 'notes': html = renderNotesView(); break;
     case 'excel': html = renderExcelView(); break;

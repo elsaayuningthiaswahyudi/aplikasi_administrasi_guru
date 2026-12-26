@@ -57,6 +57,7 @@ function renderReportsView() {
               <button class="btn btn-outline btn-xs" ${currentIdx >= students.length - 1 ? 'disabled' : ''} onclick="stepReportStudent(1)">Berikutnya →</button>
             </div>
             <div class="toolbar-group">
+              <button class="btn btn-outline btn-sm" onclick="navigateTo('competencies')">${icon('checkSquare')} Isi Capaian Kompetensi</button>
               <button class="btn btn-wa btn-sm" onclick="sendFullReportWa('${current.id}')">${icon('wa')} Kirim ke WA Ortu</button>
               <button class="btn btn-excel btn-sm" onclick="exportStudentReportExcel('${current.id}')">${icon('sheet')} Excel Siswa</button>
               <button class="btn btn-primary btn-sm" onclick="printStudentReport('${current.id}')">${icon('printer')} Cetak / Simpan PDF</button>
@@ -123,6 +124,9 @@ function buildStudentReportHtml(student) {
   const gradeRows = appState.subjects.map((subj, idx) => {
     const rec = appState.grades[`${subj}__${student.id}`] || {};
     const sum = calculateGradeSummary(rec, subj, student.className);
+    const comp = typeof buildCompetencyDescription === 'function'
+      ? buildCompetencyDescription(subj, student.className, sum.finalScore, sum.kkm, rec.competencyNote || '', appState.competencyTargets || {})
+      : { lines: [], fullText: '' };
     return `
       <tr>
         <td class="text-center">${idx + 1}</td>
@@ -135,6 +139,11 @@ function buildStudentReportHtml(student) {
         <td class="text-center"><strong>${sum.finalScore ?? '-'}</strong></td>
         <td class="text-center">${sum.predicate}</td>
         <td>${sum.status}</td>
+        <td style="font-size:11.5px;line-height:1.4;min-width:190px;">
+          ${comp.lines.length > 0
+            ? comp.lines.map(ln => `<div>${escapeHtml(ln)}</div>`).join('')
+            : '<span class="text-muted" style="font-style:italic;">-</span>'}
+        </td>
       </tr>
     `;
   }).join('');
@@ -171,6 +180,7 @@ function buildStudentReportHtml(student) {
             <th>Nilai Akhir</th>
             <th>Pred.</th>
             <th>Keterangan</th>
+            <th>Capaian Kompetensi</th>
           </tr>
         </thead>
         <tbody>${gradeRows}</tbody>

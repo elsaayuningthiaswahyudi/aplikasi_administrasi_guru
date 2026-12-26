@@ -17,24 +17,24 @@ const DEFAULT_PAYMENT_INFO = {
 
 const DEFAULT_SCHOOL_FACILITIES = [
   {
-    title: 'Kustomisasi Identitas Sekolah',
-    desc: 'Kop surat, logo sekolah, dan nama Kepala Sekolah otomatis tampil pada setiap dokumen cetak.'
+    title: '3 Portal Terpisah (Kepsek, Admin & Guru)',
+    desc: 'Semua Paket Sekolah (Kecil, Menengah, Besar — Semester & Tahunan) mendapat Portal Kepala Sekolah, Portal Admin Sekolah, dan Portal Guru yang lengkap.'
   },
   {
-    title: 'Dashboard Monitoring',
-    desc: 'Akses khusus bagi Kepala Sekolah atau Wakasek Kurikulum untuk melihat rekap kelengkapan administrasi guru.'
+    title: 'Portal Kepala Sekolah & Monitoring Guru',
+    desc: 'Kepala Sekolah dapat mengelola profil sekolah serta melihat isi administrasi seluruh guru (siswa, absensi, perangkat ajar, jurnal, nilai) & cetak supervisi A4.'
   },
   {
-    title: 'Bantuan Setup Awal',
-    desc: 'Gratis bantuan input data awal berupa daftar nama guru dan mata pelajaran.'
+    title: 'Portal Admin Sekolah & Kelola Akun',
+    desc: 'Admin Sekolah dapat menambah/mengatur akun Guru & Kepala Sekolah sesuai kuota paket, mengatur kop surat sekolah, serta export rekap sekolah.'
   },
   {
-    title: 'Bimbingan Teknis (Bimtek)',
-    desc: 'Termasuk sesi panduan penggunaan aplikasi bagi dewan guru.'
+    title: 'Portal Guru Lengkap (Sama seperti Lisensi Personal)',
+    desc: 'Setiap guru mendapat seluruh fitur lengkap: Absensi + Scan Wajah, Perangkat Ajar AI, Jadwal + Alarm, Rekap Nilai, Rapor A4, & WA Orang Tua.'
   },
   {
-    title: 'Administrasi Pembayaran Resmi',
-    desc: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan administrasi sekolah.'
+    title: 'Bantuan Setup Awal, Bimtek & Invoice Resmi',
+    desc: 'Gratis bantuan setup awal, panduan penggunaan untuk dewan guru, serta kwitansi/invoice resmi untuk administrasi sekolah.'
   }
 ];
 
@@ -99,12 +99,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Rp499.000',
     period: 'Hingga 20 Guru + 1 Admin / Kepsek',
     badge: 'Lisensi Sekolah',
-    desc: 'Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk hingga 20 guru selama 1 semester.',
+    desc: 'Lisensi instansi lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk hingga 20 guru selama 1 semester.',
     features: [
-      'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring kelengkapan administrasi guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas hingga 20 Guru + Portal Kepala Sekolah & Portal Admin Sekolah',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   },
   {
@@ -118,12 +118,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Rp899.000',
     period: 'Hingga 20 Guru + 1 Admin / Kepsek',
     badge: 'Hemat Tahunan',
-    desc: 'Lisensi tahunan hemat untuk sekolah kecil hingga 20 guru + 1 Admin/Kepsek selama 1 tahun ajaran penuh.',
+    desc: 'Lisensi tahunan hemat lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk hingga 20 guru selama 1 tahun ajaran.',
     features: [
-      'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah (1 Tahun)',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring kelengkapan administrasi guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas hingga 20 Guru + Portal Kepala Sekolah & Portal Admin Sekolah (1 Tahun)',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   },
   {
@@ -137,12 +137,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Rp899.000',
     period: 'Hingga 40 Guru + 2 Admin / Kepsek',
     badge: 'Lisensi Sekolah',
-    desc: 'Solusi terpusat bagi sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 semester.',
+    desc: 'Lisensi instansi lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk hingga 40 guru selama 1 semester.',
     features: [
-      'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas hingga 40 Guru + Portal Kepala Sekolah & Portal Admin Sekolah',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   },
   {
@@ -156,12 +156,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Rp1.599.000',
     period: 'Hingga 40 Guru + 2 Admin / Kepsek',
     badge: 'Hemat Tahunan',
-    desc: 'Lisensi tahunan hemat untuk sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 tahun ajaran.',
+    desc: 'Lisensi tahunan hemat lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk hingga 40 guru selama 1 tahun ajaran.',
     features: [
-      'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah (1 Tahun)',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas hingga 40 Guru + Portal Kepala Sekolah & Portal Admin Sekolah (1 Tahun)',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   },
   {
@@ -175,12 +175,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Mulai Rp1.399.000',
     period: '> 40 Guru (Custom)',
     badge: 'Custom Instansi',
-    desc: 'Untuk sekolah besar (> 40 guru) atau yayasan dengan penyesuaian kapasitas dan fitur khusus per semester.',
+    desc: 'Lisensi instansi lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk sekolah besar (> 40 guru) / yayasan per semester.',
     features: [
-      'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring kelengkapan administrasi seluruh guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas > 40 Guru (Custom) + Portal Kepala Sekolah & Portal Admin Sekolah',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   },
   {
@@ -194,12 +194,12 @@ const DEFAULT_PACKAGES_LIST = [
     price: 'Mulai Rp2.499.000',
     period: '> 40 Guru (Custom)',
     badge: 'Custom Tahunan',
-    desc: 'Lisensi tahunan hemat untuk sekolah besar (> 40 guru) / yayasan dengan dukungan penuh selama 1 tahun ajaran.',
+    desc: 'Lisensi tahunan hemat lengkap 3 Portal (Kepala Sekolah, Admin Sekolah & Guru) untuk sekolah besar (> 40 guru) / yayasan.',
     features: [
-      'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek (1 Tahun)',
-      'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
-      'Dashboard Monitoring kelengkapan administrasi seluruh guru',
-      'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi'
+      'Kapasitas > 40 Guru (Custom) + Portal Kepala Sekolah & Portal Admin Sekolah (1 Tahun)',
+      'Portal Kepala Sekolah: Info Sekolah, Lihat Isi Administrasi Guru & Supervisi A4',
+      'Portal Admin Sekolah: Kelola Akun Guru & Kepsek, Kop Sekolah & Export Rekap',
+      'Portal Guru Lengkap (sama dengan Lisensi Personal) + Bantuan Setup & Invoice'
     ]
   }
 ];
@@ -256,14 +256,23 @@ function sanitizePortalConfig(cfg) {
         }))
       : cfg.schoolFacilities,
     packages: Array.isArray(cfg.packages)
-      ? cfg.packages.map(p => ({
-          ...p,
-          name: stripBosPhrases(p.name || ''),
-          badge: stripBosPhrases(p.badge || ''),
-          desc: stripBosPhrases(p.desc || ''),
-          period: stripBosPhrases(p.period || ''),
-          features: Array.isArray(p.features) ? p.features.map(ft => stripBosPhrases(ft)) : p.features
-        }))
+      ? cfg.packages.map(p => {
+          const isSchool = p.category === 'sekolah' || /^sekolah_/i.test(p.id || '') || /sekolah/i.test(p.name || '');
+          const defMatch = DEFAULT_PACKAGES_LIST.find(dp => dp.id === p.id);
+          let features = Array.isArray(p.features) ? p.features.map(ft => stripBosPhrases(ft)) : p.features;
+          // Pastikan semua Paket Sekolah (Kecil, Menengah, Besar — Semester & Tahunan) menampilkan 3 Portal seragam
+          if (isSchool && defMatch && (!Array.isArray(features) || !features.some(f => /portal kepala sekolah/i.test(f)))) {
+            features = [...defMatch.features];
+          }
+          return {
+            ...p,
+            name: stripBosPhrases(p.name || ''),
+            badge: stripBosPhrases(p.badge || ''),
+            desc: isSchool && defMatch && !/3 portal/i.test(p.desc || '') ? defMatch.desc : stripBosPhrases(p.desc || ''),
+            period: stripBosPhrases(p.period || ''),
+            features
+          };
+        })
       : cfg.packages
   };
 }

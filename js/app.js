@@ -53,18 +53,25 @@ function applyRoleBasedShellUI(account = activeAccount) {
   if (kepsekPrintTop) kepsekPrintTop.classList.toggle('hidden', role !== 'kepsek');
   if (sadminAddTop) sadminAddTop.classList.toggle('hidden', role !== 'admin_sekolah');
 
-  // Switcher cepat 3 portal (tampil untuk Demo Paket Sekolah agar mudah melihat perbedaan ketiganya)
+  // Switcher cepat 3 portal (tampil untuk Demo Paket Sekolah & pemegang lisensi Paket Sekolah Kecil/Menengah/Besar ber-peran Admin/Kepsek; TIDAK tampil untuk Paket Guru Individu)
   const switcher = document.getElementById('sidebar-role-switcher');
   if (switcher) {
     const isDemoSchool = Boolean(account && String(account.id || '').startsWith('acc_school_demo_'));
-    if (isDemoSchool) {
+    const baseRole = account?.portalRole || (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account) ? 'admin_sekolah' : 'guru');
+    const isSchoolManager = Boolean(
+      typeof isSchoolLicenseAccount === 'function' &&
+      isSchoolLicenseAccount(account) &&
+      (baseRole === 'admin_sekolah' || baseRole === 'kepsek')
+    );
+
+    if (isDemoSchool || isSchoolManager) {
       switcher.classList.remove('hidden');
       switcher.innerHTML = `
-        <div class="role-switcher-label">Coba 3 Portal Paket Sekolah:</div>
+        <div class="role-switcher-label">${isDemoSchool ? 'Coba 3 Portal Paket Sekolah:' : 'Portal Paket Sekolah:'}</div>
         <div class="role-switcher-pills">
-          <button type="button" class="role-sw-btn ${role === 'kepsek' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('kepsek')">Kepsek</button>
-          <button type="button" class="role-sw-btn ${role === 'admin_sekolah' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('admin_sekolah')">Admin</button>
-          <button type="button" class="role-sw-btn ${role === 'guru' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('guru')">Guru</button>
+          <button type="button" class="role-sw-btn ${role === 'kepsek' ? 'active' : ''}" onclick="switchSchoolPortalRole('kepsek')">Kepsek</button>
+          <button type="button" class="role-sw-btn ${role === 'admin_sekolah' ? 'active' : ''}" onclick="switchSchoolPortalRole('admin_sekolah')">Admin</button>
+          <button type="button" class="role-sw-btn ${role === 'guru' ? 'active' : ''}" onclick="switchSchoolPortalRole('guru')">Guru</button>
         </div>
       `;
     } else {

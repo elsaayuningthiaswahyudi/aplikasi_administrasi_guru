@@ -23,6 +23,9 @@ let memoryDemoSchoolHub = null;
 
 function getAccountPortalRole(account = activeAccount) {
   if (!account) return 'guru';
+  if (account.activeViewRole === 'kepsek' || account.activeViewRole === 'admin_sekolah' || account.activeViewRole === 'guru') {
+    return account.activeViewRole;
+  }
   if (account.portalRole === 'kepsek' || account.portalRole === 'admin_sekolah' || account.portalRole === 'guru') {
     return account.portalRole;
   }
@@ -30,6 +33,8 @@ function getAccountPortalRole(account = activeAccount) {
   const code = String(account.orderCode || '').toLowerCase();
   if (id.includes('kepsek') || code.includes('kepsek')) return 'kepsek';
   if (id.includes('sadmin') || id.includes('admin_sekolah') || code.includes('admin')) return 'admin_sekolah';
+  // Akun utama pembeli Paket Sekolah otomatis masuk Portal Admin Sekolah (dan bisa beralih ke Kepsek / Guru)
+  if (isSchoolLicenseAccount(account)) return 'admin_sekolah';
   return 'guru';
 }
 
@@ -1307,18 +1312,40 @@ function exportSchoolSummaryToExcel() {
   showToast('File Excel rekap sekolah berhasil diunduh!', 'success');
 }
 
-/* Switch cepat antar 3 Portal Paket Sekolah (khusus Demo Sekolah / Pemilik Lisensi Instansi) */
-function switchDemoSchoolPortalRole(targetRole) {
+/* Switch cepat antar 3 Portal Paket Sekolah (untuk Demo Sekolah & Pemilik Lisensi Semua Paket Sekolah) */
+function switchSchoolPortalRole(targetRole) {
+  if (!activeAccount) return;
   if (!portalDb) loadPortalDb();
-  const roleToId = {
-    kepsek: 'acc_school_demo_kepsek',
-    admin_sekolah: 'acc_school_demo_admin',
-    guru: 'acc_school_demo_guru1'
-  };
-  const targetAcc = portalDb.accounts.find(a => a.id === roleToId[targetRole]);
-  if (targetAcc) {
-    enterAppWithAccount(targetAcc);
-    const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
-    showToast(`Beralih ke ${lbl} (Demo Paket Sekolah).`, 'info');
+
+  // Jika Demo Paket Sekolah -> pindah ke akun demo peran target
+  if (String(activeAccount.id || '').startsWith('acc_school_demo_')) {
+    const roleToId = {
+      kepsek: 'acc_school_demo_kepsek',
+      admin_sekolah: 'acc_school_demo_admin',
+      guru: 'acc_school_demo_guru1'
+    };
+    const targetAcc = portalDb.accounts.find(a => a.id === roleToId[targetRole]);
+    if (targetAcc) {
+      enterAppWithAccount(targetAcc);
+      const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
+      showToast(`Beralih ke ${lbl} (Demo Paket Sekolah).`, 'info');
+    }
+    return;
   }
+
+  // Untuk akun pemilik lisensi Paket Sekolah berbayar (Sekolah Kecil / Menengah / Besar — Semester maupun Tahunan)
+  if (!isSchoolLicenseAccount(activeAccount)) return;
+  window.activeSchoolPreviewRole = targetRole;
+  const switchedAcc = { ...activeAccount, activeViewRole: targetRole };
+  activeAccount = switchedAcc;
+  if (typeof applyRoleBasedShellUI === 'function') applyRoleBasedShellUI(switchedAcc);
+  const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
+  if (targetRole === 'kepsek') navigateTo('kepsek-dashboard');
+  else if (targetRole === 'admin_sekolah') navigateTo('sadmin-dashboard');
+  else navigateTo('dashboard');
+  showToast(`Beralih ke ${lbl}.`, 'info');
+}
+
+function switchDemoSchoolPortalRole(targetRole) {
+  switchSchoolPortalRole(targetRole);
 }

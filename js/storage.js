@@ -394,7 +394,10 @@ let appState = null;
 let activeAccount = null;
 
 function isDemoMode(account = activeAccount) {
-  return !account || account.id === 'acc_demo' || account.orderCode === 'GURU-2026';
+  if (!account) return true;
+  if (account.isDemo === true) return true;
+  if (account.id === 'acc_demo' || account.orderCode === 'GURU-2026') return true;
+  return String(account.id || '').startsWith('acc_school_demo_');
 }
 
 function getStorageKeyForAccount(account) {

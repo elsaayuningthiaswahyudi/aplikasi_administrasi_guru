@@ -14,8 +14,65 @@ const VIEW_META = {
   grades: { title: 'Rekap Nilai Siswa', subtitle: 'Input nilai harian, UTS, UAS, praktik dengan perhitungan akhir & ranking otomatis' },
   reports: { title: 'Laporan Belajar Siswa', subtitle: 'Pratinjau rapor ringkas, cetak PDF A4, dan kirim langsung ke WhatsApp wali murid' },
   notes: { title: 'Ekstrakurikuler & Catatan Lain', subtitle: 'Catat ekstrakurikuler, prestasi, bimbingan konseling, dan checklist administrasi' },
-  excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' }
+  excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' },
+  'kepsek-dashboard': { title: 'Dashboard Kepala Sekolah', subtitle: 'Ringkasan sekolah, kelengkapan administrasi guru, dan monitoring pembelajaran' },
+  'kepsek-school': { title: 'Profil & Identitas Sekolah', subtitle: 'Kelola identitas resmi sekolah, kepala sekolah, tahun ajaran, dan visi misi' },
+  'kepsek-supervision': { title: 'Monitoring & Isi Administrasi Guru', subtitle: 'Periksa siswa, absensi, perangkat ajar, jadwal, jurnal, dan nilai seluruh guru' },
+  'sadmin-dashboard': { title: 'Dashboard Admin Sekolah', subtitle: 'Kelola kuota lisensi paket sekolah dan seluruh akun guru serta kepala sekolah' },
+  'sadmin-accounts': { title: 'Kelola Akun Guru & Kepala Sekolah', subtitle: 'Buat akun baru, aktifkan/nonaktifkan akses, dan kirim login via WhatsApp' },
+  'sadmin-settings': { title: 'Pengaturan & Kop Surat Sekolah', subtitle: 'Atur identitas resmi sekolah yang berlaku bagi seluruh akun instansi' },
+  'sadmin-backup': { title: 'Backup & Export Data Sekolah', subtitle: 'Unduh rekap seluruh guru dan laporan kelengkapan administrasi sekolah' }
 };
+
+function handleSidebarProfileClick() {
+  const role = typeof getAccountPortalRole === 'function' ? getAccountPortalRole(activeAccount) : 'guru';
+  if (role === 'kepsek') navigateTo('kepsek-school');
+  else if (role === 'admin_sekolah') navigateTo('sadmin-settings');
+  else navigateTo('profile');
+}
+
+function applyRoleBasedShellUI(account = activeAccount) {
+  const role = typeof getAccountPortalRole === 'function' ? getAccountPortalRole(account) : 'guru';
+  const navGuru = document.getElementById('sidebar-nav-guru');
+  const navKepsek = document.getElementById('sidebar-nav-kepsek');
+  const navSadmin = document.getElementById('sidebar-nav-sadmin');
+  if (navGuru) navGuru.classList.toggle('hidden', role !== 'guru');
+  if (navKepsek) navKepsek.classList.toggle('hidden', role !== 'kepsek');
+  if (navSadmin) navSadmin.classList.toggle('hidden', role !== 'admin_sekolah');
+
+  const isGuru = role === 'guru';
+  const guruExcelSide = document.getElementById('sidebar-guru-excel-btn');
+  const guruAttTop = document.getElementById('topbar-guru-att-btn');
+  const guruExcelTop = document.getElementById('topbar-guru-excel-btn');
+  const kepsekPrintTop = document.getElementById('topbar-kepsek-print-btn');
+  const sadminAddTop = document.getElementById('topbar-sadmin-add-btn');
+
+  if (guruExcelSide) guruExcelSide.classList.toggle('hidden', !isGuru);
+  if (guruAttTop) guruAttTop.classList.toggle('hidden', !isGuru);
+  if (guruExcelTop) guruExcelTop.classList.toggle('hidden', !isGuru);
+  if (kepsekPrintTop) kepsekPrintTop.classList.toggle('hidden', role !== 'kepsek');
+  if (sadminAddTop) sadminAddTop.classList.toggle('hidden', role !== 'admin_sekolah');
+
+  // Switcher cepat 3 portal (tampil untuk Demo Paket Sekolah agar mudah melihat perbedaan ketiganya)
+  const switcher = document.getElementById('sidebar-role-switcher');
+  if (switcher) {
+    const isDemoSchool = Boolean(account && String(account.id || '').startsWith('acc_school_demo_'));
+    if (isDemoSchool) {
+      switcher.classList.remove('hidden');
+      switcher.innerHTML = `
+        <div class="role-switcher-label">Coba 3 Portal Paket Sekolah:</div>
+        <div class="role-switcher-pills">
+          <button type="button" class="role-sw-btn ${role === 'kepsek' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('kepsek')">Kepsek</button>
+          <button type="button" class="role-sw-btn ${role === 'admin_sekolah' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('admin_sekolah')">Admin</button>
+          <button type="button" class="role-sw-btn ${role === 'guru' ? 'active' : ''}" onclick="switchDemoSchoolPortalRole('guru')">Guru</button>
+        </div>
+      `;
+    } else {
+      switcher.classList.add('hidden');
+      switcher.innerHTML = '';
+    }
+  }
+}
 
 function navigateTo(viewName) {
   if (typeof stopFaceScanner === 'function') stopFaceScanner(false);
@@ -51,6 +108,13 @@ function renderCurrentView() {
     case 'reports': html = renderReportsView(); break;
     case 'notes': html = renderNotesView(); break;
     case 'excel': html = renderExcelView(); break;
+    case 'kepsek-dashboard': html = renderKepsekDashboardView(); break;
+    case 'kepsek-school': html = renderKepsekSchoolProfileView(); break;
+    case 'kepsek-supervision': html = renderKepsekSupervisionView(); break;
+    case 'sadmin-dashboard': html = renderSchoolAdminDashboardView(); break;
+    case 'sadmin-accounts': html = renderSchoolAdminAccountsView(); break;
+    case 'sadmin-settings': html = renderKepsekSchoolProfileView(); break;
+    case 'sadmin-backup': html = renderSchoolAdminBackupView(); break;
     default: html = renderDashboardView();
   }
   container.innerHTML = html;
@@ -149,6 +213,16 @@ function updateSidebarSummary() {
   if (badge) badge.textContent = String(appState.students.length);
   const matBadge = document.getElementById('badge-materials');
   if (matBadge) matBadge.textContent = String((appState.teachingMaterials || []).length);
+  if (typeof getAccountPortalRole === 'function' && activeAccount) {
+    const role = getAccountPortalRole(activeAccount);
+    if (role === 'kepsek' && typeof getSchoolTeachersDirectory === 'function') {
+      const kb = document.getElementById('badge-kepsek-teachers');
+      if (kb) kb.textContent = String(getSchoolTeachersDirectory().length);
+    } else if (role === 'admin_sekolah' && typeof getSchoolManagedAccounts === 'function') {
+      const ab = document.getElementById('badge-sadmin-accounts');
+      if (ab) ab.textContent = String(getSchoolManagedAccounts().length);
+    }
+  }
 }
 
 function toggleSidebar(open) {

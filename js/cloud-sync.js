@@ -114,28 +114,34 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return headers;
   }
 
-  const LICENSE_META_REGEX = /\s*\[LISENSI:([^|\]]*)\|([^\]]*)\]\s*/;
+  const LICENSE_META_REGEX = /\s*\[LISENSI:([^|\]]*)\|([^|\]]*)(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\s*/;
 
   function parseLicenseMetaFromNotes(rawNotes) {
     const str = String(rawNotes || '');
     const m = str.match(LICENSE_META_REGEX);
-    if (!m) return { cleanNotes: str, activatedAt: '', expiresAt: '' };
+    if (!m) return { cleanNotes: str, activatedAt: '', expiresAt: '', portalRole: '', schoolCode: '' };
     return {
       cleanNotes: str.replace(LICENSE_META_REGEX, '').trim(),
       activatedAt: (m[1] || '').trim(),
-      expiresAt: (m[2] || '').trim()
+      expiresAt: (m[2] || '').trim(),
+      portalRole: (m[3] || '').trim(),
+      schoolCode: (m[4] || '').trim()
     };
   }
 
-  function embedLicenseMetaInNotes(notes, activatedAt, expiresAt) {
+  function embedLicenseMetaInNotes(notes, activatedAt, expiresAt, portalRole = '', schoolCode = '') {
     const clean = parseLicenseMetaFromNotes(notes).cleanNotes;
-    if (!activatedAt && !expiresAt) return clean;
-    const tag = `[LISENSI:${activatedAt || ''}|${expiresAt || ''}]`;
+    if (!activatedAt && !expiresAt && !portalRole && !schoolCode) return clean;
+    const tag = `[LISENSI:${activatedAt || ''}|${expiresAt || ''}|${portalRole || ''}|${schoolCode || ''}]`;
     return clean ? `${clean}\n${tag}` : tag;
   }
 
   function toDbRow(acc, includeExpiryCols = true) {
     const cleanNotes = parseLicenseMetaFromNotes(acc.notes).cleanNotes;
+    const needsRoleTag = Boolean(acc.portalRole || acc.schoolCode);
+    const notesVal = (!includeExpiryCols || needsRoleTag)
+      ? embedLicenseMetaInNotes(cleanNotes, acc.activatedAt || '', acc.expiresAt || '', acc.portalRole || '', acc.schoolCode || '')
+      : cleanNotes;
     const row = {
       id: acc.id,
       order_code: acc.orderCode || '',
@@ -150,7 +156,7 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
       package_name: acc.packageName || 'Paket Guru Individu',
       package_price: acc.packagePrice || '',
       payment_method: acc.paymentMethod || '',
-      notes: includeExpiryCols ? cleanNotes : embedLicenseMetaInNotes(cleanNotes, acc.activatedAt || '', acc.expiresAt || ''),
+      notes: notesVal,
       status: acc.status || 'Menunggu Aktivasi',
       include_demo_data: acc.includeDemoData !== false,
       created_at: acc.createdAt || '',
@@ -182,6 +188,9 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
       notes: parsedMeta.cleanNotes,
       status: row.status || 'Menunggu Aktivasi',
       includeDemoData: row.include_demo_data !== false,
+      portalRole: row.portal_role || parsedMeta.portalRole || '',
+      schoolCode: row.school_code || parsedMeta.schoolCode || '',
+      isSchoolLicense: Boolean(parsedMeta.schoolCode || /^sekolah_/i.test(row.package_id || '') || /sekolah/i.test(row.package_name || '')),
       activatedAt: row.activated_at || parsedMeta.activatedAt || '',
       expiresAt: row.expires_at || parsedMeta.expiresAt || '',
       createdAt: row.created_at || '',

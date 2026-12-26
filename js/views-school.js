@@ -1,0 +1,1324 @@
+/* ============================================================================
+   views-school.js — Portal Kepala Sekolah & Portal Admin Sekolah
+   Khusus untuk langganan Paket Sekolah (Lisensi Instansi):
+   1. Portal Kepala Sekolah: Profil & Info Sekolah, Monitoring & Lihat Isi
+      Lengkap Administrasi Guru (Siswa, Absensi, Perangkat Ajar, Jadwal/Jurnal,
+      Nilai), Catatan Supervisi, & Cetak Laporan Supervisi A4.
+   2. Portal Admin Sekolah: Dashboard Kuota Lisensi, Kelola Akun Guru & Kepsek
+      (Tambah/Edit/Aktif-Nonaktif/Kirim WA), Pengaturan Kop Sekolah, & Export/Backup.
+   3. Portal Guru Sekolah: Identik 100% dengan Paket Guru Individu + sinkron
+      otomatis ringkasan administrasinya ke Kepala Sekolah.
+   ============================================================================ */
+
+const SCHOOL_HUB_PREFIX = 'siadmin_school_hub_v1_';
+
+window.schoolPortalState = {
+  selectedTeacherId: null,
+  teacherDetailTab: 'overview', // 'overview' | 'students' | 'attendance' | 'materials' | 'schedule' | 'grades' | 'supervision'
+  supervisionSearch: '',
+  adminAccountSearch: ''
+};
+
+let memoryDemoSchoolHub = null;
+
+function getAccountPortalRole(account = activeAccount) {
+  if (!account) return 'guru';
+  if (account.portalRole === 'kepsek' || account.portalRole === 'admin_sekolah' || account.portalRole === 'guru') {
+    return account.portalRole;
+  }
+  const id = String(account.id || '').toLowerCase();
+  const code = String(account.orderCode || '').toLowerCase();
+  if (id.includes('kepsek') || code.includes('kepsek')) return 'kepsek';
+  if (id.includes('sadmin') || id.includes('admin_sekolah') || code.includes('admin')) return 'admin_sekolah';
+  return 'guru';
+}
+
+function isSchoolLicenseAccount(account = activeAccount) {
+  if (!account) return false;
+  if (account.isSchoolLicense) return true;
+  if (account.portalRole === 'kepsek' || account.portalRole === 'admin_sekolah') return true;
+  return /^sekolah_/i.test(String(account.packageId || '')) || /sekolah/i.test(String(account.packageName || ''));
+}
+
+function getSchoolCodeForAccount(account = activeAccount) {
+  if (!account) return 'SCHOOL-DEFAULT';
+  return account.schoolCode || account.orderCode || account.id || 'SCHOOL-DEFAULT';
+}
+
+function getSchoolQuotaLimit(account = activeAccount) {
+  if (Number(account?.teacherQuota) > 0) return Number(account.teacherQuota);
+  const combined = `${account?.packageId || ''} ${account?.packageName || ''}`.toLowerCase();
+  if (/besar/.test(combined)) return 100;
+  if (/menengah/.test(combined)) return 40;
+  return 20;
+}
+
+/* Data Contoh Realistis Multi-Guru untuk Demo Paket Sekolah */
+function createDemoSchoolHubData() {
+  const today = getTodayISO();
+  const y1 = getOffsetDateISO(-1);
+  const y2 = getOffsetDateISO(-2);
+
+  const demoGuru1State = createDemoState();
+  demoGuru1State.profile.schoolName = 'SMP Negeri 1 Harapan Nusantara';
+  demoGuru1State.profile.principalName = 'Drs. H. Ahmad Fauzi, M.Pd.';
+  demoGuru1State.profile.principalNip = '19720810 199802 1 001';
+
+  const makeTeacherSample = (overrides) => ({
+    id: overrides.id,
+    orderCode: overrides.orderCode,
+    teacherName: overrides.teacherName,
+    teacherNip: overrides.teacherNip,
+    teacherRole: overrides.teacherRole,
+    mainSubject: overrides.mainSubject,
+    email: overrides.email,
+    phone: overrides.phone,
+    status: overrides.status || 'Aktif',
+    classes: overrides.classes,
+    students: overrides.students,
+    attendanceToday: overrides.attendanceToday,
+    attendancePercent: overrides.attendancePercent,
+    teachingMaterials: overrides.teachingMaterials,
+    schedule: overrides.schedule,
+    journals: overrides.journals,
+    gradeSummary: overrides.gradeSummary,
+    supervisionNotes: overrides.supervisionNotes || []
+  });
+
+  const g1Today = demoGuru1State.attendance[today] || {};
+  const g1Students = demoGuru1State.students || [];
+
+  return {
+    schoolCode: 'SEKOLAH-DEMO-2026',
+    schoolProfile: {
+      schoolName: 'SMP Negeri 1 Harapan Nusantara',
+      schoolNpsn: '20219876',
+      schoolLevel: 'SMP / MTs',
+      schoolAddress: 'Jl. Pendidikan No. 45, Kec. Sukajadi, Kota Bandung, Jawa Barat',
+      schoolCity: 'Bandung',
+      schoolPhone: '(022) 2034567',
+      schoolEmail: 'info@smpn1harapan.sch.id',
+      principalName: 'Drs. H. Ahmad Fauzi, M.Pd.',
+      principalNip: '19720810 199802 1 001',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      defaultKkm: 75,
+      vision: 'Mewujudkan peserta didik berakhlak mulia, unggul dalam prestasi akademik, literat digital, dan peduli lingkungan.',
+      mission: '1. Menyelenggarakan pembelajaran mendalam yang aktif dan berpusat pada siswa.\n2. Mengembangkan administrasi pembelajaran digital yang transparan dan akuntabel.\n3. Memperkuat kolaborasi sekolah dan orang tua secara real-time.'
+    },
+    supervisionNotesByTeacher: {
+      acc_school_demo_guru1: [
+        { id: 'sup_1', date: y1, author: 'Drs. H. Ahmad Fauzi, M.Pd.', rating: 'Sangat Baik', note: 'Administrasi lengkap, modul ajar tersusun rapi, dan kehadiran siswa terpantau aktif dengan WA orang tua.' }
+      ],
+      acc_school_demo_guru2: [
+        { id: 'sup_2', date: y2, author: 'Drs. H. Ahmad Fauzi, M.Pd.', rating: 'Baik', note: 'Jurnal praktikum lab IPA sangat bagus. Mohon lengkapi input nilai UTS kelas VIII-B minggu ini.' }
+      ]
+    },
+    sampleTeachers: [
+      makeTeacherSample({
+        id: 'acc_school_demo_guru1',
+        orderCode: 'SEKOLAH-GURU1',
+        teacherName: demoGuru1State.profile.teacherName,
+        teacherNip: demoGuru1State.profile.teacherNip,
+        teacherRole: 'Wali Kelas VII-A & Guru Matematika',
+        mainSubject: 'Matematika',
+        email: 'guru1@sekolah.id',
+        phone: '081234560001',
+        classes: ['VII-A', 'VII-B'],
+        students: g1Students,
+        attendanceToday: {
+          hadir: Object.values(g1Today).filter(r => r.status === 'H' || r.status === 'T').length,
+          sakit: Object.values(g1Today).filter(r => r.status === 'S').length,
+          izin: Object.values(g1Today).filter(r => r.status === 'I').length,
+          alfa: Object.values(g1Today).filter(r => r.status === 'A').length,
+          total: g1Students.length
+        },
+        attendancePercent: 92,
+        teachingMaterials: demoGuru1State.teachingMaterials,
+        schedule: demoGuru1State.schedule,
+        journals: demoGuru1State.journals,
+        gradeSummary: [
+          { subject: 'Matematika', avg: 81.4, tuntas: 7, remedial: 3, total: 10 },
+          { subject: 'IPA', avg: 87.7, tuntas: 4, remedial: 0, total: 4 }
+        ]
+      }),
+      makeTeacherSample({
+        id: 'acc_school_demo_guru2',
+        orderCode: 'SEKOLAH-GURU2',
+        teacherName: 'Bpk. Hendra Kusuma, S.Pd.',
+        teacherNip: '19860912 201402 1 002',
+        teacherRole: 'Guru IPA & Pembina Lab Sains',
+        mainSubject: 'IPA',
+        email: 'hendra@sekolah.id',
+        phone: '081234560002',
+        classes: ['VIII-A', 'VIII-B'],
+        students: [
+          { id: 's2_1', nis: '23001', name: 'Nadia Kusuma Putri', className: 'VIII-A', parentName: 'Bpk. Wahyu', parentWa: '081311110001' },
+          { id: 's2_2', nis: '23002', name: 'Raka Pratama', className: 'VIII-A', parentName: 'Ibu Lina', parentWa: '081311110002' },
+          { id: 's2_3', nis: '23003', name: 'Salsa Bila Azzahra', className: 'VIII-B', parentName: 'Bpk. Darto', parentWa: '081311110003' },
+          { id: 's2_4', nis: '23004', name: 'Tegar Saputra', className: 'VIII-B', parentName: 'Ibu Yuni', parentWa: '081311110004' }
+        ],
+        attendanceToday: { hadir: 4, sakit: 0, izin: 0, alfa: 0, total: 4 },
+        attendancePercent: 96,
+        teachingMaterials: [
+          { id: 'm2_1', title: 'Modul Ajar — Sistem Pencernaan Manusia', category: 'Modul Ajar', subject: 'IPA', className: 'VIII-A', status: 'Final', summary: 'Modul ajar berbasis praktikum uji makanan (amilum, glukosa, protein, lemak) lengkap dengan LKPD & rubrik.', updatedAt: today },
+          { id: 'm2_2', title: 'LKPD — Pengenalan Alat Laboratorium & Keselamatan Kerja', category: 'LKPD / Bahan Ajar', subject: 'IPA', className: 'VIII-B', status: 'Final', summary: 'Lembar kerja observasi alat lab (mikroskop, gelas ukur, tabung reaksi, neraca).', updatedAt: y1 }
+        ],
+        schedule: [
+          { id: 'sc2_1', day: 'Senin', period: 'Jam 1–2', startTime: '07:30', endTime: '08:50', className: 'VIII-A', subject: 'IPA', room: 'Lab IPA', note: 'Praktikum Uji Bahan Makanan' },
+          { id: 'sc2_2', day: 'Rabu', period: 'Jam 3–4', startTime: '09:30', endTime: '10:50', className: 'VIII-B', subject: 'IPA', room: 'R. 8B', note: 'Diskusi Sistem Pernapasan' }
+        ],
+        journals: [
+          { id: 'jr2_1', date: today, className: 'VIII-A', subject: 'IPA', topic: 'Uji Kandungan Makanan di Lab IPA', activity: 'Praktikum kelompok menguji amilum dengan lugol dan glukosa dengan benedict.', notes: 'Siswa sangat antusias dan tertib mematuhi keselamatan lab.' }
+        ],
+        gradeSummary: [
+          { subject: 'IPA', avg: 85.2, tuntas: 4, remedial: 0, total: 4 }
+        ]
+      }),
+      makeTeacherSample({
+        id: 'acc_school_demo_guru3',
+        orderCode: 'SEKOLAH-GURU3',
+        teacherName: 'Ibu Dewi Anggraini, M.Pd.',
+        teacherNip: '19900321 201903 2 009',
+        teacherRole: 'Wali Kelas IX-A & Guru Bahasa Indonesia',
+        mainSubject: 'Bahasa Indonesia',
+        email: 'dewi@sekolah.id',
+        phone: '081234560003',
+        classes: ['IX-A', 'IX-B'],
+        students: [
+          { id: 's3_1', nis: '22001', name: 'Arif Budiman', className: 'IX-A', parentName: 'Bpk. Slamet', parentWa: '081322220001' },
+          { id: 's3_2', nis: '22002', name: 'Bunga Citra Melati', className: 'IX-A', parentName: 'Ibu Sari', parentWa: '081322220002' },
+          { id: 's3_3', nis: '22003', name: 'Chandra Wijaya', className: 'IX-B', parentName: 'Bpk. Budi', parentWa: '081322220003' }
+        ],
+        attendanceToday: { hadir: 2, sakit: 1, izin: 0, alfa: 0, total: 3 },
+        attendancePercent: 89,
+        teachingMaterials: [
+          { id: 'm3_1', title: 'RPP — Teks Laporan Percobaan & Presentasi Lisan', category: 'RPP', subject: 'Bahasa Indonesia', className: 'IX-A', status: 'Final', summary: 'RPP 1 lembar untuk melatih siswa menulis dan mempresentasikan laporan hasil percobaan secara objektif.', updatedAt: y1 }
+        ],
+        schedule: [
+          { id: 'sc3_1', day: 'Selasa', period: 'Jam 1–2', startTime: '07:30', endTime: '08:50', className: 'IX-A', subject: 'Bahasa Indonesia', room: 'R. 9A', note: 'Menulis Teks Pidato Persuasif' },
+          { id: 'sc3_2', day: 'Kamis', period: 'Jam 3–4', startTime: '09:30', endTime: '10:50', className: 'IX-B', subject: 'Bahasa Indonesia', room: 'R. 9B', note: 'Praktik Pidato' }
+        ],
+        journals: [
+          { id: 'jr3_1', date: y1, className: 'IX-A', subject: 'Bahasa Indonesia', topic: 'Struktur & Kebahasaan Pidato Persuasif', activity: 'Analisis video pidato tokoh inspiratif dan penyusunan kerangka naskah.', notes: 'Perlu pendampingan intonasi untuk 3 siswa.' }
+        ],
+        gradeSummary: [
+          { subject: 'Bahasa Indonesia', avg: 88.5, tuntas: 3, remedial: 0, total: 3 }
+        ]
+      })
+    ]
+  };
+}
+
+function loadSchoolHub(account = activeAccount) {
+  const code = getSchoolCodeForAccount(account);
+  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+    if (!memoryDemoSchoolHub) memoryDemoSchoolHub = createDemoSchoolHubData();
+    return memoryDemoSchoolHub;
+  }
+  const key = `${SCHOOL_HUB_PREFIX}${code}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.schoolProfile) return parsed;
+    }
+  } catch (e) {}
+
+  const p = appState?.profile || {};
+  const init = {
+    schoolCode: code,
+    schoolProfile: {
+      schoolName: account?.schoolName || p.schoolName || 'Sekolah / Madrasah Anda',
+      schoolNpsn: p.schoolNpsn || '',
+      schoolLevel: account?.schoolLevel || 'SMP / MTs',
+      schoolAddress: p.schoolAddress || '',
+      schoolCity: p.schoolCity || '',
+      schoolPhone: '',
+      schoolEmail: account?.email || '',
+      principalName: p.principalName || (getAccountPortalRole(account) === 'kepsek' ? account?.teacherName : '') || '',
+      principalNip: p.principalNip || '',
+      academicYear: p.academicYear || '2026/2027',
+      semester: p.semester || 'Ganjil',
+      defaultKkm: Number(p.kkm) || 75,
+      vision: '',
+      mission: ''
+    },
+    supervisionNotesByTeacher: {},
+    sampleTeachers: []
+  };
+  saveSchoolHub(init, account);
+  return init;
+}
+
+function saveSchoolHub(hub, account = activeAccount) {
+  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+    memoryDemoSchoolHub = hub;
+    return false;
+  }
+  const code = getSchoolCodeForAccount(account);
+  try {
+    localStorage.setItem(`${SCHOOL_HUB_PREFIX}${code}`, JSON.stringify(hub));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* Agregasi data administrasi seluruh guru di sekolah (untuk dilihat oleh Kepala Sekolah & Admin Sekolah) */
+function getSchoolTeachersDirectory(account = activeAccount) {
+  const hub = loadSchoolHub(account);
+  const code = getSchoolCodeForAccount(account);
+  const today = getTodayISO();
+
+  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+    return (hub.sampleTeachers || []).map(t => ({
+      ...t,
+      supervisionNotes: hub.supervisionNotesByTeacher?.[t.id] || t.supervisionNotes || []
+    }));
+  }
+
+  if (!portalDb) loadPortalDb();
+  const schoolTeachers = (portalDb.accounts || []).filter(a =>
+    a &&
+    a.id !== 'acc_demo' &&
+    getSchoolCodeForAccount(a) === code &&
+    getAccountPortalRole(a) === 'guru'
+  );
+
+  return schoolTeachers.map(acc => {
+    let st = null;
+    try {
+      const raw = localStorage.getItem(getStorageKeyForAccount(acc));
+      if (raw) st = JSON.parse(raw);
+    } catch (e) {}
+
+    const students = Array.isArray(st?.students) ? st.students : [];
+    const schedule = Array.isArray(st?.schedule) ? st.schedule : [];
+    const journals = Array.isArray(st?.journals) ? st.journals : [];
+    const materials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
+    const attTodayMap = st?.attendance?.[today] || {};
+    const attVals = Object.values(attTodayMap);
+    const hadir = attVals.filter(r => r.status === 'H' || r.status === 'T').length;
+    const sakit = attVals.filter(r => r.status === 'S').length;
+    const izin = attVals.filter(r => r.status === 'I').length;
+    const alfa = attVals.filter(r => r.status === 'A').length;
+
+    const classes = Array.from(new Set([
+      ...students.map(s => s.className).filter(Boolean),
+      ...schedule.map(s => s.className).filter(Boolean)
+    ])).sort();
+
+    // Hitung ringkasan nilai per mapel guru tsb
+    const gradeSummary = [];
+    const subjects = Array.isArray(st?.subjects) ? st.subjects : [acc.mainSubject || 'Umum'];
+    const kkm = Number(st?.profile?.kkm) || Number(hub.schoolProfile?.defaultKkm) || 75;
+    subjects.forEach(subj => {
+      let count = 0, sum = 0, tuntas = 0, remedial = 0;
+      students.forEach(stu => {
+        const rec = st?.grades?.[`${subj}__${stu.id}`];
+        if (!rec) return;
+        const nums = [rec.nh1, rec.nh2, rec.nh3, rec.nh4, rec.uts, rec.uas].map(Number).filter(n => !Number.isNaN(n) && n > 0);
+        if (nums.length === 0) return;
+        const avgScore = nums.reduce((a, b) => a + b, 0) / nums.length;
+        count++;
+        sum += avgScore;
+        if (avgScore >= kkm) tuntas++;
+        else remedial++;
+      });
+      if (count > 0) {
+        gradeSummary.push({ subject: subj, avg: Number((sum / count).toFixed(1)), tuntas, remedial, total: count });
+      }
+    });
+
+    return {
+      id: acc.id,
+      orderCode: acc.orderCode,
+      teacherName: st?.profile?.teacherName || acc.teacherName || 'Guru',
+      teacherNip: st?.profile?.teacherNip || '-',
+      teacherRole: st?.profile?.teacherRole || `Guru ${acc.mainSubject || ''}`,
+      mainSubject: st?.profile?.mainSubject || acc.mainSubject || '-',
+      email: acc.email,
+      phone: acc.phone,
+      status: acc.status,
+      classes,
+      students,
+      attendanceToday: { hadir, sakit, izin, alfa, total: students.length },
+      attendancePercent: students.length > 0 && attVals.length > 0 ? Math.round((hadir / attVals.length) * 100) : (students.length > 0 ? 100 : 0),
+      teachingMaterials: materials,
+      schedule,
+      journals,
+      gradeSummary,
+      supervisionNotes: hub.supervisionNotesByTeacher?.[acc.id] || []
+    };
+  });
+}
+
+function getTeacherCompletenessScore(teacher) {
+  let pts = 0;
+  if ((teacher.students || []).length > 0) pts += 25;
+  if ((teacher.teachingMaterials || []).length > 0) pts += 25;
+  if ((teacher.schedule || []).length > 0) pts += 20;
+  if ((teacher.journals || []).length > 0) pts += 15;
+  if ((teacher.gradeSummary || []).length > 0) pts += 15;
+  return pts;
+}
+
+/* ============================================================================
+   1. PORTAL KEPALA SEKOLAH
+   ============================================================================ */
+function renderKepsekDashboardView() {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+  const teachers = getSchoolTeachersDirectory();
+  const totalStudents = teachers.reduce((sum, t) => sum + (t.students?.length || 0), 0);
+  const totalMaterials = teachers.reduce((sum, t) => sum + (t.teachingMaterials?.length || 0), 0);
+  const totalJournals = teachers.reduce((sum, t) => sum + (t.journals?.length || 0), 0);
+  const avgCompleteness = teachers.length > 0
+    ? Math.round(teachers.reduce((sum, t) => sum + getTeacherCompletenessScore(t), 0) / teachers.length)
+    : 0;
+
+  return `
+    <div class="stack">
+      <!-- Banner Kepala Sekolah -->
+      <div class="hero-banner school-hero-kepsek">
+        <div class="hero-banner-identity">
+          <div class="hero-teacher-avatar" style="background:rgba(255,255,255,0.18);">
+            <span>${escapeHtml(getTeacherInitials(sp.principalName || activeAccount?.teacherName || 'KS'))}</span>
+          </div>
+          <div>
+            <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff;margin-bottom:6px;">PORTAL KEPALA SEKOLAH • PAKET SEKOLAH</span>
+            <h2>${escapeHtml(sp.schoolName || 'Sekolah Anda')}</h2>
+            <p>
+              Kepala Sekolah: <strong>${escapeHtml(sp.principalName || activeAccount?.teacherName || '-')}</strong>
+              ${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}
+              • TA ${escapeHtml(sp.academicYear || '2026/2027')} (Sem. ${escapeHtml(sp.semester || 'Ganjil')})
+            </p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-white" onclick="navigateTo('kepsek-supervision')">${icon('users')} Lihat Administrasi Guru</button>
+          <button class="btn btn-light" onclick="printSchoolSupervisionReport()">${icon('printer')} Cetak Laporan Supervisi</button>
+        </div>
+      </div>
+
+      <!-- KPI Sekolah -->
+      <div class="grid-4">
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Guru Terdaftar</div>
+            <div class="stat-value">${teachers.length}</div>
+            <div class="stat-desc">Dari kuota ${getSchoolQuotaLimit()} guru</div>
+          </div>
+          <div class="stat-icon teal">${ICONS.users}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Siswa Terdata</div>
+            <div class="stat-value">${totalStudents}</div>
+            <div class="stat-desc">Tercatat di seluruh kelas</div>
+          </div>
+          <div class="stat-icon indigo">${ICONS.school}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Perangkat Ajar &amp; Jurnal</div>
+            <div class="stat-value">${totalMaterials + totalJournals}</div>
+            <div class="stat-desc">${totalMaterials} modul/RPP • ${totalJournals} jurnal</div>
+          </div>
+          <div class="stat-icon amber">${ICONS.bookOpen}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Kelengkapan Admin Guru</div>
+            <div class="stat-value" style="color:var(--success);">${avgCompleteness}%</div>
+            <div class="stat-desc">Rata-rata kelengkapan sekolah</div>
+          </div>
+          <div class="stat-icon green">${ICONS.checkSquare}</div>
+        </div>
+      </div>
+
+      <!-- Ringkasan Cepat Supervisi Guru -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Ringkasan Administrasi Guru Sekolah</h3>
+            <p class="card-subtitle">Klik "Lihat Isi Administrasi" pada salah satu guru untuk memeriksa siswa, absensi, perangkat ajar, jurnal, dan rekap nilainya</p>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="navigateTo('kepsek-supervision')">Lihat Semua Guru →</button>
+        </div>
+        <div class="card-body">
+          ${renderKepsekTeacherTableHtml(teachers)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderKepsekTeacherTableHtml(teachers) {
+  if (!teachers || teachers.length === 0) {
+    return `
+      <div class="empty-state">
+        <h4>Belum ada akun guru di sekolah ini</h4>
+        <p>Admin Sekolah dapat menambahkan akun guru melalui Portal Admin Sekolah agar data administrasi mereka tampil di sini.</p>
+      </div>
+    `;
+  }
+  return `
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Nama Guru &amp; Mapel</th>
+            <th>Kelas</th>
+            <th class="text-center">Siswa</th>
+            <th class="text-center">Perangkat Ajar</th>
+            <th class="text-center">Jurnal</th>
+            <th>Kelengkapan</th>
+            <th class="text-right">Supervisi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${teachers.map(t => {
+            const score = getTeacherCompletenessScore(t);
+            const badgeCls = score >= 80 ? 'badge-success' : (score >= 50 ? 'badge-warning' : 'badge-danger');
+            return `
+              <tr>
+                <td>
+                  <div class="font-bold">${escapeHtml(t.teacherName)}</div>
+                  <div class="text-muted" style="font-size:12px;">${escapeHtml(t.mainSubject)} • ${escapeHtml(t.teacherRole || '-')}</div>
+                </td>
+                <td>${(t.classes || []).map(c => `<span class="badge badge-teal" style="margin-right:4px;">${escapeHtml(c)}</span>`).join('') || '-'}</td>
+                <td class="text-center font-bold">${(t.students || []).length}</td>
+                <td class="text-center font-bold">${(t.teachingMaterials || []).length}</td>
+                <td class="text-center font-bold">${(t.journals || []).length}</td>
+                <td>
+                  <div class="row" style="gap:8px;">
+                    <span class="badge ${badgeCls}">${score}%</span>
+                    <span class="text-muted" style="font-size:12px;">${score >= 80 ? 'Lengkap' : (score >= 50 ? 'Berjalan' : 'Perlu Lengkapi')}</span>
+                  </div>
+                </td>
+                <td class="text-right">
+                  <button type="button" class="btn btn-primary btn-xs" onclick="openKepsekInspectTeacher('${escapeHtml(t.id)}')">
+                    ${icon('fileText')} Lihat Isi Administrasi
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderKepsekSchoolProfileView() {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+
+  return `
+    <div class="stack">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Profil, Identitas &amp; Visi Misi Sekolah</h3>
+            <p class="card-subtitle">Data resmi sekolah yang digunakan pada Kop Laporan Supervisi &amp; identitas instansi</p>
+          </div>
+          <span class="badge badge-teal">Paket Sekolah • Kuota ${getSchoolQuotaLimit()} Guru</span>
+        </div>
+        <div class="card-body">
+          <form class="form-grid" onsubmit="saveKepsekSchoolProfile(event)">
+            <div class="form-group">
+              <label class="form-label" for="ksp-name">Nama Sekolah / Madrasah *</label>
+              <input id="ksp-name" class="input" required value="${escapeHtml(sp.schoolName)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-npsn">NPSN</label>
+              <input id="ksp-npsn" class="input" value="${escapeHtml(sp.schoolNpsn)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-principal">Nama Kepala Sekolah *</label>
+              <input id="ksp-principal" class="input" required value="${escapeHtml(sp.principalName)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-nip">NIP Kepala Sekolah</label>
+              <input id="ksp-nip" class="input" value="${escapeHtml(sp.principalNip)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-city">Kota / Kabupaten</label>
+              <input id="ksp-city" class="input" value="${escapeHtml(sp.schoolCity)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-phone">Telepon / Email Sekolah</label>
+              <input id="ksp-phone" class="input" value="${escapeHtml(sp.schoolPhone || sp.schoolEmail || '')}" />
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="ksp-address">Alamat Lengkap Sekolah</label>
+              <input id="ksp-address" class="input" value="${escapeHtml(sp.schoolAddress)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-year">Tahun Ajaran Aktif</label>
+              <input id="ksp-year" class="input" value="${escapeHtml(sp.academicYear)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ksp-sem">Semester Aktif</label>
+              <select id="ksp-sem" class="select">
+                <option value="Ganjil" ${sp.semester === 'Ganjil' ? 'selected' : ''}>Ganjil</option>
+                <option value="Genap" ${sp.semester === 'Genap' ? 'selected' : ''}>Genap</option>
+              </select>
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="ksp-vision">Visi Sekolah</label>
+              <textarea id="ksp-vision" class="textarea" rows="2">${escapeHtml(sp.vision || '')}</textarea>
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="ksp-mission">Misi Sekolah</label>
+              <textarea id="ksp-mission" class="textarea" rows="3">${escapeHtml(sp.mission || '')}</textarea>
+            </div>
+            <div class="form-group full">
+              <div class="row" style="justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary">${icon('checkSquare')} Simpan Profil Sekolah</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function saveKepsekSchoolProfile(e) {
+  e.preventDefault();
+  const hub = loadSchoolHub();
+  hub.schoolProfile = {
+    ...hub.schoolProfile,
+    schoolName: document.getElementById('ksp-name')?.value.trim() || hub.schoolProfile.schoolName,
+    schoolNpsn: document.getElementById('ksp-npsn')?.value.trim() || '',
+    principalName: document.getElementById('ksp-principal')?.value.trim() || '',
+    principalNip: document.getElementById('ksp-nip')?.value.trim() || '',
+    schoolCity: document.getElementById('ksp-city')?.value.trim() || '',
+    schoolPhone: document.getElementById('ksp-phone')?.value.trim() || '',
+    schoolAddress: document.getElementById('ksp-address')?.value.trim() || '',
+    academicYear: document.getElementById('ksp-year')?.value.trim() || '2026/2027',
+    semester: document.getElementById('ksp-sem')?.value || 'Ganjil',
+    vision: document.getElementById('ksp-vision')?.value.trim() || '',
+    mission: document.getElementById('ksp-mission')?.value.trim() || ''
+  };
+  saveSchoolHub(hub);
+  if (appState && appState.profile) {
+    appState.profile.schoolName = hub.schoolProfile.schoolName;
+    appState.profile.principalName = hub.schoolProfile.principalName;
+    appState.profile.academicYear = hub.schoolProfile.academicYear;
+    appState.profile.semester = hub.schoolProfile.semester;
+    saveState(false);
+  }
+  showToast('Profil & identitas sekolah berhasil disimpan.', 'success');
+  renderCurrentView();
+}
+
+function renderKepsekSupervisionView() {
+  const st = window.schoolPortalState;
+  const teachers = getSchoolTeachersDirectory();
+
+  if (st.selectedTeacherId) {
+    const teacher = teachers.find(t => t.id === st.selectedTeacherId);
+    if (teacher) return renderKepsekTeacherDetailView(teacher);
+    st.selectedTeacherId = null;
+  }
+
+  const q = (st.supervisionSearch || '').toLowerCase().trim();
+  const filtered = teachers.filter(t => {
+    if (!q) return true;
+    return `${t.teacherName} ${t.mainSubject} ${t.teacherRole} ${(t.classes || []).join(' ')}`.toLowerCase().includes(q);
+  });
+
+  return `
+    <div class="stack">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Monitoring &amp; Supervisi Administrasi Guru</h3>
+            <p class="card-subtitle">Kepala Sekolah dapat membuka dan memeriksa seluruh isi administrasi masing-masing guru secara detail</p>
+          </div>
+          <div class="row" style="gap:8px;">
+            <input type="text" class="input input-sm" style="width:240px;" placeholder="Cari nama guru / mapel / kelas..." value="${escapeHtml(st.supervisionSearch)}" oninput="window.schoolPortalState.supervisionSearch=this.value; renderCurrentView();" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport()">${icon('printer')} Cetak Rekap A4</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${renderKepsekTeacherTableHtml(filtered)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openKepsekInspectTeacher(teacherId) {
+  window.schoolPortalState.selectedTeacherId = teacherId;
+  window.schoolPortalState.teacherDetailTab = 'overview';
+  navigateTo('kepsek-supervision');
+}
+
+function renderKepsekTeacherDetailView(teacher) {
+  const tab = window.schoolPortalState.teacherDetailTab || 'overview';
+  const score = getTeacherCompletenessScore(teacher);
+  const att = teacher.attendanceToday || { hadir: 0, sakit: 0, izin: 0, alfa: 0, total: 0 };
+
+  let tabContent = '';
+  if (tab === 'students') {
+    tabContent = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Orang Tua / Wali</th><th>WA Ortu</th></tr></thead>
+          <tbody>
+            ${(teacher.students || []).length === 0 ? '<tr><td colspan="6" class="text-center text-muted">Belum ada data siswa</td></tr>' : teacher.students.map((s, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td>${escapeHtml(s.nis || '-')}</td>
+                <td class="font-bold">${escapeHtml(s.name)}</td>
+                <td><span class="badge badge-teal">${escapeHtml(s.className || '-')}</span></td>
+                <td>${escapeHtml(s.parentName || '-')}</td>
+                <td>${escapeHtml(s.parentWa || '-')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } else if (tab === 'materials') {
+    tabContent = (teacher.teachingMaterials || []).length === 0
+      ? '<div class="empty-state"><h4>Belum ada perangkat ajar</h4><p>Guru ini belum menginput Modul Ajar, RPP, atau LKPD.</p></div>'
+      : `
+        <div class="materials-grid">
+          ${teacher.teachingMaterials.map(m => `
+            <div class="material-card">
+              <div class="material-card-top">
+                <span class="badge badge-teal">${escapeHtml(m.category || 'Perangkat Ajar')}</span>
+                <span class="badge ${m.status === 'Final' ? 'badge-success' : 'badge-warning'}">${escapeHtml(m.status || 'Final')}</span>
+              </div>
+              <h4 class="material-card-title">${escapeHtml(m.title)}</h4>
+              <div class="material-card-meta">${escapeHtml(m.subject || '-')} • Kelas ${escapeHtml(m.className || '-')}</div>
+              ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary.replace(/[#*|>`]/g, '').slice(0, 220))}</p>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+  } else if (tab === 'schedule') {
+    tabContent = `
+      <div class="stack" style="gap:16px;">
+        <div>
+          <h4 style="margin:0 0 8px;">Jadwal Mengajar Mingguan (${(teacher.schedule || []).length} sesi)</h4>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Hari</th><th>Waktu</th><th>Kelas</th><th>Mata Pelajaran</th><th>Ruang</th><th>Keterangan</th></tr></thead>
+              <tbody>
+                ${(teacher.schedule || []).length === 0 ? '<tr><td colspan="6" class="text-center text-muted">Belum ada jadwal</td></tr>' : teacher.schedule.map(s => `
+                  <tr>
+                    <td class="font-bold">${escapeHtml(s.day)}</td>
+                    <td>${escapeHtml(s.startTime)}–${escapeHtml(s.endTime)}</td>
+                    <td><span class="badge badge-teal">${escapeHtml(s.className)}</span></td>
+                    <td class="font-bold">${escapeHtml(s.subject)}</td>
+                    <td>${escapeHtml(s.room || '-')}</td>
+                    <td>${escapeHtml(s.note || '-')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 style="margin:0 0 8px;">Jurnal Mengajar Harian (${(teacher.journals || []).length} catatan)</h4>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Tanggal</th><th>Kelas / Mapel</th><th>Materi Pokok</th><th>Kegiatan</th><th>Catatan</th></tr></thead>
+              <tbody>
+                ${(teacher.journals || []).length === 0 ? '<tr><td colspan="5" class="text-center text-muted">Belum ada jurnal mengajar</td></tr>' : teacher.journals.map(j => `
+                  <tr>
+                    <td>${formatShortDateID(j.date)}</td>
+                    <td><strong>${escapeHtml(j.className)}</strong> • ${escapeHtml(j.subject)}</td>
+                    <td class="font-bold">${escapeHtml(j.topic)}</td>
+                    <td>${escapeHtml(j.activity || '-')}</td>
+                    <td>${escapeHtml(j.notes || '-')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (tab === 'grades') {
+    tabContent = (teacher.gradeSummary || []).length === 0
+      ? '<div class="empty-state"><h4>Belum ada rekap nilai</h4><p>Guru ini belum menginput data nilai siswa.</p></div>'
+      : `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Mata Pelajaran</th><th class="text-center">Siswa Dinilai</th><th class="text-center">Rata-rata Kelas</th><th class="text-center">Tuntas KKM</th><th class="text-center">Perlu Remedial</th></tr></thead>
+            <tbody>
+              ${teacher.gradeSummary.map(g => `
+                <tr>
+                  <td class="font-bold">${escapeHtml(g.subject)}</td>
+                  <td class="text-center">${g.total}</td>
+                  <td class="text-center font-bold">${g.avg}</td>
+                  <td class="text-center"><span class="badge badge-success">${g.tuntas}</span></td>
+                  <td class="text-center"><span class="badge ${g.remedial > 0 ? 'badge-danger' : 'badge-neutral'}">${g.remedial}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+  } else if (tab === 'supervision') {
+    tabContent = `
+      <div class="stack" style="gap:14px;">
+        <form class="form-grid" onsubmit="saveKepsekSupervisionNote(event, '${escapeHtml(teacher.id)}')">
+          <div class="form-group">
+            <label class="form-label" for="sup-rating">Hasil Supervisi</label>
+            <select id="sup-rating" class="select">
+              <option value="Sangat Baik">Sangat Baik</option>
+              <option value="Baik">Baik</option>
+              <option value="Cukup (Perlu Pembinaan)">Cukup (Perlu Pembinaan)</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="sup-note">Catatan / Arahan Supervisi Kepala Sekolah *</label>
+            <textarea id="sup-note" class="textarea" rows="3" required placeholder="Tulis catatan pembinaan, apresiasi, atau tindak lanjut untuk guru ini..."></textarea>
+          </div>
+          <div class="form-group full">
+            <button type="submit" class="btn btn-primary btn-sm">${icon('plus')} Simpan Catatan Supervisi</button>
+          </div>
+        </form>
+
+        <div class="stack" style="gap:8px;">
+          ${(teacher.supervisionNotes || []).length === 0 ? '<p class="text-muted">Belum ada catatan supervisi untuk guru ini.</p>' : teacher.supervisionNotes.map(n => `
+            <div class="card" style="background:var(--surface-alt);padding:12px 14px;">
+              <div class="row-between" style="margin-bottom:4px;">
+                <span class="badge badge-teal">${escapeHtml(n.rating || 'Baik')}</span>
+                <span class="text-muted" style="font-size:12px;">${formatShortDateID(n.date)} • ${escapeHtml(n.author || 'Kepala Sekolah')}</span>
+              </div>
+              <div style="font-size:13.5px;color:var(--text);">${escapeHtml(n.note)}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else {
+    tabContent = `
+      <div class="grid-4">
+        <div class="stat-card"><div><div class="stat-label">Data Siswa</div><div class="stat-value">${(teacher.students || []).length}</div><div class="stat-desc">Kelas: ${(teacher.classes || []).join(', ') || '-'}</div></div><div class="stat-icon teal">${ICONS.users}</div></div>
+        <div class="stat-card"><div><div class="stat-label">Kehadiran Hari Ini</div><div class="stat-value">${att.hadir}/${att.total}</div><div class="stat-desc">S:${att.sakit} • I:${att.izin} • A:${att.alfa}</div></div><div class="stat-icon green">${ICONS.checkSquare}</div></div>
+        <div class="stat-card"><div><div class="stat-label">Perangkat Ajar</div><div class="stat-value">${(teacher.teachingMaterials || []).length}</div><div class="stat-desc">Modul, RPP, LKPD</div></div><div class="stat-icon indigo">${ICONS.bookOpen}</div></div>
+        <div class="stat-card"><div><div class="stat-label">Kelengkapan Admin</div><div class="stat-value" style="color:var(--success);">${score}%</div><div class="stat-desc">${(teacher.journals || []).length} jurnal mengajar</div></div><div class="stat-icon amber">${ICONS.award}</div></div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="stack">
+      <div class="row-between">
+        <button type="button" class="btn btn-outline btn-sm" onclick="window.schoolPortalState.selectedTeacherId=null; renderCurrentView();">← Kembali ke Daftar Guru</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport('${escapeHtml(teacher.id)}')">${icon('printer')} Cetak Laporan Supervisi Guru</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">${escapeHtml(teacher.teacherName)}</h3>
+            <p class="card-subtitle">${escapeHtml(teacher.teacherRole || '-')} • Mapel: <strong>${escapeHtml(teacher.mainSubject)}</strong> • NIP: ${escapeHtml(teacher.teacherNip || '-')}</p>
+          </div>
+          <span class="badge ${score >= 80 ? 'badge-success' : 'badge-warning'}">Kelengkapan ${score}%</span>
+        </div>
+
+        <div class="card-body">
+          <div class="tabs" style="margin-bottom:16px;">
+            ${[
+              ['overview', 'Ringkasan'],
+              ['students', `Data Siswa (${(teacher.students || []).length})`],
+              ['materials', `Perangkat Ajar (${(teacher.teachingMaterials || []).length})`],
+              ['schedule', `Jadwal & Jurnal (${(teacher.journals || []).length})`],
+              ['grades', 'Rekap Nilai'],
+              ['supervision', `Catatan Supervisi (${(teacher.supervisionNotes || []).length})`]
+            ].map(([key, lbl]) => `
+              <button type="button" class="tab-btn ${tab === key ? 'active' : ''}" onclick="window.schoolPortalState.teacherDetailTab='${key}'; renderCurrentView();">${lbl}</button>
+            `).join('')}
+          </div>
+          ${tabContent}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function saveKepsekSupervisionNote(e, teacherId) {
+  e.preventDefault();
+  const rating = document.getElementById('sup-rating')?.value || 'Baik';
+  const note = (document.getElementById('sup-note')?.value || '').trim();
+  if (!note) return;
+
+  const hub = loadSchoolHub();
+  if (!hub.supervisionNotesByTeacher) hub.supervisionNotesByTeacher = {};
+  if (!Array.isArray(hub.supervisionNotesByTeacher[teacherId])) hub.supervisionNotesByTeacher[teacherId] = [];
+
+  hub.supervisionNotesByTeacher[teacherId].unshift({
+    id: generateId('sup'),
+    date: getTodayISO(),
+    author: hub.schoolProfile?.principalName || activeAccount?.teacherName || 'Kepala Sekolah',
+    rating,
+    note
+  });
+  saveSchoolHub(hub);
+  showToast('Catatan supervisi Kepala Sekolah berhasil disimpan.', 'success');
+  renderCurrentView();
+}
+
+function printSchoolSupervisionReport(singleTeacherId = null) {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+  const allTeachers = getSchoolTeachersDirectory();
+  const list = singleTeacherId ? allTeachers.filter(t => t.id === singleTeacherId) : allTeachers;
+
+  const rows = list.map((t, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td><strong>${escapeHtml(t.teacherName)}</strong><br/><span style="font-size:11px;color:#475569;">NIP. ${escapeHtml(t.teacherNip || '-')}</span></td>
+      <td>${escapeHtml(t.mainSubject)}</td>
+      <td class="text-center">${(t.students || []).length}</td>
+      <td class="text-center">${(t.teachingMaterials || []).length}</td>
+      <td class="text-center">${(t.journals || []).length}</td>
+      <td class="text-center"><strong>${getTeacherCompletenessScore(t)}%</strong></td>
+      <td>${escapeHtml(t.supervisionNotes?.[0]?.note || 'Administrasi terpantau baik.')}</td>
+    </tr>
+  `).join('');
+
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+        <div class="kop-sub">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+      </div>
+      <div class="report-title">LAPORAN SUPERVISI ADMINISTRASI GURU</div>
+      <table class="report-table">
+        <thead>
+          <tr><th>No</th><th>Nama Guru</th><th>Mapel</th><th>Siswa</th><th>Perangkat</th><th>Jurnal</th><th>Skor</th><th>Catatan Supervisi</th></tr>
+        </thead>
+        <tbody>${rows || '<tr><td colspan="8" class="text-center">Belum ada data guru</td></tr>'}</tbody>
+      </table>
+      <div class="signature-grid">
+        <div></div>
+        <div></div>
+        <div><div>${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(sp.principalName || '...........................')}</div><div>NIP. ${escapeHtml(sp.principalNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
+}
+
+/* ============================================================================
+   2. PORTAL ADMIN SEKOLAH (KELOLA AKUN GURU & KEPSEK, KUOTA, & PENGATURAN)
+   ============================================================================ */
+function getSchoolManagedAccounts(account = activeAccount) {
+  const code = getSchoolCodeForAccount(account);
+  if (!portalDb) loadPortalDb();
+  return (portalDb.accounts || []).filter(a => a && a.id !== 'acc_demo' && getSchoolCodeForAccount(a) === code);
+}
+
+function renderSchoolAdminDashboardView() {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+  const accounts = getSchoolManagedAccounts();
+  const teacherAccounts = accounts.filter(a => getAccountPortalRole(a) === 'guru');
+  const kepsekAccounts = accounts.filter(a => getAccountPortalRole(a) === 'kepsek');
+  const activeCount = accounts.filter(a => a.status === 'Aktif').length;
+  const quota = getSchoolQuotaLimit();
+
+  return `
+    <div class="stack">
+      <div class="hero-banner school-hero-admin">
+        <div class="hero-banner-identity">
+          <div class="hero-teacher-avatar" style="background:rgba(255,255,255,0.18);"><span>AD</span></div>
+          <div>
+            <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff;margin-bottom:6px;">PORTAL ADMIN SEKOLAH • MANAJEMEN INSTANSI</span>
+            <h2>${escapeHtml(sp.schoolName || activeAccount?.schoolName || 'Admin Sekolah')}</h2>
+            <p>Kelola akun Guru &amp; Kepala Sekolah, kuota lisensi instansi, kop surat sekolah, serta ekspor data sekolah.</p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-white" onclick="openSchoolCreateAccountModal('guru')">${icon('plus')} Tambah Akun Guru</button>
+          <button class="btn btn-light" onclick="openSchoolCreateAccountModal('kepsek')">${icon('school')} Tambah Akun Kepsek</button>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Kuota Guru Terpakai</div>
+            <div class="stat-value">${teacherAccounts.length} / ${quota}</div>
+            <div class="stat-desc">Sisa ${Math.max(0, quota - teacherAccounts.length)} slot guru</div>
+          </div>
+          <div class="stat-icon teal">${ICONS.users}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Akun Kepala Sekolah</div>
+            <div class="stat-value">${kepsekAccounts.length}</div>
+            <div class="stat-desc">Akses monitoring &amp; supervisi</div>
+          </div>
+          <div class="stat-icon indigo">${ICONS.school}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Akun Aktif</div>
+            <div class="stat-value" style="color:var(--success);">${activeCount}</div>
+            <div class="stat-desc">Dari ${accounts.length} akun terdaftar</div>
+          </div>
+          <div class="stat-icon green">${ICONS.checkSquare}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Kode Instansi Sekolah</div>
+            <div class="stat-value" style="font-size:17px;">${escapeHtml(getSchoolCodeForAccount())}</div>
+            <div class="stat-desc">${escapeHtml(activeAccount?.packageName || 'Paket Sekolah')}</div>
+          </div>
+          <div class="stat-icon amber">${ICONS.award}</div>
+        </div>
+      </div>
+
+      ${renderSchoolAdminAccountsCard(accounts)}
+    </div>
+  `;
+}
+
+function renderSchoolAdminAccountsView() {
+  const accounts = getSchoolManagedAccounts();
+  return `<div class="stack">${renderSchoolAdminAccountsCard(accounts)}</div>`;
+}
+
+function renderSchoolAdminAccountsCard(accounts) {
+  const q = (window.schoolPortalState.adminAccountSearch || '').toLowerCase().trim();
+  const filtered = accounts.filter(a => {
+    if (!q) return true;
+    return `${a.teacherName} ${a.email} ${a.mainSubject} ${a.orderCode} ${a.portalRole}`.toLowerCase().includes(q);
+  });
+
+  const roleBadge = (acc) => {
+    const r = getAccountPortalRole(acc);
+    if (r === 'kepsek') return '<span class="badge badge-indigo">Kepala Sekolah</span>';
+    if (r === 'admin_sekolah') return '<span class="badge badge-warning">Admin Sekolah</span>';
+    return '<span class="badge badge-teal">Guru</span>';
+  };
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Daftar Akun Guru, Kepala Sekolah &amp; Admin</h3>
+          <p class="card-subtitle">Tambahkan akun login untuk setiap guru di sekolah Anda, aktifkan/nonaktifkan, atau kirim akses ke WA guru</p>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <input type="text" class="input input-sm" style="width:210px;" placeholder="Cari nama / email / mapel..." value="${escapeHtml(window.schoolPortalState.adminAccountSearch)}" oninput="window.schoolPortalState.adminAccountSearch=this.value; renderCurrentView();" />
+          <button type="button" class="btn btn-primary btn-sm" onclick="openSchoolCreateAccountModal('guru')">${icon('plus')} Tambah Akun</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nama &amp; Peran</th>
+                <th>Email / Kode Akses</th>
+                <th>Mapel / Tugas</th>
+                <th>Status</th>
+                <th class="text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map(a => `
+                <tr>
+                  <td>
+                    <div class="font-bold">${escapeHtml(a.teacherName)}</div>
+                    <div style="margin-top:3px;">${roleBadge(a)}</div>
+                  </td>
+                  <td>
+                    <div style="font-size:12.5px;">${escapeHtml(a.email)}</div>
+                    <div class="text-muted" style="font-size:11.5px;">Kode: <code>${escapeHtml(a.orderCode)}</code> • Sandi: <code>${escapeHtml(a.password)}</code></div>
+                  </td>
+                  <td>${escapeHtml(a.mainSubject || '-')}</td>
+                  <td><span class="badge ${a.status === 'Aktif' ? 'badge-success' : 'badge-danger'}">${escapeHtml(a.status)}</span></td>
+                  <td class="text-right" style="white-space:nowrap;">
+                    <div class="row" style="justify-content:flex-end;gap:5px;">
+                      <button type="button" class="btn btn-wa btn-xs" onclick="sendSchoolAccountWa('${escapeHtml(a.id)}')" title="Kirim info login ke WA">${icon('wa')}</button>
+                      ${a.id !== activeAccount?.id ? `
+                        <button type="button" class="btn btn-outline btn-xs" onclick="toggleSchoolAccountStatus('${escapeHtml(a.id)}')">${a.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                        <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteSchoolManagedAccount('${escapeHtml(a.id)}')" title="Hapus akun">${icon('trash')}</button>
+                      ` : '<span class="badge badge-neutral">Akun Anda</span>'}
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openSchoolCreateAccountModal(defaultRole = 'guru') {
+  openModal({
+    title: 'Tambah Akun Sekolah Baru',
+    bodyHtml: `
+      <form id="school-acc-form" class="form-grid" onsubmit="saveSchoolManagedAccount(event)">
+        <div class="form-group">
+          <label class="form-label" for="sacc-role">Peran / Portal *</label>
+          <select id="sacc-role" class="select">
+            <option value="guru" ${defaultRole === 'guru' ? 'selected' : ''}>Portal Guru (Administrasi &amp; Kelas)</option>
+            <option value="kepsek" ${defaultRole === 'kepsek' ? 'selected' : ''}>Portal Kepala Sekolah (Monitoring &amp; Supervisi)</option>
+            <option value="admin_sekolah" ${defaultRole === 'admin_sekolah' ? 'selected' : ''}>Portal Admin Sekolah</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-name">Nama Lengkap &amp; Gelar *</label>
+          <input id="sacc-name" class="input" required placeholder="Contoh: Ibu Rina Marlina, S.Pd." />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-subject">Mata Pelajaran / Jabatan</label>
+          <input id="sacc-subject" class="input" placeholder="Matematika / IPA / Kepala Sekolah" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-phone">No. WhatsApp *</label>
+          <input id="sacc-phone" class="input" required placeholder="0812xxxxxxxx" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-email">Email Login *</label>
+          <input id="sacc-email" type="email" class="input" required placeholder="rina@sekolah.id" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-pass">Kata Sandi Awal *</label>
+          <input id="sacc-pass" class="input" required value="123456" />
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="school-acc-form" class="btn btn-primary">Simpan &amp; Aktifkan Akun</button>
+    `
+  });
+}
+
+async function saveSchoolManagedAccount(e) {
+  e.preventDefault();
+  if (!portalDb) loadPortalDb();
+
+  const role = document.getElementById('sacc-role').value;
+  const teacherName = document.getElementById('sacc-name').value.trim();
+  const mainSubject = document.getElementById('sacc-subject').value.trim() || (role === 'kepsek' ? 'Kepala Sekolah' : 'Umum');
+  const phone = document.getElementById('sacc-phone').value.trim();
+  const email = document.getElementById('sacc-email').value.trim().toLowerCase();
+  const password = document.getElementById('sacc-pass').value;
+
+  if (role === 'guru') {
+    const currentTeachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru').length;
+    const quota = getSchoolQuotaLimit();
+    if (currentTeachers >= quota) {
+      showToast(`Kuota guru paket sekolah Anda sudah penuh (${currentTeachers}/${quota}). Hubungi Admin untuk upgrade paket.`, 'error');
+      return;
+    }
+  }
+
+  if (portalDb.accounts.some(a => a.email && a.email.toLowerCase() === email)) {
+    showToast('Email tersebut sudah terdaftar. Gunakan email lain.', 'error');
+    return;
+  }
+
+  const hub = loadSchoolHub();
+  const nowIso = new Date().toISOString();
+  const prefix = role === 'kepsek' ? 'KS' : (role === 'admin_sekolah' ? 'ADM' : 'GR');
+  const newAcc = {
+    id: generateId('acc'),
+    orderCode: `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`,
+    schoolCode: getSchoolCodeForAccount(),
+    isSchoolLicense: true,
+    portalRole: role,
+    teacherQuota: getSchoolQuotaLimit(),
+    teacherName,
+    schoolName: hub.schoolProfile.schoolName || activeAccount?.schoolName || 'Sekolah',
+    schoolLevel: hub.schoolProfile.schoolLevel || activeAccount?.schoolLevel || 'SMP / MTs',
+    mainSubject,
+    email,
+    phone,
+    password,
+    packageId: activeAccount?.packageId || 'sekolah_kecil_tahunan',
+    packageName: activeAccount?.packageName || 'Paket Sekolah',
+    packagePrice: activeAccount?.packagePrice || '',
+    status: 'Aktif',
+    activatedAt: activeAccount?.activatedAt || nowIso,
+    expiresAt: activeAccount?.expiresAt || '',
+    includeDemoData: false,
+    createdAt: getTodayISO(),
+    updatedAt: nowIso
+  };
+
+  portalDb.accounts.unshift(newAcc);
+  if (!(typeof isDemoMode === 'function' && isDemoMode())) {
+    savePortalDb(true);
+    if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+      window.SiAdminCloud.upsertAccount(newAcc).catch(() => {});
+    }
+  } else if (role === 'guru') {
+    hub.sampleTeachers.unshift({
+      id: newAcc.id,
+      orderCode: newAcc.orderCode,
+      teacherName: newAcc.teacherName,
+      teacherNip: '-',
+      teacherRole: `Guru ${mainSubject}`,
+      mainSubject,
+      email,
+      phone,
+      status: 'Aktif',
+      classes: [],
+      students: [],
+      attendanceToday: { hadir: 0, sakit: 0, izin: 0, alfa: 0, total: 0 },
+      attendancePercent: 100,
+      teachingMaterials: [],
+      schedule: [],
+      journals: [],
+      gradeSummary: []
+    });
+  }
+
+  closeModal();
+  showToast(`Akun ${role === 'kepsek' ? 'Kepala Sekolah' : (role === 'admin_sekolah' ? 'Admin Sekolah' : 'Guru')} "${teacherName}" berhasil ditambahkan!`, 'success');
+  renderCurrentView();
+}
+
+function toggleSchoolAccountStatus(accId) {
+  if (!portalDb) loadPortalDb();
+  const acc = portalDb.accounts.find(a => a.id === accId);
+  if (!acc) return;
+  acc.status = acc.status === 'Aktif' ? 'Nonaktif' : 'Aktif';
+  acc.updatedAt = new Date().toISOString();
+  if (!(typeof isDemoMode === 'function' && isDemoMode())) {
+    savePortalDb(true);
+    if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+      window.SiAdminCloud.upsertAccount(acc).catch(() => {});
+    }
+  }
+  showToast(`Status akun "${acc.teacherName}" diubah menjadi ${acc.status}.`, 'info');
+  renderCurrentView();
+}
+
+function deleteSchoolManagedAccount(accId) {
+  if (!portalDb) loadPortalDb();
+  const acc = portalDb.accounts.find(a => a.id === accId);
+  if (!acc) return;
+  confirmAction('Hapus Akun Sekolah', `Yakin ingin menghapus akun "${acc.teacherName}"?`, () => {
+    portalDb.accounts = portalDb.accounts.filter(a => a.id !== accId);
+    if (!(typeof isDemoMode === 'function' && isDemoMode())) {
+      savePortalDb(true);
+      if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+        window.SiAdminCloud.deleteAccount(accId).catch(() => {});
+      }
+    }
+    showToast(`Akun "${acc.teacherName}" dihapus.`, 'info');
+    renderCurrentView();
+  }, 'Ya, Hapus', true);
+}
+
+function sendSchoolAccountWa(accId) {
+  if (!portalDb) loadPortalDb();
+  const acc = portalDb.accounts.find(a => a.id === accId);
+  if (!acc || !acc.phone) {
+    showToast('Nomor WhatsApp akun belum diisi.', 'warning');
+    return;
+  }
+  const roleLabel = getAccountPortalRole(acc) === 'kepsek'
+    ? 'Portal Kepala Sekolah'
+    : (getAccountPortalRole(acc) === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
+  const msg = `Assalamu'alaikum / Halo *${acc.teacherName}*,\n\nAkun *${roleLabel}* Anda di *Aplikasi Administrasi Guru* (${acc.schoolName}) sudah aktif:\n• Email / Kode Akses: *${acc.email}* atau *${acc.orderCode}*\n• Kata Sandi: *${acc.password}*\n\nSilakan masuk melalui menu Masuk di website aplikasi. Terima kasih.`;
+  window.open(buildWaLink(acc.phone, msg), '_blank', 'noopener,noreferrer');
+}
+
+function renderSchoolAdminBackupView() {
+  const teachers = getSchoolTeachersDirectory();
+  const accounts = getSchoolManagedAccounts();
+  return `
+    <div class="stack">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Backup &amp; Export Rekap Instansi Sekolah</h3>
+            <p class="card-subtitle">Unduh rekap seluruh akun dan kelengkapan administrasi guru di sekolah Anda</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="grid-2">
+            <div class="card" style="background:var(--surface-alt);padding:16px;">
+              <h4 style="margin:0 0 6px;">Export Rekap Administrasi Guru ke Excel</h4>
+              <p class="text-muted" style="font-size:12.5px;margin:0 0 12px;">Berisi daftar seluruh guru (${teachers.length} guru), jumlah siswa, perangkat ajar, jurnal mengajar, dan persentase kelengkapan administrasi.</p>
+              <button type="button" class="btn btn-excel btn-sm" onclick="exportSchoolSummaryToExcel()">${icon('sheet')} Export Excel Sekolah (.xlsx)</button>
+            </div>
+            <div class="card" style="background:var(--surface-alt);padding:16px;">
+              <h4 style="margin:0 0 6px;">Cetak Laporan Kelengkapan Sekolah (A4)</h4>
+              <p class="text-muted" style="font-size:12.5px;margin:0 0 12px;">Siap cetak PDF A4 resmi dengan Kop Sekolah dan tanda tangan Kepala Sekolah (${accounts.length} total akun sekolah).</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="printSchoolSupervisionReport()">${icon('printer')} Cetak Laporan A4</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function exportSchoolSummaryToExcel() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const hub = loadSchoolHub();
+  const teachers = getSchoolTeachersDirectory();
+  const accounts = getSchoolManagedAccounts();
+  const wb = XLSX.utils.book_new();
+
+  const wsTeachers = XLSX.utils.json_to_sheet(teachers.map((t, i) => ({
+    No: i + 1,
+    'Nama Guru': t.teacherName,
+    NIP: t.teacherNip || '-',
+    'Mata Pelajaran': t.mainSubject,
+    Kelas: (t.classes || []).join(', '),
+    'Jumlah Siswa': (t.students || []).length,
+    'Perangkat Ajar': (t.teachingMaterials || []).length,
+    'Jurnal Mengajar': (t.journals || []).length,
+    'Kelengkapan (%)': getTeacherCompletenessScore(t)
+  })));
+  XLSX.utils.book_append_sheet(wb, wsTeachers, 'Rekap Guru');
+
+  const wsAccounts = XLSX.utils.json_to_sheet(accounts.map((a, i) => ({
+    No: i + 1,
+    Nama: a.teacherName,
+    Portal: getAccountPortalRole(a),
+    Email: a.email,
+    'Kode Akses': a.orderCode,
+    Status: a.status
+  })));
+  XLSX.utils.book_append_sheet(wb, wsAccounts, 'Akun Sekolah');
+
+  const safeSchool = (hub.schoolProfile?.schoolName || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Rekap_Sekolah_${safeSchool}.xlsx`);
+  showToast('File Excel rekap sekolah berhasil diunduh!', 'success');
+}
+
+/* Switch cepat antar 3 Portal Paket Sekolah (khusus Demo Sekolah / Pemilik Lisensi Instansi) */
+function switchDemoSchoolPortalRole(targetRole) {
+  if (!portalDb) loadPortalDb();
+  const roleToId = {
+    kepsek: 'acc_school_demo_kepsek',
+    admin_sekolah: 'acc_school_demo_admin',
+    guru: 'acc_school_demo_guru1'
+  };
+  const targetAcc = portalDb.accounts.find(a => a.id === roleToId[targetRole]);
+  if (targetAcc) {
+    enterAppWithAccount(targetAcc);
+    const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
+    showToast(`Beralih ke ${lbl} (Demo Paket Sekolah).`, 'info');
+  }
+}

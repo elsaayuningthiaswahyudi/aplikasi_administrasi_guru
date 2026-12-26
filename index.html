@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261226i" />
+  <link rel="stylesheet" href="styles.css?v=20261226j" />
 </head>
 <body>
   <!-- Portal Halaman Depan (Landing, Pesan Aplikasi & Masuk) -->
@@ -51,11 +51,15 @@
         <button class="icon-btn mobile-only" onclick="toggleSidebar(false)" aria-label="Tutup menu">✕</button>
       </div>
 
-      <div id="sidebar-profile-card" class="sidebar-profile-card" onclick="navigateTo('profile')" title="Klik untuk ubah profil guru & sekolah">
+      <div id="sidebar-profile-card" class="sidebar-profile-card" onclick="handleSidebarProfileClick()" title="Klik untuk ubah profil">
         <!-- Populated dynamically -->
       </div>
 
-      <nav class="sidebar-nav" aria-label="Navigasi Utama">
+      <!-- Switcher Cepat 3 Portal Paket Sekolah (khusus Demo Sekolah) -->
+      <div id="sidebar-role-switcher" class="sidebar-role-switcher hidden"></div>
+
+      <!-- Navigasi Portal Guru (Paket Individu & Guru Paket Sekolah) -->
+      <nav id="sidebar-nav-guru" class="sidebar-nav" aria-label="Navigasi Portal Guru">
         <div class="nav-group-label">Menu Utama</div>
         <button class="nav-item active" data-view="dashboard" onclick="navigateTo('dashboard')">
           <span class="nav-icon" data-icon="dashboard"></span>
@@ -107,8 +111,54 @@
         </button>
       </nav>
 
+      <!-- Navigasi Portal Kepala Sekolah (Paket Sekolah) -->
+      <nav id="sidebar-nav-kepsek" class="sidebar-nav hidden" aria-label="Navigasi Portal Kepala Sekolah">
+        <div class="nav-group-label">Portal Kepala Sekolah</div>
+        <button class="nav-item active" data-view="kepsek-dashboard" onclick="navigateTo('kepsek-dashboard')">
+          <span class="nav-icon" data-icon="dashboard"></span>
+          <span>Dashboard Sekolah</span>
+        </button>
+        <button class="nav-item" data-view="kepsek-school" onclick="navigateTo('kepsek-school')">
+          <span class="nav-icon" data-icon="school"></span>
+          <span>Profil &amp; Info Sekolah</span>
+        </button>
+        <button class="nav-item" data-view="kepsek-supervision" onclick="navigateTo('kepsek-supervision')">
+          <span class="nav-icon" data-icon="users"></span>
+          <span>Administrasi Guru</span>
+          <span id="badge-kepsek-teachers" class="nav-badge">0</span>
+        </button>
+
+        <div class="nav-group-label">Laporan Instansi</div>
+        <button class="nav-item" data-view="kepsek-reports" onclick="printSchoolSupervisionReport()">
+          <span class="nav-icon" data-icon="printer"></span>
+          <span>Cetak Supervisi A4</span>
+        </button>
+      </nav>
+
+      <!-- Navigasi Portal Admin Sekolah (Paket Sekolah) -->
+      <nav id="sidebar-nav-sadmin" class="sidebar-nav hidden" aria-label="Navigasi Portal Admin Sekolah">
+        <div class="nav-group-label">Portal Admin Sekolah</div>
+        <button class="nav-item active" data-view="sadmin-dashboard" onclick="navigateTo('sadmin-dashboard')">
+          <span class="nav-icon" data-icon="dashboard"></span>
+          <span>Dashboard Admin</span>
+        </button>
+        <button class="nav-item" data-view="sadmin-accounts" onclick="navigateTo('sadmin-accounts')">
+          <span class="nav-icon" data-icon="users"></span>
+          <span>Akun Guru &amp; Kepsek</span>
+          <span id="badge-sadmin-accounts" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="sadmin-settings" onclick="navigateTo('sadmin-settings')">
+          <span class="nav-icon" data-icon="school"></span>
+          <span>Profil &amp; Kop Sekolah</span>
+        </button>
+        <button class="nav-item" data-view="sadmin-backup" onclick="navigateTo('sadmin-backup')">
+          <span class="nav-icon" data-icon="sheet"></span>
+          <span>Backup &amp; Export Sekolah</span>
+        </button>
+      </nav>
+
       <div class="sidebar-footer">
-        <button class="btn btn-excel btn-block btn-sm" onclick="exportAllToExcel()">
+        <button id="sidebar-guru-excel-btn" class="btn btn-excel btn-block btn-sm" onclick="exportAllToExcel()">
           <span class="btn-icon" data-icon="download"></span>
           <span>Export Semua ke Excel</span>
         </button>
@@ -143,13 +193,21 @@
             <span class="theme-toggle-icon" aria-hidden="true"></span>
             <span class="theme-toggle-label hide-sm">Gelap</span>
           </button>
-          <button class="btn btn-outline btn-sm" onclick="navigateTo('attendance')">
+          <button id="topbar-guru-att-btn" class="btn btn-outline btn-sm" onclick="navigateTo('attendance')">
             <span class="btn-icon" data-icon="checkSquare"></span>
             <span class="hide-sm">Absen Hari Ini</span>
           </button>
-          <button class="btn btn-primary btn-sm" onclick="exportAllToExcel()">
+          <button id="topbar-guru-excel-btn" class="btn btn-primary btn-sm" onclick="exportAllToExcel()">
             <span class="btn-icon" data-icon="sheet"></span>
             <span class="hide-sm">Excel Lengkap</span>
+          </button>
+          <button id="topbar-kepsek-print-btn" class="btn btn-primary btn-sm hidden" onclick="printSchoolSupervisionReport()">
+            <span class="btn-icon" data-icon="printer"></span>
+            <span class="hide-sm">Cetak Supervisi</span>
+          </button>
+          <button id="topbar-sadmin-add-btn" class="btn btn-primary btn-sm hidden" onclick="openSchoolCreateAccountModal('guru')">
+            <span class="btn-icon" data-icon="plus"></span>
+            <span class="hide-sm">Tambah Akun Guru</span>
           </button>
         </div>
       </header>
@@ -209,7 +267,8 @@
   <script src="js/views-grades.js"></script>
   <script src="js/views-reports-notes.js"></script>
   <script src="js/views-excel.js"></script>
-  <script src="js/portal.js?v=20261226g"></script>
-  <script src="js/app.js?v=20261226g"></script>
+  <script src="js/views-school.js?v=20261226j"></script>
+  <script src="js/portal.js?v=20261226j"></script>
+  <script src="js/app.js?v=20261226j"></script>
 </body>
 </html>

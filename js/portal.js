@@ -355,12 +355,91 @@ function broadcastPortalSync(type, detail = {}) {
   } catch (e) {}
 }
 
+function getDemoSchoolPortalAccounts() {
+  const today = getTodayISO();
+  return [
+    {
+      id: 'acc_school_demo_kepsek',
+      orderCode: 'SEKOLAH-KEPSEK',
+      schoolCode: 'SEKOLAH-DEMO-2026',
+      isSchoolLicense: true,
+      portalRole: 'kepsek',
+      teacherQuota: 40,
+      teacherName: 'Drs. H. Ahmad Fauzi, M.Pd.',
+      schoolName: 'SMP Negeri 1 Harapan Nusantara',
+      schoolLevel: 'SMP / MTs',
+      mainSubject: 'Kepala Sekolah',
+      email: 'kepsek@sekolah.id',
+      phone: '081234560000',
+      password: '123456',
+      packageId: 'sekolah_menengah_tahunan',
+      packageName: 'Sekolah Menengah — Per Tahun (Hemat)',
+      status: 'Aktif',
+      isDemo: true,
+      includeDemoData: true,
+      createdAt: today
+    },
+    {
+      id: 'acc_school_demo_admin',
+      orderCode: 'SEKOLAH-ADMIN',
+      schoolCode: 'SEKOLAH-DEMO-2026',
+      isSchoolLicense: true,
+      portalRole: 'admin_sekolah',
+      teacherQuota: 40,
+      teacherName: 'Admin Tata Usaha Sekolah',
+      schoolName: 'SMP Negeri 1 Harapan Nusantara',
+      schoolLevel: 'SMP / MTs',
+      mainSubject: 'Admin Sekolah',
+      email: 'admin@sekolah.id',
+      phone: '081234560099',
+      password: '123456',
+      packageId: 'sekolah_menengah_tahunan',
+      packageName: 'Sekolah Menengah — Per Tahun (Hemat)',
+      status: 'Aktif',
+      isDemo: true,
+      includeDemoData: true,
+      createdAt: today
+    },
+    {
+      id: 'acc_school_demo_guru1',
+      orderCode: 'SEKOLAH-GURU1',
+      schoolCode: 'SEKOLAH-DEMO-2026',
+      isSchoolLicense: true,
+      portalRole: 'guru',
+      teacherQuota: 40,
+      teacherName: 'Ibu Siti Rahmawati, S.Pd.',
+      schoolName: 'SMP Negeri 1 Harapan Nusantara',
+      schoolLevel: 'SMP / MTs',
+      mainSubject: 'Matematika',
+      email: 'guru1@sekolah.id',
+      phone: '081234560001',
+      password: '123456',
+      packageId: 'sekolah_menengah_tahunan',
+      packageName: 'Sekolah Menengah — Per Tahun (Hemat)',
+      status: 'Aktif',
+      isDemo: true,
+      includeDemoData: true,
+      createdAt: today
+    }
+  ];
+}
+
+function ensureDemoSchoolAccountsInDb() {
+  if (!portalDb || !Array.isArray(portalDb.accounts)) return;
+  getDemoSchoolPortalAccounts().forEach(demoAcc => {
+    if (!portalDb.accounts.some(a => a.id === demoAcc.id)) {
+      portalDb.accounts.push(demoAcc);
+    }
+  });
+}
+
 function createDefaultPortalDb() {
   return {
     accounts: [
       {
         id: 'acc_demo',
         orderCode: 'GURU-2026',
+        portalRole: 'guru',
         teacherName: 'Ibu Siti Rahmawati, S.Pd.',
         schoolName: 'SMP Negeri 1 Harapan Nusantara',
         schoolLevel: 'SMP / MTs',
@@ -373,7 +452,8 @@ function createDefaultPortalDb() {
         status: 'Aktif',
         includeDemoData: true,
         createdAt: getTodayISO()
-      }
+      },
+      ...getDemoSchoolPortalAccounts()
     ],
     orders: [
       {
@@ -749,6 +829,7 @@ function loadPortalDb() {
       if (parsed && Array.isArray(parsed.accounts) && parsed.accounts.length > 0) {
         portalDb = parsed;
         lastKnownPortalAccRaw = raw;
+        ensureDemoSchoolAccountsInDb();
         enforceAllAccountExpirations(false);
         return portalDb;
       }
@@ -859,11 +940,19 @@ function enterAppWithAccount(account) {
   }
 
   hydrateStaticIcons();
+  if (typeof applyRoleBasedShellUI === 'function') applyRoleBasedShellUI(account);
   if (typeof updateSaveStatusUI === 'function') updateSaveStatusUI();
   if (typeof startScheduleAlarmWatcher === 'function') startScheduleAlarmWatcher();
   const dateChip = document.getElementById('topbar-date');
   if (dateChip) dateChip.textContent = formatDateID(getTodayISO());
-  navigateTo('dashboard');
+  const role = typeof getAccountPortalRole === 'function' ? getAccountPortalRole(account) : 'guru';
+  if (role === 'kepsek') {
+    navigateTo('kepsek-dashboard');
+  } else if (role === 'admin_sekolah') {
+    navigateTo('sadmin-dashboard');
+  } else {
+    navigateTo('dashboard');
+  }
   return true;
 }
 
@@ -1746,9 +1835,14 @@ async function submitPortalOrder(e) {
 
   const orderCode = generateOrderCode();
   const nowIso = new Date().toISOString();
+  const isSchoolPkg = pkg.category === 'sekolah' || /^sekolah_/i.test(pkg.id || '');
   const newAccount = {
     id: generateId('acc'),
     orderCode,
+    schoolCode: isSchoolPkg ? orderCode : '',
+    isSchoolLicense: isSchoolPkg,
+    portalRole: isSchoolPkg ? 'admin_sekolah' : 'guru',
+    teacherQuota: isSchoolPkg ? (typeof getSchoolQuotaLimit === 'function' ? getSchoolQuotaLimit({ packageId: pkg.id, packageName: pkg.name }) : 20) : 1,
     teacherName,
     schoolName,
     schoolLevel,
@@ -1899,16 +1993,28 @@ function renderPortalLoginSection() {
 
               <hr style="border:none;border-top:1px solid var(--border);margin:18px 0;" />
 
-              <!-- Info Akun Demo agar mudah dicoba -->
-              <div class="alert alert-info" style="flex-direction:column;gap:8px;">
-                <div style="font-weight:700;">Ingin mencoba dulu? Gunakan Akun Demo Terdaftar:</div>
+              <!-- Info Akun Demo Guru Individu -->
+              <div class="alert alert-info" style="flex-direction:column;gap:8px;margin-bottom:12px;">
+                <div style="font-weight:700;">Coba Demo Paket Guru Individu (Lisensi Personal):</div>
                 <div style="font-size:12.5px;">
-                  Email / Kode Akses: <code class="code-pill">guru@siadmin.id</code> atau <code class="code-pill">GURU-2026</code><br/>
-                  Kata Sandi: <code class="code-pill">123456</code>
+                  Email / Kode Akses: <code class="code-pill">guru@siadmin.id</code> atau <code class="code-pill">GURU-2026</code> • Sandi: <code class="code-pill">123456</code>
                 </div>
                 <div class="row" style="gap:8px;">
-                  <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLoginForm()">Isi Otomatis Akun Demo</button>
-                  <button type="button" class="btn btn-primary btn-xs" onclick="quickDemoLogin()">Langsung Masuk Demo →</button>
+                  <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLoginForm()">Isi Otomatis</button>
+                  <button type="button" class="btn btn-primary btn-xs" onclick="quickDemoLogin()">Masuk Demo Guru →</button>
+                </div>
+              </div>
+
+              <!-- Info Akun Demo Paket Sekolah (3 Portal Terpisah) -->
+              <div class="alert alert-info" style="flex-direction:column;gap:8px;background:var(--primary-tint);border-color:rgba(15,118,110,0.28);">
+                <div style="font-weight:700;color:var(--primary);">Coba Demo Paket Sekolah (3 Portal: Kepala Sekolah, Admin &amp; Guru):</div>
+                <div style="font-size:12px;color:var(--text-muted);">
+                  Kepsek: <code class="code-pill">kepsek@sekolah.id</code> • Admin: <code class="code-pill">admin@sekolah.id</code> • Guru: <code class="code-pill">guru1@sekolah.id</code> (Sandi: <code class="code-pill">123456</code>)
+                </div>
+                <div class="row" style="gap:7px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-xs" onclick="quickSchoolDemoLogin('kepsek')">Portal Kepala Sekolah →</button>
+                  <button type="button" class="btn btn-outline btn-xs" onclick="quickSchoolDemoLogin('admin_sekolah')">Portal Admin Sekolah →</button>
+                  <button type="button" class="btn btn-outline btn-xs" onclick="quickSchoolDemoLogin('guru')">Portal Guru Sekolah →</button>
                 </div>
               </div>
 
@@ -1938,6 +2044,22 @@ function quickDemoLogin() {
   if (demoAcc) {
     enterAppWithAccount(demoAcc);
     showToast('Mode Demo aktif! Anda bisa mencoba semua fitur, namun data yang diinput tidak tersimpan.', 'info');
+  }
+}
+
+function quickSchoolDemoLogin(role = 'kepsek') {
+  if (!portalDb) loadPortalDb();
+  ensureDemoSchoolAccountsInDb();
+  const idMap = {
+    kepsek: 'acc_school_demo_kepsek',
+    admin_sekolah: 'acc_school_demo_admin',
+    guru: 'acc_school_demo_guru1'
+  };
+  const acc = portalDb.accounts.find(a => a.id === idMap[role]);
+  if (acc) {
+    enterAppWithAccount(acc);
+    const lbl = role === 'kepsek' ? 'Portal Kepala Sekolah' : (role === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru Sekolah');
+    showToast(`Mode Demo Paket Sekolah (${lbl}) aktif! Data yang diinput tidak disimpan permanen.`, 'info');
   }
 }
 
@@ -2228,8 +2350,9 @@ async function syncPortalFromCloud(silent = true) {
       const nextRaw = JSON.stringify(nextDb);
       if (nextRaw !== lastKnownPortalAccRaw) {
         portalDb = nextDb;
-        localStorage.setItem(PORTAL_STORAGE_KEY, nextRaw);
-        lastKnownPortalAccRaw = nextRaw;
+        ensureDemoSchoolAccountsInDb();
+        localStorage.setItem(PORTAL_STORAGE_KEY, JSON.stringify(portalDb));
+        lastKnownPortalAccRaw = JSON.stringify(portalDb);
         accChanged = true;
       }
       enforceAllAccountExpirations(true);

@@ -6868,6 +6868,35 @@ table.report-table th {
   gap: 5px;
 }
 
+.role-switcher-pills.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.school-teacher-link-card {
+  border: 1.5px solid rgba(15, 118, 110, 0.35);
+  background: linear-gradient(135deg, var(--primary-tint) 0%, var(--surface) 100%);
+}
+
+.school-link-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.school-link-url-box {
+  margin-top: 12px;
+}
+
+.school-link-url-box .input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .role-sw-btn {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);

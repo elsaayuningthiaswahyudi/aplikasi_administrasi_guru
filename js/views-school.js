@@ -927,6 +927,75 @@ function getSchoolManagedAccounts(account = activeAccount) {
   return (portalDb.accounts || []).filter(a => a && a.id !== 'acc_demo' && getSchoolCodeForAccount(a) === code);
 }
 
+function getSchoolTeacherPortalUrl(schoolCode = getSchoolCodeForAccount()) {
+  const code = encodeURIComponent(schoolCode || 'SEKOLAH-DEMO-2026');
+  try {
+    if (window.location && /^https?:$/i.test(window.location.protocol || '')) {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      return `${base}?portal=guru-sekolah&school=${code}`;
+    }
+    if (window.location && window.location.href) {
+      const clean = window.location.href.split('?')[0].split('#')[0];
+      return `${clean}?portal=guru-sekolah&school=${code}`;
+    }
+  } catch (e) {}
+  return `?portal=guru-sekolah&school=${code}`;
+}
+
+function copySchoolTeacherPortalLink() {
+  const url = getSchoolTeacherPortalUrl();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url)
+      .then(() => showToast('Link Portal Guru berhasil disalin! Bagikan ke guru di sekolah Anda.', 'success'))
+      .catch(() => fallbackCopyText(url, 'Link Portal Guru'));
+  } else {
+    fallbackCopyText(url, 'Link Portal Guru');
+  }
+}
+
+function shareSchoolTeacherPortalLinkWa() {
+  const hub = loadSchoolHub();
+  const schoolName = hub.schoolProfile?.schoolName || activeAccount?.schoolName || 'Sekolah';
+  const url = getSchoolTeacherPortalUrl();
+  const msg = `Assalamu'alaikum / Selamat pagi Bapak/Ibu Guru *${schoolName}*,\n\nBerikut *Link Login Portal Guru* Aplikasi Administrasi Guru sekolah kita:\n${url}\n\nSilakan masuk menggunakan *Nama Guru* dan *Kata Sandi* yang telah dibuatkan oleh Admin Sekolah. Terima kasih.`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+}
+
+function openSchoolTeacherPortalLinkPreview() {
+  const code = getSchoolCodeForAccount();
+  if (typeof openDedicatedSchoolTeacherLogin === 'function') {
+    openDedicatedSchoolTeacherLogin(code);
+  }
+}
+
+function renderSchoolTeacherLinkCard() {
+  const code = getSchoolCodeForAccount();
+  const linkUrl = getSchoolTeacherPortalUrl(code);
+  return `
+    <div class="card school-teacher-link-card">
+      <div class="card-body">
+        <div class="school-link-header">
+          <div>
+            <span class="badge badge-teal" style="margin-bottom:5px;">Link Khusus Login Guru Sekolah</span>
+            <h4 style="margin:0;font-size:15.5px;">Link Portal Guru (${escapeHtml(code)})</h4>
+            <p class="text-muted" style="margin:4px 0 0;font-size:12.5px;">
+              Bagikan link ini kepada para guru di sekolah Anda. Guru masuk lewat link ini menggunakan <strong>Nama Guru</strong> &amp; <strong>Kata Sandi</strong> yang Anda buat di tabel bawah.
+            </p>
+          </div>
+          <div class="row" style="gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="copySchoolTeacherPortalLink()">${icon('copy')} Salin Link Guru</button>
+            <button type="button" class="btn btn-wa btn-sm" onclick="shareSchoolTeacherPortalLinkWa()">${icon('wa')} Bagikan ke WA</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="openSchoolTeacherPortalLinkPreview()">${icon('users')} Buka Portal Guru →</button>
+          </div>
+        </div>
+        <div class="school-link-url-box">
+          <input type="text" class="input input-sm" readonly value="${escapeHtml(linkUrl)}" onclick="this.select()" />
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderSchoolAdminDashboardView() {
   const hub = loadSchoolHub();
   const sp = hub.schoolProfile;
@@ -944,14 +1013,16 @@ function renderSchoolAdminDashboardView() {
           <div>
             <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff;margin-bottom:6px;">PORTAL ADMIN SEKOLAH • MANAJEMEN INSTANSI</span>
             <h2>${escapeHtml(sp.schoolName || activeAccount?.schoolName || 'Admin Sekolah')}</h2>
-            <p>Kelola akun Guru &amp; Kepala Sekolah, kuota lisensi instansi, kop surat sekolah, serta ekspor data sekolah.</p>
+            <p>Buat data login (Nama Guru &amp; Password), bagikan Link Portal Guru, dan kelola akun Kepala Sekolah.</p>
           </div>
         </div>
         <div class="hero-actions">
           <button class="btn btn-white" onclick="openSchoolCreateAccountModal('guru')">${icon('plus')} Tambah Akun Guru</button>
-          <button class="btn btn-light" onclick="openSchoolCreateAccountModal('kepsek')">${icon('school')} Tambah Akun Kepsek</button>
+          <button class="btn btn-light" onclick="copySchoolTeacherPortalLink()">${icon('copy')} Salin Link Portal Guru</button>
         </div>
       </div>
+
+      ${renderSchoolTeacherLinkCard()}
 
       <div class="grid-4">
         <div class="stat-card">
@@ -995,7 +1066,7 @@ function renderSchoolAdminDashboardView() {
 
 function renderSchoolAdminAccountsView() {
   const accounts = getSchoolManagedAccounts();
-  return `<div class="stack">${renderSchoolAdminAccountsCard(accounts)}</div>`;
+  return `<div class="stack">${renderSchoolTeacherLinkCard()}${renderSchoolAdminAccountsCard(accounts)}</div>`;
 }
 
 function renderSchoolAdminAccountsCard(accounts) {
@@ -1029,8 +1100,8 @@ function renderSchoolAdminAccountsCard(accounts) {
           <table class="data-table">
             <thead>
               <tr>
-                <th>Nama &amp; Peran</th>
-                <th>Email / Kode Akses</th>
+                <th>Nama Guru / Login &amp; Peran</th>
+                <th>Password Login</th>
                 <th>Mapel / Tugas</th>
                 <th>Status</th>
                 <th class="text-right">Aksi</th>
@@ -1044,14 +1115,15 @@ function renderSchoolAdminAccountsCard(accounts) {
                     <div style="margin-top:3px;">${roleBadge(a)}</div>
                   </td>
                   <td>
-                    <div style="font-size:12.5px;">${escapeHtml(a.email)}</div>
-                    <div class="text-muted" style="font-size:11.5px;">Kode: <code>${escapeHtml(a.orderCode)}</code> • Sandi: <code>${escapeHtml(a.password)}</code></div>
+                    <div>Password: <code class="code-pill">${escapeHtml(a.password)}</code></div>
+                    <div class="text-muted" style="font-size:11.5px;margin-top:3px;">Kode: ${escapeHtml(a.orderCode)}${a.email ? ` • ${escapeHtml(a.email)}` : ''}</div>
                   </td>
                   <td>${escapeHtml(a.mainSubject || '-')}</td>
                   <td><span class="badge ${a.status === 'Aktif' ? 'badge-success' : 'badge-danger'}">${escapeHtml(a.status)}</span></td>
                   <td class="text-right" style="white-space:nowrap;">
                     <div class="row" style="justify-content:flex-end;gap:5px;">
-                      <button type="button" class="btn btn-wa btn-xs" onclick="sendSchoolAccountWa('${escapeHtml(a.id)}')" title="Kirim info login ke WA">${icon('wa')}</button>
+                      <button type="button" class="btn btn-wa btn-xs" onclick="sendSchoolAccountWa('${escapeHtml(a.id)}')" title="Kirim Link Portal & Nama + Password ke WA">${icon('wa')}</button>
+                      <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolCreateAccountModal('${escapeHtml(getAccountPortalRole(a))}', '${escapeHtml(a.id)}')" title="Edit Nama / Password">${icon('edit')}</button>
                       ${a.id !== activeAccount?.id ? `
                         <button type="button" class="btn btn-outline btn-xs" onclick="toggleSchoolAccountStatus('${escapeHtml(a.id)}')">${a.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}</button>
                         <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteSchoolManagedAccount('${escapeHtml(a.id)}')" title="Hapus akun">${icon('trash')}</button>
@@ -1068,49 +1140,53 @@ function renderSchoolAdminAccountsCard(accounts) {
   `;
 }
 
-function openSchoolCreateAccountModal(defaultRole = 'guru') {
+function openSchoolCreateAccountModal(defaultRole = 'guru', editAccId = null) {
+  if (!portalDb) loadPortalDb();
+  const existing = editAccId ? (portalDb.accounts || []).find(a => a.id === editAccId) : null;
+  const roleVal = existing ? getAccountPortalRole(existing) : defaultRole;
+
   openModal({
-    title: 'Tambah Akun Sekolah Baru',
+    title: existing ? `Edit Akun — ${existing.teacherName}` : 'Tambah Akun Guru / Kepala Sekolah',
     bodyHtml: `
-      <form id="school-acc-form" class="form-grid" onsubmit="saveSchoolManagedAccount(event)">
+      <form id="school-acc-form" class="form-grid" onsubmit="saveSchoolManagedAccount(event, '${escapeHtml(editAccId || '')}')">
         <div class="form-group">
           <label class="form-label" for="sacc-role">Peran / Portal *</label>
           <select id="sacc-role" class="select">
-            <option value="guru" ${defaultRole === 'guru' ? 'selected' : ''}>Portal Guru (Administrasi &amp; Kelas)</option>
-            <option value="kepsek" ${defaultRole === 'kepsek' ? 'selected' : ''}>Portal Kepala Sekolah (Monitoring &amp; Supervisi)</option>
-            <option value="admin_sekolah" ${defaultRole === 'admin_sekolah' ? 'selected' : ''}>Portal Admin Sekolah</option>
+            <option value="guru" ${roleVal === 'guru' ? 'selected' : ''}>Portal Guru (Login via Link Portal Guru)</option>
+            <option value="kepsek" ${roleVal === 'kepsek' ? 'selected' : ''}>Portal Kepala Sekolah (Monitoring &amp; Supervisi)</option>
+            <option value="admin_sekolah" ${roleVal === 'admin_sekolah' ? 'selected' : ''}>Portal Admin Sekolah</option>
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label" for="sacc-name">Nama Lengkap &amp; Gelar *</label>
-          <input id="sacc-name" class="input" required placeholder="Contoh: Ibu Rina Marlina, S.Pd." />
+          <label class="form-label" for="sacc-name">Nama Guru / Akun (Dipakai untuk Login) *</label>
+          <input id="sacc-name" class="input" required value="${escapeHtml(existing?.teacherName || '')}" placeholder="Contoh: Ibu Rina Marlina, S.Pd." />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sacc-pass">Kata Sandi / Password Login *</label>
+          <input id="sacc-pass" class="input" required value="${escapeHtml(existing?.password || '123456')}" placeholder="Masukkan password guru" />
         </div>
         <div class="form-group">
           <label class="form-label" for="sacc-subject">Mata Pelajaran / Jabatan</label>
-          <input id="sacc-subject" class="input" placeholder="Matematika / IPA / Kepala Sekolah" />
+          <input id="sacc-subject" class="input" value="${escapeHtml(existing?.mainSubject || '')}" placeholder="Matematika / IPA / Kepala Sekolah" />
         </div>
         <div class="form-group">
-          <label class="form-label" for="sacc-phone">No. WhatsApp *</label>
-          <input id="sacc-phone" class="input" required placeholder="0812xxxxxxxx" />
+          <label class="form-label" for="sacc-phone">No. WhatsApp (Opsional — untuk kirim link)</label>
+          <input id="sacc-phone" class="input" value="${escapeHtml(existing?.phone || '')}" placeholder="0812xxxxxxxx" />
         </div>
         <div class="form-group">
-          <label class="form-label" for="sacc-email">Email Login *</label>
-          <input id="sacc-email" type="email" class="input" required placeholder="rina@sekolah.id" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="sacc-pass">Kata Sandi Awal *</label>
-          <input id="sacc-pass" class="input" required value="123456" />
+          <label class="form-label" for="sacc-email">Email (Opsional)</label>
+          <input id="sacc-email" type="email" class="input" value="${escapeHtml(existing?.email || '')}" placeholder="Boleh dikosongkan untuk Guru" />
         </div>
       </form>
     `,
     footerHtml: `
       <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
-      <button type="submit" form="school-acc-form" class="btn btn-primary">Simpan &amp; Aktifkan Akun</button>
+      <button type="submit" form="school-acc-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Simpan & Aktifkan Akun'}</button>
     `
   });
 }
 
-async function saveSchoolManagedAccount(e) {
+async function saveSchoolManagedAccount(e, editAccId = '') {
   e.preventDefault();
   if (!portalDb) loadPortalDb();
 
@@ -1118,8 +1194,55 @@ async function saveSchoolManagedAccount(e) {
   const teacherName = document.getElementById('sacc-name').value.trim();
   const mainSubject = document.getElementById('sacc-subject').value.trim() || (role === 'kepsek' ? 'Kepala Sekolah' : 'Umum');
   const phone = document.getElementById('sacc-phone').value.trim();
-  const email = document.getElementById('sacc-email').value.trim().toLowerCase();
+  const rawEmail = (document.getElementById('sacc-email')?.value || '').trim().toLowerCase();
   const password = document.getElementById('sacc-pass').value;
+
+  if (!teacherName || !password) {
+    showToast('Nama Guru dan Kata Sandi wajib diisi.', 'error');
+    return;
+  }
+
+  // Edit akun yang sudah ada
+  if (editAccId) {
+    const existing = portalDb.accounts.find(a => a.id === editAccId);
+    if (!existing) return;
+    existing.portalRole = role;
+    existing.teacherName = teacherName;
+    existing.mainSubject = mainSubject;
+    existing.phone = phone;
+    if (rawEmail) existing.email = rawEmail;
+    existing.password = password;
+    existing.updatedAt = new Date().toISOString();
+
+    if (typeof isDemoMode === 'function' && isDemoMode()) {
+      const hub = loadSchoolHub();
+      const st = (hub.sampleTeachers || []).find(t => t.id === editAccId);
+      if (st) {
+        st.teacherName = teacherName;
+        st.mainSubject = mainSubject;
+      }
+    } else {
+      savePortalDb(true);
+      if (typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {
+        window.SiAdminCloud.upsertAccount(existing).catch(() => {});
+      }
+    }
+    closeModal();
+    showToast(`Data akun "${teacherName}" berhasil diperbarui.`, 'success');
+    renderCurrentView();
+    return;
+  }
+
+  // Cegah duplikasi Nama Guru yang sama persis di sekolah yang sama
+  const schoolCode = getSchoolCodeForAccount();
+  const duplicateName = getSchoolManagedAccounts().some(a =>
+    getAccountPortalRole(a) === role &&
+    String(a.teacherName || '').trim().toLowerCase() === teacherName.toLowerCase()
+  );
+  if (duplicateName) {
+    showToast(`Nama "${teacherName}" sudah ada di daftar akun sekolah. Gunakan nama yang berbeda.`, 'error');
+    return;
+  }
 
   if (role === 'guru') {
     const currentTeachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru').length;
@@ -1130,8 +1253,11 @@ async function saveSchoolManagedAccount(e) {
     }
   }
 
-  if (portalDb.accounts.some(a => a.email && a.email.toLowerCase() === email)) {
-    showToast('Email tersebut sudah terdaftar. Gunakan email lain.', 'error');
+  const slug = teacherName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 24) || 'guru';
+  const email = rawEmail || `${slug}.${Math.floor(100 + Math.random() * 900)}@sekolah.local`;
+
+  if (rawEmail && portalDb.accounts.some(a => a.email && a.email.toLowerCase() === rawEmail)) {
+    showToast('Email tersebut sudah terdaftar. Kosongkan atau gunakan email lain.', 'error');
     return;
   }
 
@@ -1141,7 +1267,7 @@ async function saveSchoolManagedAccount(e) {
   const newAcc = {
     id: generateId('acc'),
     orderCode: `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`,
-    schoolCode: getSchoolCodeForAccount(),
+    schoolCode,
     isSchoolLicense: true,
     portalRole: role,
     teacherQuota: getSchoolQuotaLimit(),
@@ -1156,6 +1282,7 @@ async function saveSchoolManagedAccount(e) {
     packageName: activeAccount?.packageName || 'Paket Sekolah',
     packagePrice: activeAccount?.packagePrice || '',
     status: 'Aktif',
+    isDemo: Boolean(typeof isDemoMode === 'function' && isDemoMode()),
     activatedAt: activeAccount?.activatedAt || nowIso,
     expiresAt: activeAccount?.expiresAt || '',
     includeDemoData: false,
@@ -1192,7 +1319,7 @@ async function saveSchoolManagedAccount(e) {
   }
 
   closeModal();
-  showToast(`Akun ${role === 'kepsek' ? 'Kepala Sekolah' : (role === 'admin_sekolah' ? 'Admin Sekolah' : 'Guru')} "${teacherName}" berhasil ditambahkan!`, 'success');
+  showToast(`Akun "${teacherName}" dibuat! Guru kini bisa login melalui Link Portal Guru memakai Nama & Password tersebut.`, 'success');
   renderCurrentView();
 }
 
@@ -1232,15 +1359,18 @@ function deleteSchoolManagedAccount(accId) {
 function sendSchoolAccountWa(accId) {
   if (!portalDb) loadPortalDb();
   const acc = portalDb.accounts.find(a => a.id === accId);
-  if (!acc || !acc.phone) {
-    showToast('Nomor WhatsApp akun belum diisi.', 'warning');
-    return;
+  if (!acc) return;
+  const role = getAccountPortalRole(acc);
+  const teacherLink = getSchoolTeacherPortalUrl(getSchoolCodeForAccount(acc));
+  const msg = role === 'guru'
+    ? `Assalamu'alaikum / Halo *${acc.teacherName}*,\n\nAkun *Portal Guru* Anda di *${acc.schoolName}* sudah dibuatkan oleh Admin Sekolah:\n• Link Portal Guru:\n${teacherLink}\n• Nama Guru: *${acc.teacherName}*\n• Password: *${acc.password}*\n\nSilakan buka link di atas lalu login menggunakan Nama Guru dan Password persis seperti di atas. Terima kasih.`
+    : `Assalamu'alaikum / Halo *${acc.teacherName}*,\n\nAkun *${role === 'kepsek' ? 'Portal Kepala Sekolah' : 'Portal Admin Sekolah'}* Anda di *${acc.schoolName}* sudah aktif:\n• Email / Kode Akses: *${acc.email}* / *${acc.orderCode}*\n• Password: *${acc.password}*\n\nSilakan masuk melalui menu Masuk di website aplikasi. Terima kasih.`;
+
+  if (acc.phone) {
+    window.open(buildWaLink(acc.phone, msg), '_blank', 'noopener,noreferrer');
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   }
-  const roleLabel = getAccountPortalRole(acc) === 'kepsek'
-    ? 'Portal Kepala Sekolah'
-    : (getAccountPortalRole(acc) === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
-  const msg = `Assalamu'alaikum / Halo *${acc.teacherName}*,\n\nAkun *${roleLabel}* Anda di *Aplikasi Administrasi Guru* (${acc.schoolName}) sudah aktif:\n• Email / Kode Akses: *${acc.email}* atau *${acc.orderCode}*\n• Kata Sandi: *${acc.password}*\n\nSilakan masuk melalui menu Masuk di website aplikasi. Terima kasih.`;
-  window.open(buildWaLink(acc.phone, msg), '_blank', 'noopener,noreferrer');
 }
 
 function renderSchoolAdminBackupView() {
@@ -1312,37 +1442,34 @@ function exportSchoolSummaryToExcel() {
   showToast('File Excel rekap sekolah berhasil diunduh!', 'success');
 }
 
-/* Switch cepat antar 3 Portal Paket Sekolah (untuk Demo Sekolah & Pemilik Lisensi Semua Paket Sekolah) */
+/* Switch cepat khusus 2 Portal di Paket Sekolah (Kepala Sekolah & Admin Sekolah — Portal Guru diakses lewat Link Khusus di Portal Admin) */
 function switchSchoolPortalRole(targetRole) {
   if (!activeAccount) return;
+  if (targetRole !== 'kepsek' && targetRole !== 'admin_sekolah') return;
   if (!portalDb) loadPortalDb();
 
-  // Jika Demo Paket Sekolah -> pindah ke akun demo peran target
   if (String(activeAccount.id || '').startsWith('acc_school_demo_')) {
     const roleToId = {
       kepsek: 'acc_school_demo_kepsek',
-      admin_sekolah: 'acc_school_demo_admin',
-      guru: 'acc_school_demo_guru1'
+      admin_sekolah: 'acc_school_demo_admin'
     };
     const targetAcc = portalDb.accounts.find(a => a.id === roleToId[targetRole]);
     if (targetAcc) {
       enterAppWithAccount(targetAcc);
-      const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
-      showToast(`Beralih ke ${lbl} (Demo Paket Sekolah).`, 'info');
+      const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : 'Portal Admin Sekolah';
+      showToast(`Beralih ke ${lbl} (Paket Sekolah).`, 'info');
     }
     return;
   }
 
-  // Untuk akun pemilik lisensi Paket Sekolah berbayar (Sekolah Kecil / Menengah / Besar — Semester maupun Tahunan)
   if (!isSchoolLicenseAccount(activeAccount)) return;
   window.activeSchoolPreviewRole = targetRole;
   const switchedAcc = { ...activeAccount, activeViewRole: targetRole };
   activeAccount = switchedAcc;
   if (typeof applyRoleBasedShellUI === 'function') applyRoleBasedShellUI(switchedAcc);
-  const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : (targetRole === 'admin_sekolah' ? 'Portal Admin Sekolah' : 'Portal Guru');
+  const lbl = targetRole === 'kepsek' ? 'Portal Kepala Sekolah' : 'Portal Admin Sekolah';
   if (targetRole === 'kepsek') navigateTo('kepsek-dashboard');
-  else if (targetRole === 'admin_sekolah') navigateTo('sadmin-dashboard');
-  else navigateTo('dashboard');
+  else navigateTo('sadmin-dashboard');
   showToast(`Beralih ke ${lbl}.`, 'info');
 }
 

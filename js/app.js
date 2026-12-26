@@ -53,10 +53,9 @@ function applyRoleBasedShellUI(account = activeAccount) {
   if (kepsekPrintTop) kepsekPrintTop.classList.toggle('hidden', role !== 'kepsek');
   if (sadminAddTop) sadminAddTop.classList.toggle('hidden', role !== 'admin_sekolah');
 
-  // Switcher cepat 3 portal (tampil untuk Demo Paket Sekolah & pemegang lisensi Paket Sekolah Kecil/Menengah/Besar ber-peran Admin/Kepsek; TIDAK tampil untuk Paket Guru Individu)
+  // Switcher khusus 2 Portal di Paket Sekolah (Hanya Kepsek & Admin — Portal Guru dibuka via Link Khusus di Portal Admin)
   const switcher = document.getElementById('sidebar-role-switcher');
   if (switcher) {
-    const isDemoSchool = Boolean(account && String(account.id || '').startsWith('acc_school_demo_'));
     const baseRole = account?.portalRole || (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account) ? 'admin_sekolah' : 'guru');
     const isSchoolManager = Boolean(
       typeof isSchoolLicenseAccount === 'function' &&
@@ -64,14 +63,13 @@ function applyRoleBasedShellUI(account = activeAccount) {
       (baseRole === 'admin_sekolah' || baseRole === 'kepsek')
     );
 
-    if (isDemoSchool || isSchoolManager) {
+    if (isSchoolManager) {
       switcher.classList.remove('hidden');
       switcher.innerHTML = `
-        <div class="role-switcher-label">${isDemoSchool ? 'Coba 3 Portal Paket Sekolah:' : 'Portal Paket Sekolah:'}</div>
-        <div class="role-switcher-pills">
+        <div class="role-switcher-label">Portal Paket Sekolah:</div>
+        <div class="role-switcher-pills cols-2">
           <button type="button" class="role-sw-btn ${role === 'kepsek' ? 'active' : ''}" onclick="switchSchoolPortalRole('kepsek')">Kepsek</button>
           <button type="button" class="role-sw-btn ${role === 'admin_sekolah' ? 'active' : ''}" onclick="switchSchoolPortalRole('admin_sekolah')">Admin</button>
-          <button type="button" class="role-sw-btn ${role === 'guru' ? 'active' : ''}" onclick="switchSchoolPortalRole('guru')">Guru</button>
         </div>
       `;
     } else {
@@ -246,11 +244,28 @@ document.addEventListener('DOMContentLoaded', () => {
   loadPortalConfig();
   loadPortalDb();
   hydrateStaticIcons();
-  const sessionAcc = getActiveSessionAccount();
-  if (sessionAcc) {
-    enterAppWithAccount(sessionAcc);
+
+  // Cek apakah guru membuka Link Khusus Portal Guru Sekolah (?portal=guru-sekolah&school=...)
+  const urlParams = typeof URLSearchParams !== 'undefined' && window.location?.search
+    ? new URLSearchParams(window.location.search)
+    : null;
+  const linkPortal = urlParams ? urlParams.get('portal') : '';
+  const linkSchool = urlParams ? urlParams.get('school') : '';
+
+  if (linkPortal === 'guru-sekolah' && linkSchool && typeof openDedicatedSchoolTeacherLogin === 'function') {
+    const sessionAcc = getActiveSessionAccount();
+    if (sessionAcc && getAccountPortalRole(sessionAcc) === 'guru' && getSchoolCodeForAccount(sessionAcc) === linkSchool) {
+      enterAppWithAccount(sessionAcc);
+    } else {
+      openDedicatedSchoolTeacherLogin(linkSchool);
+    }
   } else {
-    showPortalView('beranda');
+    const sessionAcc = getActiveSessionAccount();
+    if (sessionAcc) {
+      enterAppWithAccount(sessionAcc);
+    } else {
+      showPortalView('beranda');
+    }
   }
   if (typeof syncThemeToggleButtons === 'function') syncThemeToggleButtons();
   if (typeof syncPortalFromCloud === 'function' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured()) {

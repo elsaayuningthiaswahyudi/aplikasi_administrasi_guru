@@ -57,6 +57,56 @@ function renderCurrentView() {
   updateSidebarSummary();
 }
 
+function updateSubscriptionTopBanner() {
+  const banner = document.getElementById('subscription-top-banner');
+  if (!banner) return;
+
+  const sub = typeof getAccountSubscriptionStatus === 'function' && activeAccount
+    ? getAccountSubscriptionStatus(activeAccount)
+    : null;
+
+  if (!sub || sub.isDemo || !sub.isActive || !sub.expiresDateISO) {
+    banner.className = 'subscription-top-banner hidden';
+    banner.innerHTML = '';
+    return;
+  }
+
+  const expDateFull = typeof formatDateID === 'function' ? formatDateID(sub.expiresDateISO) : sub.expiresDateISO;
+  const orderCode = escapeHtml(activeAccount?.orderCode || '');
+  const pkgName = escapeHtml(sub.packageName || 'Paket Guru');
+
+  let tone = 'active';
+  let badgeLabel = 'MASA AKTIF LANGGANAN';
+  let messageHtml = `<strong>${pkgName}</strong> aktif sampai <strong>${escapeHtml(expDateFull)}</strong> <span class="sub-days-chip">Sisa ${sub.remainingDays} hari</span>`;
+  let btnLabel = 'Perpanjang / Bayar';
+  let btnClass = 'btn btn-outline btn-xs';
+
+  if (sub.remainingDays <= 1) {
+    tone = 'urgent';
+    badgeLabel = 'PERINGATAN PEMBAYARAN';
+    messageHtml = `Batas langganan <strong>${pkgName}</strong> berakhir <strong>hari ini (${escapeHtml(expDateFull)})</strong>! Segera lakukan pembayaran agar akun tidak nonaktif otomatis.`;
+    btnLabel = 'Bayar & Perpanjang Sekarang';
+    btnClass = 'btn btn-wa btn-xs';
+  } else if (sub.isExpiringSoon) {
+    tone = 'warning';
+    badgeLabel = 'PERINGATAN PEMBAYARAN';
+    messageHtml = `Batas langganan <strong>${pkgName}</strong> berlaku sampai <strong>${escapeHtml(expDateFull)}</strong> (<strong>sisa ${sub.remainingDays} hari lagi</strong>). Segera perpanjang sebelum akun otomatis nonaktif.`;
+    btnLabel = 'Perpanjang Sekarang';
+    btnClass = 'btn btn-wa btn-xs';
+  }
+
+  banner.className = `subscription-top-banner ${tone}`;
+  banner.innerHTML = `
+    <div class="sub-top-left">
+      <span class="sub-top-badge">${badgeLabel}</span>
+      <span class="sub-top-msg">${messageHtml}</span>
+    </div>
+    <button type="button" class="${btnClass}" onclick="renewAccountViaWa('${orderCode}')">
+      ${icon('wa')} ${btnLabel}
+    </button>
+  `;
+}
+
 function updateSidebarSummary() {
   const p = appState.profile;
   const card = document.getElementById('sidebar-profile-card');
@@ -94,6 +144,7 @@ function updateSidebarSummary() {
       ${licensePillHtml}
     `;
   }
+  updateSubscriptionTopBanner();
   const badge = document.getElementById('badge-students');
   if (badge) badge.textContent = String(appState.students.length);
   const matBadge = document.getElementById('badge-materials');

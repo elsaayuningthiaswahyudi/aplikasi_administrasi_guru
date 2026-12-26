@@ -46,27 +46,9 @@ function renderDashboardView() {
 
   const pendingTasks = appState.adminChecklist.filter(c => !c.done).slice(0, 4);
   const teacherInitials = typeof getTeacherInitials === 'function' ? getTeacherInitials(p.teacherName) : 'GR';
-  const subInfo = typeof getAccountSubscriptionStatus === 'function' && activeAccount
-    ? getAccountSubscriptionStatus(activeAccount)
-    : null;
-
-  const expiryBannerHtml = (subInfo && !subInfo.isDemo && subInfo.isExpiringSoon) ? `
-    <div class="license-expiry-banner">
-      <div>
-        <strong>Masa Aktif Paket Hampir Habis (${subInfo.remainingDays} hari lagi)</strong>
-        <div style="font-size:12.5px;margin-top:2px;">
-          Paket <strong>${escapeHtml(subInfo.packageName)}</strong> berlaku hingga <strong>${formatDateID(subInfo.expiresDateISO)}</strong>. Setelah masa aktif berakhir, akun akan otomatis dinonaktifkan hingga diperpanjang.
-        </div>
-      </div>
-      <button type="button" class="btn btn-wa btn-sm" onclick="renewAccountViaWa('${escapeHtml(activeAccount?.orderCode || '')}')">
-        ${icon('wa')} Perpanjang Paket Sekarang
-      </button>
-    </div>
-  ` : '';
 
   return `
     <div class="stack">
-      ${expiryBannerHtml}
       <!-- Hero Banner -->
       <div class="hero-banner">
         <div class="hero-banner-identity">

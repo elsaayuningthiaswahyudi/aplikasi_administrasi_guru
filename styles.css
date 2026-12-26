@@ -296,6 +296,119 @@ button, input, select, textarea {
   color: #fde68a;
 }
 
+/* Banner Status & Peringatan Batas Langganan di Header Atas */
+.subscription-top-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 26px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.subscription-top-banner.hidden {
+  display: none !important;
+}
+
+.subscription-top-banner.active {
+  background: linear-gradient(90deg, rgba(15, 118, 110, 0.08), rgba(20, 184, 166, 0.05));
+  border-bottom-color: rgba(15, 118, 110, 0.2);
+  color: var(--text);
+}
+
+.subscription-top-banner.warning {
+  background: linear-gradient(90deg, #fef3c7, #fffbeb);
+  border-bottom-color: #fcd34d;
+  color: #78350f;
+}
+
+.subscription-top-banner.urgent {
+  background: linear-gradient(90deg, #fee2e2, #fff1f2);
+  border-bottom-color: #fca5a5;
+  color: #991b1b;
+}
+
+[data-theme="dark"] .subscription-top-banner.active {
+  background: rgba(15, 118, 110, 0.18);
+  border-bottom-color: rgba(45, 212, 191, 0.25);
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .subscription-top-banner.warning {
+  background: rgba(245, 158, 11, 0.18);
+  border-bottom-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+[data-theme="dark"] .subscription-top-banner.urgent {
+  background: rgba(239, 68, 68, 0.2);
+  border-bottom-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+.sub-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 240px;
+}
+
+.sub-top-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.subscription-top-banner.active .sub-top-badge {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.subscription-top-banner.warning .sub-top-badge {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.subscription-top-banner.urgent .sub-top-badge {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sub-top-msg {
+  line-height: 1.45;
+}
+
+.sub-days-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+[data-theme="dark"] .sub-days-chip {
+  background: rgba(45, 212, 191, 0.2);
+  color: #5eead4;
+}
+
+@media (max-width: 720px) {
+  .subscription-top-banner {
+    padding: 9px 14px;
+  }
+}
+
 .sidebar-nav {
   flex: 1;
   overflow-y: auto;

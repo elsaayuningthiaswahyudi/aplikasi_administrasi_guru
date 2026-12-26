@@ -98,7 +98,7 @@ let memoryAiClientConfig = {
 
 window.aiMaterialsState = {
   prompt: '',
-  mode: 'auto', // 'auto' | 'document' | 'doc_image' | 'image'
+  mode: 'auto',
   sheetTheme: 'science-blue',
   aspectRatio: '16:9',
   category: '',
@@ -107,15 +107,13 @@ window.aiMaterialsState = {
   duration: '2 x 40 Menit (1 Pertemuan)',
   style: 'Otomatis',
   followUp: '',
+  chatMessages: [], // [{ role: 'user', text: '...' }]
+  pendingPromptImage: null, // { id, caption, url, engine }
   isGenerating: false,
   regeneratingImgId: null,
   editMode: false,
   showSettings: false,
   showAdvancedParams: false,
-  showGeminiImport: false,
-  geminiImportText: '',
-  geminiImportImages: [], // [{ id, caption, url, engine }]
-  lastCopiedGeminiPrompt: '',
   generatedTitle: '',
   generatedContent: '',
   generatedImages: [], // [{ id, caption, prompt, url, engine, fallbackSvg }]
@@ -230,8 +228,8 @@ function getAiConnectionBadgeInfo() {
    ============================================================================ */
 function detectPromptIntent(prompt, selectedMode) {
   const text = String(prompt || '').toLowerCase();
-  const asksImage = /\b(gambar|bergambar|ilustrasi|poster|infografis|komik|kartun|sketsa|gambarlah|gambarkan|lukiskan|visual|foto|mewarnai|diagram gambar|flashcard bergambar|masukkan gambar|tambah gambar|sisipkan gambar|image|illustration)\b/i.test(text);
-  const asksDoc = /\b(lkpd|lembar kerja|modul ajar|rpp|atp|silabus|prota|promes|kisi|soal|evaluasi|ulangan|ujian|slide|presentasi|rubrik|asesmen|materi|skenario|rencana pembelajaran|bab)\b/i.test(text);
+  const asksImage = /\b(gambar|bergambar|ilustrasi|poster|infografis|komik|kartun|sketsa|lukis|visual|foto|mewarnai|diagram|flashcard|image|illustration)/i.test(text);
+  const asksDoc = /\b(lkpd|lembar kerja|modul ajar|rpp|atp|silabus|prota|promes|kisi|soal|evaluasi|ulangan|ujian|slide|presentasi|rubrik|asesmen|materi|skenario|rencana pembelajaran|bab)/i.test(text);
 
   if (selectedMode === 'image') return { mode: 'image', wantDoc: false, wantImage: true };
   if (selectedMode === 'doc_image') return { mode: 'doc_image', wantDoc: true, wantImage: true };
@@ -243,8 +241,30 @@ function detectPromptIntent(prompt, selectedMode) {
 }
 
 /* ============================================================================
-   RENDER STUDIO ASISTEN AI PERANGKAT AJAR
+   RENDER STUDIO ASISTEN AI PERANGKAT AJAR (1 TEMPAT PROMPT SEPERTI GEMINI WEB)
    ============================================================================ */
+function startNewAiChat() {
+  const st = window.aiMaterialsState;
+  st.prompt = '';
+  st.followUp = '';
+  st.chatMessages = [];
+  st.pendingPromptImage = null;
+  st.generatedTitle = '';
+  st.generatedContent = '';
+  st.generatedImages = [];
+  st.generatedMeta = null;
+  st.editMode = false;
+  st.isGenerating = false;
+  renderCurrentView();
+  setTimeout(() => document.getElementById('ai-prompt-input')?.focus(), 40);
+}
+
+function getShortTeacherGreetingName() {
+  const raw = (appState?.profile?.teacherName || '').trim();
+  if (!raw) return 'Bapak/Ibu Guru';
+  return raw.split(',')[0].trim();
+}
+
 function renderAiMaterialsTab() {
   const st = window.aiMaterialsState;
   const p = appState.profile || {};
@@ -264,176 +284,171 @@ function renderAiMaterialsTab() {
 
   const connInfo = getAiConnectionBadgeInfo();
   const cfg = getAiClientConfig();
-
-  const modeOptions = [
-    { key: 'auto', label: 'Otomatis (Sesuai Prompt)' },
-    { key: 'doc_image', label: 'Dokumen + Gambar di Dalam File' },
-    { key: 'document', label: 'Dokumen Saja' },
-    { key: 'image', label: 'Gambar / Poster Edukasi' }
-  ];
+  const hasConversation = Boolean(st.generatedContent || st.generatedImages.length > 0 || (st.chatMessages && st.chatMessages.length > 0) || st.isGenerating);
 
   return `
-    <div class="stack">
-      <!-- Header Studio AI -->
-      <div class="ai-hero-banner">
-        <div class="ai-hero-main">
-          <div class="ai-hero-icon">${ICONS.sparkles}</div>
+    <div class="ai-gemini-shell">
+      <!-- Bar Atas Ringkas (Seperti Header Gemini Web) -->
+      <div class="ai-gemini-topbar">
+        <div class="row" style="gap:10px;">
+          <div class="ai-gemini-brand-dot">${ICONS.sparkles}</div>
           <div>
-            <div class="row" style="gap:8px;margin-bottom:4px;">
-              <h3 class="ai-hero-title">Studio AI Perangkat Ajar &amp; LKPD Visual</h3>
+            <div class="row" style="gap:8px;">
+              <strong style="font-size:15.5px;color:var(--text);">Asisten AI Perangkat Ajar</strong>
               <span class="ai-status-pill ${connInfo.tone}">${escapeHtml(connInfo.text)}</span>
             </div>
-            <p class="ai-hero-desc">
-              Cukup tulis prompt Anda — AI menyusun <strong>LKPD bergambar modern, Modul Ajar, RPP, Slide Presentasi, hingga Soal HOTS</strong> dalam tata letak lembar kerja yang menarik, lengkap dengan <strong>gambar ilustrasi yang tertanam langsung di dalam file</strong> (siap cetak A4 &amp; unduh Word).
-            </p>
           </div>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="window.aiMaterialsState.showSettings = !window.aiMaterialsState.showSettings; renderCurrentView();">
-          ${icon('edit')} ${st.showSettings ? 'Tutup Pengaturan' : 'Pengaturan AI'}
-        </button>
+        <div class="row" style="gap:8px;">
+          ${hasConversation ? `
+            <button type="button" class="btn btn-outline btn-xs" onclick="startNewAiChat()">
+              ${icon('plus')} Chat Baru
+            </button>
+          ` : ''}
+          <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.showSettings = !window.aiMaterialsState.showSettings; renderCurrentView();">
+            ${icon('edit')} ${st.showSettings ? 'Tutup Pengaturan' : 'Pengaturan AI'}
+          </button>
+        </div>
       </div>
 
       ${st.showSettings ? renderAiSettingsPanel(cfg) : ''}
 
-      <!-- Composer Prompt Utama -->
-      <div class="card ai-composer-card">
-        <div class="card-body">
-          <div class="ai-composer-top">
-            <div class="ai-mode-bar" role="group" aria-label="Mode hasil AI">
-              ${modeOptions.map(opt => `
-                <button
-                  type="button"
-                  class="ai-mode-pill ${st.mode === opt.key ? 'active' : ''}"
-                  onclick="window.aiMaterialsState.mode='${opt.key}'; renderCurrentView();"
-                >${escapeHtml(opt.label)}</button>
+      <!-- Area Percakapan & Hasil (1 Ruang Utama) -->
+      <div class="ai-gemini-canvas">
+        ${!hasConversation ? `
+          <div class="ai-gemini-welcome">
+            <div class="ai-gemini-welcome-icon">${ICONS.sparkles}</div>
+            <h2 class="ai-gemini-welcome-title">Halo, ${escapeHtml(getShortTeacherGreetingName())}</h2>
+            <p class="ai-gemini-welcome-sub">
+              Mau buat perangkat ajar apa hari ini? Cukup ketik permintaan Anda di kotak bawah — otomatis menyusun <strong>LKPD bergambar, Modul Ajar, RPP, Slide, hingga Soal HOTS</strong> siap cetak A4 &amp; Word.
+            </p>
+            <div class="ai-gemini-suggestions">
+              ${AI_PROMPT_PRESETS.map((preset, idx) => `
+                <button type="button" class="ai-suggestion-card" onclick="applyAiPromptPreset(${idx})">
+                  <span class="ai-suggestion-title">${escapeHtml(preset.label)}</span>
+                  <span class="ai-suggestion-desc">Klik untuk mengisi prompt contoh</span>
+                </button>
               `).join('')}
+            </div>
+          </div>
+        ` : `
+          <div class="ai-gemini-thread">
+            <!-- Riwayat Chat Prompt Guru -->
+            ${(st.chatMessages || []).map(msg => `
+              <div class="ai-chat-user-row">
+                <div class="ai-chat-user-bubble">${escapeHtml(msg.text)}</div>
+              </div>
+            `).join('')}
+
+            ${st.isGenerating ? `
+              <div class="ai-chat-ai-row">
+                <div class="ai-chat-avatar">${ICONS.sparkles}</div>
+                <div class="ai-chat-loading-box">
+                  <div class="ai-spinner" style="width:24px;height:24px;border-width:3px;margin:0;"></div>
+                  <div>
+                    <div style="font-weight:700;font-size:13.5px;color:var(--text);">Gemini sedang menyusun perangkat ajar &amp; ilustrasi Anda...</div>
+                    <div class="text-muted" style="font-size:12px;">Mohon tunggu beberapa detik, hasil akan tampil dalam format lembar visual siap pakai.</div>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            ${(st.generatedContent || st.generatedImages.length > 0) && !st.isGenerating ? renderAiResultCard(st) : ''}
+          </div>
+        `}
+      </div>
+
+      <!-- SATU Kotak Prompt Utama Bergaya Gemini Web -->
+      <div class="ai-gemini-dock" onpaste="handleSinglePromptImagePaste(event)">
+        ${st.showAdvancedParams ? `
+          <div class="ai-params-drawer" style="margin-bottom:10px;">
+            <div class="ai-params-grid">
+              <div class="form-group">
+                <label class="form-label" for="ai-param-cat">Kategori Arsip</label>
+                <select id="ai-param-cat" class="select select-sm" onchange="window.aiMaterialsState.category = this.value">
+                  ${cats.map(c => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-param-subj">Mata Pelajaran</label>
+                <input id="ai-param-subj" class="input input-sm" value="${escapeHtml(st.subject)}" placeholder="Otomatis dari prompt" oninput="window.aiMaterialsState.subject = this.value" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-param-class">Jenjang / Kelas</label>
+                <input id="ai-param-class" class="input input-sm" value="${escapeHtml(st.className)}" placeholder="Otomatis dari prompt" oninput="window.aiMaterialsState.className = this.value" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-param-duration">Alokasi Waktu</label>
+                <input id="ai-param-duration" class="input input-sm" value="${escapeHtml(st.duration)}" placeholder="2 x 40 Menit" oninput="window.aiMaterialsState.duration = this.value" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-param-style">Model Belajar</label>
+                <select id="ai-param-style" class="select select-sm" onchange="window.aiMaterialsState.style = this.value">
+                  ${[
+                    'Otomatis',
+                    'Deep Learning (Berkesadaran, Bermakna, Menggembirakan)',
+                    'Problem Based Learning (PBL)',
+                    'Project Based Learning (PjBL)',
+                    'Discovery / Inquiry Learning',
+                    'Pembelajaran Berdiferensiasi',
+                    'Gamifikasi & Interaktif'
+                  ].map(opt => `<option value="${escapeHtml(opt)}" ${st.style === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${hasConversation && !st.isGenerating ? `
+          <div class="ai-quick-refine-strip">
+            ${AI_FOLLOWUP_CHIPS.slice(0, 4).map((chip, idx) => `
+              <button type="button" class="quick-fill-chip" onclick="sendQuickRefinePrompt(${idx})">${escapeHtml(chip)}</button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        ${st.pendingPromptImage ? `
+          <div class="ai-pending-img-pill">
+            <img src="${escapeHtml(st.pendingPromptImage.url)}" alt="Lampiran" />
+            <span>Gambar terlampir: <strong>${escapeHtml(st.pendingPromptImage.caption)}</strong></span>
+            <button type="button" class="btn btn-danger-soft btn-xs" onclick="window.aiMaterialsState.pendingPromptImage=null; renderCurrentView();" title="Hapus lampiran">&times;</button>
+          </div>
+        ` : ''}
+
+        <div class="ai-gemini-input-box">
+          <textarea
+            id="ai-prompt-input"
+            class="ai-gemini-textarea"
+            rows="2"
+            placeholder="${hasConversation
+              ? 'Tulis lanjutan untuk menyempurnakan hasil di atas... (Enter untuk kirim, Shift+Enter baris baru)'
+              : 'Minta buatkan LKPD bergambar, Modul Ajar, RPP, Slide, atau Soal... (Enter untuk kirim)'}"
+            oninput="window.aiMaterialsState.prompt = this.value; autoResizeAiTextarea(this);"
+            onkeydown="if(event.key === 'Enter' && !event.shiftKey){ event.preventDefault(); submitSingleAiPrompt(); }"
+          >${escapeHtml(st.prompt)}</textarea>
+
+          <div class="ai-gemini-input-footer">
+            <div class="row" style="gap:6px;">
+              <button type="button" class="ai-dock-tool-btn" onclick="document.getElementById('ai-prompt-img-upload').click()" title="Lampirkan gambar untuk dimasukkan ke file">
+                ${icon('upload')} <span>Gambar</span>
+              </button>
+              <input id="ai-prompt-img-upload" type="file" accept="image/*" style="display:none;" onchange="handleSinglePromptImagePick(event)" />
+              <button type="button" class="ai-dock-tool-btn ${st.showAdvancedParams ? 'active' : ''}" onclick="window.aiMaterialsState.showAdvancedParams = !window.aiMaterialsState.showAdvancedParams; renderCurrentView();" title="Atur detail mapel, kelas, & alokasi waktu">
+                <span>${escapeHtml(st.subject || 'Mapel')} • ${escapeHtml(st.className || 'Kelas')}</span>
+              </button>
             </div>
 
             <button
               type="button"
-              class="btn btn-outline btn-xs"
-              onclick="window.aiMaterialsState.showAdvancedParams = !window.aiMaterialsState.showAdvancedParams; renderCurrentView();"
+              class="btn btn-primary ai-gemini-send-btn"
+              ${st.isGenerating ? 'disabled' : ''}
+              onclick="submitSingleAiPrompt()"
             >
-              ${st.showAdvancedParams ? 'Sembunyikan Detail Kelas' : `Detail: ${escapeHtml(st.subject)} • ${escapeHtml(st.className || 'Semua Kelas')}`}
+              ${icon('sparkles')} <span>${st.isGenerating ? 'Memproses...' : 'Kirim'}</span>
             </button>
-          </div>
-
-          <div class="ai-prompt-wrap">
-            <textarea
-              id="ai-prompt-input"
-              class="textarea ai-prompt-box"
-              rows="4"
-              placeholder="Ketik permintaan Anda di sini... Contoh:&#10;• Buatkan LKPD IPA Kelas VII Bab 1 Hakikat Ilmu Sains dan Metode Ilmiah yang menarik, masukkan gambar alat laboratorium & metode ilmiah di dalamnya&#10;• Buatkan Modul Ajar Matematika Kelas 5 SD tentang Pecahan dilengkapi gambar ilustrasi dan 5 soal PG A-D&#10;• Buatkan poster edukasi tentang Siklus Air yang cerah untuk dipajang di kelas"
-              oninput="window.aiMaterialsState.prompt = this.value"
-              onkeydown="if((event.metaKey || event.ctrlKey) && event.key === 'Enter'){ event.preventDefault(); runAiMaterialGenerator(false); }"
-            >${escapeHtml(st.prompt)}</textarea>
-          </div>
-
-          <div class="ai-presets-wrap">
-            <span class="ai-presets-label">Contoh cepat:</span>
-            ${AI_PROMPT_PRESETS.map((preset, idx) => `
-              <button type="button" class="quick-fill-chip" onclick="applyAiPromptPreset(${idx})">
-                ${escapeHtml(preset.label)}
-              </button>
-            `).join('')}
-          </div>
-
-          ${st.showAdvancedParams ? `
-            <div class="ai-params-drawer">
-              <div class="ai-params-grid">
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-cat">Kategori Arsip</label>
-                  <select id="ai-param-cat" class="select select-sm" onchange="window.aiMaterialsState.category = this.value">
-                    ${cats.map(c => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-subj">Mata Pelajaran</label>
-                  <input id="ai-param-subj" class="input input-sm" value="${escapeHtml(st.subject)}" placeholder="IPA, Matematika, Bahasa Indonesia..." oninput="window.aiMaterialsState.subject = this.value" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-class">Jenjang / Kelas / Fase</label>
-                  <input id="ai-param-class" class="input input-sm" value="${escapeHtml(st.className)}" placeholder="Kelas VII SMP, Kelas 5 SD..." oninput="window.aiMaterialsState.className = this.value" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-duration">Alokasi Waktu</label>
-                  <input id="ai-param-duration" class="input input-sm" value="${escapeHtml(st.duration)}" placeholder="2 x 40 Menit / 4 JP..." oninput="window.aiMaterialsState.duration = this.value" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-style">Model Belajar</label>
-                  <select id="ai-param-style" class="select select-sm" onchange="window.aiMaterialsState.style = this.value">
-                    ${[
-                      'Otomatis',
-                      'Deep Learning (Berkesadaran, Bermakna, Menggembirakan)',
-                      'Problem Based Learning (PBL)',
-                      'Project Based Learning (PjBL)',
-                      'Discovery / Inquiry Learning',
-                      'Pembelajaran Berdiferensiasi',
-                      'Gamifikasi & Interaktif'
-                    ].map(opt => `<option value="${escapeHtml(opt)}" ${st.style === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="ai-param-ratio">Rasio Gambar AI</label>
-                  <select id="ai-param-ratio" class="select select-sm" onchange="window.aiMaterialsState.aspectRatio = this.value">
-                    <option value="16:9" ${st.aspectRatio === '16:9' ? 'selected' : ''}>Lanskap 16:9 (Lembar / Slide)</option>
-                    <option value="1:1" ${st.aspectRatio === '1:1' ? 'selected' : ''}>Persegi 1:1 (Ilustrasi / Poster)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          ` : ''}
-
-          <div class="ai-action-row">
-            <span class="form-hint">
-              Pakai <strong>Gemini Web (gemini.google.com/app)</strong> dengan akun Google Anda sendiri tanpa kuota API aplikasi, atau klik <strong>Buat Langsung di Sini</strong>.
-            </span>
-            <div class="row" style="gap:8px;flex-wrap:wrap;">
-              ${st.prompt ? `
-                <button type="button" class="btn btn-outline btn-sm" ${st.isGenerating ? 'disabled' : ''} onclick="window.aiMaterialsState.prompt=''; renderCurrentView();">
-                  Bersihkan
-                </button>
-              ` : ''}
-              <button type="button" class="btn btn-outline btn-sm" onclick="window.aiMaterialsState.showGeminiImport = !window.aiMaterialsState.showGeminiImport; renderCurrentView();">
-                ${icon('upload')} ${st.showGeminiImport ? 'Tutup Panel Impor' : 'Tempel Hasil Gemini'}
-              </button>
-              <button type="button" class="btn btn-gemini btn-sm" onclick="openPromptInGeminiWeb()">
-                ${icon('sparkles')} Buka &amp; Prompt di Gemini Web
-              </button>
-              <button type="button" class="btn btn-primary btn-sm" ${st.isGenerating ? 'disabled' : ''} onclick="runAiMaterialGenerator(false)">
-                ${icon('sparkles')} ${st.isGenerating ? 'Sedang Mendesain...' : 'Buat Langsung di Sini'}
-              </button>
-            </div>
           </div>
         </div>
       </div>
-
-      ${st.showGeminiImport ? renderGeminiWebImportPanel(st) : ''}
-
-      ${st.history.length > 1 && !st.isGenerating ? `
-        <div class="ai-history-bar">
-          <span class="ai-presets-label">Riwayat sesi:</span>
-          ${st.history.map((h, idx) => `
-            <button
-              type="button"
-              class="quick-fill-chip ${h.title === st.generatedTitle && h.content === st.generatedContent ? 'active' : ''}"
-              onclick="loadAiHistoryItem(${idx})"
-            >${escapeHtml(h.title.length > 42 ? h.title.slice(0, 42) + '...' : h.title)}</button>
-          `).join('')}
-        </div>
-      ` : ''}
-
-      ${st.isGenerating ? `
-        <div class="card ai-loading-card">
-          <div class="card-body" style="text-align:center;padding:38px 20px;">
-            <div class="ai-spinner"></div>
-            <h4 style="margin:14px 0 6px;font-size:16px;">AI sedang merancang lembar perangkat ajar &amp; menanamkan ilustrasi...</h4>
-            <p class="text-muted" style="margin:0;font-size:13px;">Menyusun layout visual, kotak aktivitas, bagan, ceklis, dan gambar pendukung sesuai prompt Anda.</p>
-          </div>
-        </div>
-      ` : ''}
-
-      ${(st.generatedContent || st.generatedImages.length > 0) && !st.isGenerating ? renderAiResultCard(st) : ''}
     </div>
   `;
 }
@@ -486,74 +501,62 @@ function renderAiSettingsPanel(cfg) {
 function renderAiResultCard(st) {
   const meta = st.generatedMeta || {};
   return `
-    <div class="card ai-result-card">
-      <div class="card-header">
-        <div style="flex:1;min-width:240px;">
-          <div class="row" style="gap:7px;margin-bottom:6px;">
-            <span class="badge ${getMaterialCategoryBadgeClass(meta.category || st.category)}">${escapeHtml(meta.category || st.category)}</span>
-            <span class="badge ${meta.isLiveAi ? 'badge-success' : 'badge-info'}">${escapeHtml(meta.engine || 'Studio AI')}</span>
-            ${st.generatedImages.length > 0 ? `<span class="badge badge-indigo">${st.generatedImages.length} Gambar Tertanam</span>` : ''}
-          </div>
-          <h3 class="card-title">${escapeHtml(st.generatedTitle || 'Hasil Perangkat Ajar AI')}</h3>
-        </div>
-        <div class="row" style="gap:7px;">
-          <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.editMode = !window.aiMaterialsState.editMode; renderCurrentView();">
-            ${icon('edit')} ${st.editMode ? 'Lihat Desain Lembar' : 'Edit Teks'}
-          </button>
-          <button type="button" class="btn btn-outline btn-xs" onclick="copyAiMaterialText()">
-            ${icon('copy')} Salin
-          </button>
-          <button type="button" class="btn btn-outline btn-xs" onclick="downloadAiMaterialWord()">
-            ${icon('download')} Word (.doc)
-          </button>
-          <button type="button" class="btn btn-outline btn-xs" onclick="printAiMaterial()">
-            ${icon('printer')} Cetak A4 / PDF
-          </button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="saveAiResultToArchive()">
-            ${icon('plus')} Simpan ke Arsip
-          </button>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <!-- Bar Tema Warna Lembar + Info AI -->
+    <div class="ai-chat-ai-row">
+      <div class="ai-chat-avatar">${ICONS.sparkles}</div>
+      <div class="ai-chat-ai-content">
+        <!-- Toolbar Aksi Ringkas di Atas Lembar -->
         <div class="ai-sheet-toolbar">
-          <div class="row" style="gap:8px;">
-            <span class="ai-presets-label" style="margin:0;">Tema Lembar:</span>
-            ${AI_SHEET_THEMES.map(th => `
-              <button
-                type="button"
-                class="ai-theme-chip ${st.sheetTheme === th.id ? 'active' : ''}"
-                onclick="window.aiMaterialsState.sheetTheme='${th.id}'; renderCurrentView();"
-              >
-                <span class="ai-theme-dot" style="background:${th.dot};"></span>
-                ${escapeHtml(th.label)}
-              </button>
-            `).join('')}
+          <div class="row" style="gap:7px;">
+            <span class="badge ${meta.isLiveAi ? 'badge-success' : 'badge-info'}">${escapeHtml(meta.engine || 'Gemini AI')}</span>
+            <div class="ai-theme-dots-bar" title="Ganti tema warna lembar">
+              ${AI_SHEET_THEMES.map(th => `
+                <button
+                  type="button"
+                  class="ai-theme-dot-btn ${st.sheetTheme === th.id ? 'active' : ''}"
+                  style="background:${th.dot};"
+                  title="Tema ${escapeHtml(th.label)}"
+                  onclick="window.aiMaterialsState.sheetTheme='${th.id}'; renderCurrentView();"
+                ></button>
+              `).join('')}
+            </div>
           </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap;">
+
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-xs" onclick="openInsertImageIntoSheetModal()">
-              ${icon('upload')} + Sisipkan Gambar ke File
+              ${icon('upload')} + Gambar
             </button>
-            <button type="button" class="btn btn-gemini btn-xs" onclick="openPromptInGeminiWeb()">
-              ${icon('sparkles')} Lanjut di Gemini Web
+            <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.editMode = !window.aiMaterialsState.editMode; renderCurrentView();">
+              ${icon('edit')} ${st.editMode ? 'Pratinjau' : 'Edit'}
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" onclick="copyAiMaterialText()">
+              ${icon('copy')} Salin
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" onclick="downloadAiMaterialWord()">
+              ${icon('download')} Word
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" onclick="printAiMaterial()">
+              ${icon('printer')} Cetak A4
+            </button>
+            <button type="button" class="btn btn-primary btn-xs" onclick="saveAiResultToArchive()">
+              ${icon('plus')} Simpan ke Arsip
             </button>
           </div>
         </div>
 
         ${st.editMode ? `
-          <div class="stack" style="gap:10px;">
-            <div class="form-group">
-              <label class="form-label" for="ai-edit-title">Judul Lembar / Dokumen</label>
-              <input id="ai-edit-title" class="input" value="${escapeHtml(st.generatedTitle)}" oninput="window.aiMaterialsState.generatedTitle = this.value" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="ai-edit-content">Isi Dokumen (Markdown + Sintaks Visual [TUGAS:], [GARIS:], [BAGAN:], ![Caption](ai-img://...))</label>
-              <textarea id="ai-edit-content" class="textarea" rows="18" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.6;" oninput="window.aiMaterialsState.generatedContent = this.value">${escapeHtml(st.generatedContent)}</textarea>
+          <div class="card" style="padding:14px;">
+            <div class="stack" style="gap:10px;">
+              <div class="form-group">
+                <label class="form-label" for="ai-edit-title">Judul Lembar / Dokumen</label>
+                <input id="ai-edit-title" class="input" value="${escapeHtml(st.generatedTitle)}" oninput="window.aiMaterialsState.generatedTitle = this.value" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-edit-content">Isi Dokumen</label>
+                <textarea id="ai-edit-content" class="textarea" rows="16" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.6;" oninput="window.aiMaterialsState.generatedContent = this.value">${escapeHtml(st.generatedContent)}</textarea>
+              </div>
             </div>
           </div>
         ` : `
-          <!-- Lembar Kerja / Dokumen Visual Bergaya LKPD Profesional -->
           <div class="ai-sheet-stage">
             ${renderAiWorksheetSheetHtml({
               title: st.generatedTitle,
@@ -568,29 +571,6 @@ function renderAiResultCard(st) {
             })}
           </div>
         `}
-
-        <!-- Kotak Revisi / Prompt Lanjutan -->
-        <div class="ai-followup-section">
-          <div class="form-label" style="margin-bottom:6px;">Sempurnakan / Tambahkan Elemen dengan Prompt Lanjutan</div>
-          <div class="ai-presets-wrap" style="margin-bottom:8px;">
-            ${AI_FOLLOWUP_CHIPS.map((chip, idx) => `
-              <button type="button" class="quick-fill-chip" onclick="applyAiFollowUpChip(${idx})">${escapeHtml(chip)}</button>
-            `).join('')}
-          </div>
-          <div class="ai-followup-bar">
-            <input
-              id="ai-followup-input"
-              class="input input-sm"
-              value="${escapeHtml(st.followUp)}"
-              placeholder="Contoh: Masukkan gambar mikroskop di bagian D, tambahkan bagan peta konsep, atau tambahkan 5 soal pilihan ganda..."
-              oninput="window.aiMaterialsState.followUp = this.value"
-              onkeydown="if(event.key==='Enter'){ event.preventDefault(); runAiMaterialGenerator(true); }"
-            />
-            <button type="button" class="btn btn-primary btn-sm" onclick="runAiMaterialGenerator(true)">
-              ${icon('sparkles')} Sempurnakan
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   `;
@@ -1353,6 +1333,134 @@ async function confirmInsertImageIntoSheet() {
 }
 
 /* ============================================================================
+   HANDLER 1 KOTAK PROMPT UNIFIKASI (SEPERTI CHAT DI GEMINI WEB)
+   ============================================================================ */
+function autoResizeAiTextarea(el) {
+  if (!el || !el.style) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight || 56, 160)}px`;
+}
+
+function detectSubjectAndClassFromPrompt(text) {
+  const s = String(text || '');
+  const detected = {};
+
+  const clsMatch = s.match(/\b(kelas\s+(?:[0-9]{1,2}|[ivx]{1,4})(?:\s*[-–]?\s*[a-z0-9]{1,3})?(?:\s+(?:sd|mi|smp|mts|sma|ma|smk))?)\b/i);
+  if (clsMatch && clsMatch[1]) {
+    detected.className = clsMatch[1].replace(/\s+/g, ' ').trim();
+  }
+
+  const knownSubjects = [
+    'Bahasa Indonesia', 'Bahasa Inggris', 'Pendidikan Pancasila', 'Seni Budaya',
+    'Matematika', 'IPAS', 'IPA', 'IPS', 'PPKn', 'PAI', 'PJOK',
+    'Informatika', 'Prakarya', 'Fisika', 'Kimia', 'Biologi',
+    'Sejarah', 'Geografi', 'Ekonomi', 'Sosiologi', 'Akuntansi'
+  ];
+  for (const subj of knownSubjects) {
+    const rx = new RegExp(`\\b${subj.replace(/\s+/g, '\\s+')}\\b`, 'i');
+    if (rx.test(s)) {
+      detected.subject = subj;
+      break;
+    }
+  }
+  return detected;
+}
+
+async function handleSinglePromptImagePick(e) {
+  const file = e?.target?.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  const url = await compressUploadedImageFile(file);
+  const caption = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Gambar Lampiran Guru';
+  window.aiMaterialsState.pendingPromptImage = {
+    id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    caption,
+    prompt: caption,
+    url,
+    engine: 'Gambar Lampiran Guru',
+    fallbackSvg: url
+  };
+  if (e?.target) e.target.value = '';
+  renderCurrentView();
+}
+
+async function handleSinglePromptImagePaste(e) {
+  const items = Array.from(e?.clipboardData?.items || []);
+  const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+  if (!imgItem) return;
+  const file = imgItem.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  const url = await compressUploadedImageFile(file);
+  window.aiMaterialsState.pendingPromptImage = {
+    id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    caption: 'Gambar dari Clipboard',
+    prompt: 'Gambar dari Clipboard',
+    url,
+    engine: 'Gambar Tempelan Guru',
+    fallbackSvg: url
+  };
+  showToast('Gambar ditempel ke kotak prompt! Kirim prompt untuk memasukkannya ke dalam file.', 'success');
+  renderCurrentView();
+}
+
+function sendQuickRefinePrompt(idx) {
+  const text = AI_FOLLOWUP_CHIPS[idx];
+  if (!text) return;
+  window.aiMaterialsState.prompt = text;
+  const inp = document.getElementById('ai-prompt-input');
+  if (inp) inp.value = text;
+  submitSingleAiPrompt();
+}
+
+function submitSingleAiPrompt() {
+  const st = window.aiMaterialsState;
+  const inputEl = document.getElementById('ai-prompt-input');
+  const text = (inputEl ? inputEl.value : st.prompt || '').trim();
+  if (!text) {
+    showToast('Ketik permintaan perangkat ajar Anda terlebih dahulu.', 'warning');
+    inputEl?.focus();
+    return;
+  }
+
+  // Otomatis deteksi mapel & kelas dari teks prompt guru agar header akurat
+  const autoMeta = detectSubjectAndClassFromPrompt(text);
+  if (autoMeta.subject) {
+    st.subject = autoMeta.subject;
+    const subjEl = document.getElementById('ai-param-subj');
+    if (subjEl) subjEl.value = autoMeta.subject;
+  }
+  if (autoMeta.className) {
+    st.className = autoMeta.className;
+    const clsEl = document.getElementById('ai-param-class');
+    if (clsEl) clsEl.value = autoMeta.className;
+  }
+
+  const hasActiveDoc = Boolean(st.generatedContent || st.generatedImages.length > 0);
+  const asksBrandNew = /^(buatkan baru|buat baru|mulai baru|ganti topik|buatkan\s+(lkpd|modul ajar|rpp|slide|soal|prota|promes|atp)\s+baru)/i.test(text);
+  const isFollowUp = hasActiveDoc && !asksBrandNew;
+
+  if (!Array.isArray(st.chatMessages)) st.chatMessages = [];
+  if (!isFollowUp) {
+    st.chatMessages = [{ role: 'user', text }];
+    st.prompt = text;
+    st.followUp = '';
+  } else {
+    st.chatMessages.push({ role: 'user', text });
+    st.followUp = text;
+  }
+
+  // Kosongkan kotak input seperti chat Gemini Web
+  st.prompt = '';
+  if (inputEl) inputEl.value = '';
+
+  // Lampirkan gambar pilihan guru jika ada
+  const attachedImg = st.pendingPromptImage;
+  st.pendingPromptImage = null;
+
+  return runAiMaterialGenerator(isFollowUp, text, attachedImg);
+}
+
+/* ============================================================================
    PRESET, RIWAYAT & EKSEKUSI GENERATOR AI MULTIMODAL
    ============================================================================ */
 function applyAiPromptPreset(idx) {
@@ -1361,27 +1469,20 @@ function applyAiPromptPreset(idx) {
   const st = window.aiMaterialsState;
   const cats = getMaterialCategories();
   if (cats.includes(preset.category)) st.category = preset.category;
-  st.mode = preset.mode || 'auto';
+  st.mode = 'auto';
   const subj = st.subject || appState.profile?.mainSubject || 'IPA';
-  const cls = st.className || getUniqueClasses()[0] || 'VII-A';
+  const cls = st.className || getUniqueClasses()[0] || 'Kelas VII';
   st.prompt = preset.build(subj, cls);
   renderCurrentView();
   const ta = document.getElementById('ai-prompt-input');
   if (ta) {
     ta.focus();
-    ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    autoResizeAiTextarea(ta);
   }
 }
 
 function applyAiFollowUpChip(idx) {
-  const text = AI_FOLLOWUP_CHIPS[idx];
-  if (!text) return;
-  window.aiMaterialsState.followUp = text;
-  const inp = document.getElementById('ai-followup-input');
-  if (inp) {
-    inp.value = text;
-    inp.focus();
-  }
+  sendQuickRefinePrompt(idx);
 }
 
 function loadAiHistoryItem(idx) {
@@ -1396,14 +1497,12 @@ function loadAiHistoryItem(idx) {
   renderCurrentView();
 }
 
-async function runAiMaterialGenerator(isFollowUp = false) {
+async function runAiMaterialGenerator(isFollowUp = false, explicitText = '', attachedImg = null) {
   const st = window.aiMaterialsState;
   if (st.isGenerating) return;
 
-  const promptVal = (document.getElementById('ai-prompt-input')?.value ?? st.prompt ?? '').trim();
-  const followUpVal = (document.getElementById('ai-followup-input')?.value ?? st.followUp ?? '').trim();
-  st.prompt = promptVal;
-  st.followUp = followUpVal;
+  const promptVal = (explicitText || (isFollowUp ? st.followUp : (document.getElementById('ai-prompt-input')?.value ?? st.prompt ?? ''))).trim();
+  const followUpVal = isFollowUp ? promptVal : '';
 
   if (isFollowUp) {
     if (!followUpVal) {
@@ -1421,16 +1520,16 @@ async function runAiMaterialGenerator(isFollowUp = false) {
   }
 
   const activeText = isFollowUp ? followUpVal : promptVal;
-  const intent = detectPromptIntent(activeText, isFollowUp ? 'auto' : st.mode);
+  const intent = detectPromptIntent(activeText, 'auto');
 
   const payload = {
-    prompt: promptVal,
+    prompt: isFollowUp ? (st.chatMessages?.[0]?.text || promptVal) : promptVal,
     mode: intent.mode,
     aspectRatio: st.aspectRatio || '16:9',
     category: document.getElementById('ai-param-cat')?.value || st.category || 'LKPD / Bahan Ajar',
-    subject: (document.getElementById('ai-param-subj')?.value ?? st.subject ?? '').trim() || 'IPA',
-    className: (document.getElementById('ai-param-class')?.value ?? st.className ?? '').trim() || 'VII-A',
-    duration: (document.getElementById('ai-param-duration')?.value ?? st.duration ?? '').trim() || '2 x 40 Menit',
+    subject: (document.getElementById('ai-param-subj')?.value || st.subject || '').trim() || 'IPA',
+    className: (document.getElementById('ai-param-class')?.value || st.className || '').trim() || 'Kelas VII',
+    duration: (document.getElementById('ai-param-duration')?.value || st.duration || '').trim() || '2 x 40 Menit',
     style: document.getElementById('ai-param-style')?.value || st.style || 'Otomatis',
     previousContent: isFollowUp ? st.generatedContent : '',
     followUpInstruction: isFollowUp ? followUpVal : '',
@@ -1442,7 +1541,6 @@ async function runAiMaterialGenerator(isFollowUp = false) {
     }
   };
 
-  // Otomatis sesuaikan kategori jika prompt jelas meminta LKPD / RPP / Modul / Soal
   if (!isFollowUp) {
     const low = promptVal.toLowerCase();
     const cats = getMaterialCategories();
@@ -1496,7 +1594,14 @@ async function runAiMaterialGenerator(isFollowUp = false) {
       });
     }
 
-    // Jika guru meminta gambar namun hasil belum menyertakan gambar, buatkan & tanamkan langsung di dalam isi dokumen!
+    // Jika guru melampirkan gambar sendiri di kotak prompt, tanamkan langsung di dalam file!
+    if (attachedImg) {
+      finalImages.push(attachedImg);
+      if (!finalContent.includes(`ai-img://${attachedImg.id}`)) {
+        finalContent = `${finalContent}\n\n## Gambar Lampiran Guru\n![${attachedImg.caption}](ai-img://${attachedImg.id})`;
+      }
+    }
+
     if (intent.wantImage && finalImages.length === 0) {
       const topic = inferTopicFromPrompt(activeText || promptVal, payload.subject);
       const visPrompt = buildEducationalImagePrompt(activeText || promptVal, topic, payload.subject, payload.className);

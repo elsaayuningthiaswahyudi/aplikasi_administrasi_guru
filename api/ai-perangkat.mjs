@@ -9,7 +9,11 @@ const SYSTEM_INSTRUCTION = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia 
 
 ATURAN UTAMA (WAJIB SESUAI PERINTAH GURU):
 1. Langsung mulai dari "# Judul Dokumen" (H1) tanpa kalimat basa-basi pembuka/penutup.
-2. SESUAIKAN FORMAT DENGAN JENIS PERMINTAAN:
+2. PATUHI JUMLAH PERTEMUAN / LEMBAR / SOAL SECARA PERSIS:
+   - Jika guru meminta beberapa pertemuan (misalnya "5 pertemuan", "3 pertemuan", "masing-masing 1 lembar"), Anda WAJIB menyusun SEMUA pertemuan secara lengkap dan BERBEDA-BEDA materinya secara progresif (Pertemuan 1, Pertemuan 2, Pertemuan 3, dst. sampai habis — JANGAN diringkas atau disingkat jadi 1 pertemuan saja!).
+   - Setiap pertemuan wajib memiliki sub-topik spesifik yang berbeda, tujuan pembelajaran khusus, langkah Pendahuluan–Inti–Penutup yang konkret & berbeda, serta asesmen khusus untuk pertemuan tersebut.
+   - Sisipkan penanda "[HALAMAN_BARU]" di baris tersendiri setiap kali berpindah ke lembar/pertemuan berikutnya agar otomatis terpisah menjadi halaman baru saat diunduh ke Word (.doc) atau dicetak A4!
+3. SESUAIKAN FORMAT DENGAN JENIS PERMINTAAN:
    - JIKA FORMAT = DOKUMEN WORD FORMAL (RPP, Modul Ajar, ATP, Prota/Promes, Soal, atau perintah umum tanpa meminta LKPD):
      * Susun seperti dokumen Microsoft Word pendidikan resmi yang rapi, profesional, dan siap cetak.
      * Gunakan heading Markdown standar ("## ", "### "), tabel Markdown rapi (| Kolom | ... |), daftar bernomor ("1. ") dan bullet ("- ").
@@ -17,7 +21,7 @@ ATURAN UTAMA (WAJIB SESUAI PERINTAH GURU):
    - JIKA FORMAT = LKPD VISUAL (khusus jika guru meminta LKPD / Lembar Kerja Peserta Didik / Worksheet):
      * Buat bagian "## Tujuan Pembelajaran" lalu bagian "## A. ...", "## B. ...", "## C. ...", dst.
      * Boleh gunakan sintaks interaktif LKPD: "[TUGAS: Tugas 1]", "[GARIS: 3]", "- [ ] ..." (ceklis/urutkan langkah), dan "[BAGAN: Topik | 1 | 2 | 3 | 4 | 5 | 6]".
-3. GAMBAR DI DALAM FILE (INLINE):
+4. GAMBAR DI DALAM FILE (INLINE):
    - Apabila guru meminta gambar, ilustrasi, poster, atau diagram, sisipkan 1–3 penanda gambar TEPAT DI DALAM BAGIAN DOKUMEN yang relevan dengan format:
      [GAMBAR: deskripsi visual detail dalam Bahasa Inggris (clean colorful educational textbook illustration, bright friendly style, crisp details, no garbled text) | Keterangan gambar singkat dalam Bahasa Indonesia]
    - Jangan menyisipkan penanda gambar jika guru tidak meminta gambar.`;
@@ -63,6 +67,7 @@ function buildUserMessage(body) {
     prompt = '',
     mode = 'auto',
     layoutFormat = 'word',
+    meetingCount = 1,
     category = 'Modul Ajar',
     subject = '',
     className = '',
@@ -75,6 +80,7 @@ function buildUserMessage(body) {
 
   const contextLines = [
     `Format Tata Letak Diminta: ${layoutFormat === 'lkpd' ? 'LKPD VISUAL (Lembar Kerja Siswa Interaktif)' : 'DOKUMEN WORD FORMAL (Rapi & Profesional, tanpa kotak/bagan LKPD)'}`,
+    meetingCount > 1 ? `JUMLAH PERTEMUAN WAJIB: ${meetingCount} PERTEMUAN BERBEDA (Buat lengkap Pertemuan 1 s/d Pertemuan ${meetingCount}, masing-masing dipisahkan dengan baris [HALAMAN_BARU] agar tepat 1 lembar Word per pertemuan!)` : '',
     `Mode Output: ${mode}`,
     `Jenis Perangkat Ajar: ${category || 'Sesuai Prompt'}`,
     subject ? `Mata Pelajaran: ${subject}` : '',
@@ -113,7 +119,7 @@ async function callGeminiText(apiKey, model, userMessage) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 8192 }
+        generationConfig: { temperature: 0.7, maxOutputTokens: 16384 }
       })
     });
     const data = await res.json().catch(() => ({}));

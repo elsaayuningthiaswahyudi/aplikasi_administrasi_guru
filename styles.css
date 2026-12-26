@@ -6416,6 +6416,44 @@ table.report-table th {
   border-color: #cbd5e1 !important;
 }
 
+.ws-word-pages-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ws-page-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.ws-page-break-print {
+  page-break-before: always;
+  break-before: page;
+}
+
+@media print {
+  .ws-word-pages-stack {
+    gap: 0 !important;
+  }
+  .ws-word-paper {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+  .ws-page-indicator {
+    display: none !important;
+  }
+}
+
 @media (max-width: 720px) {
   .ws-word-paper {
     padding: 20px 18px;

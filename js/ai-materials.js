@@ -23,14 +23,17 @@ const AI_SYSTEM_PROMPT = `Anda adalah Asisten AI Pendidikan Terbaik Indonesia �
 
 ATURAN WAJIB (SESUAIKAN DENGAN FORMAT YANG DIMINTA):
 1. Langsung mulai dari "# Judul Dokumen" (H1) tanpa kalimat basa-basi pembuka/penutup.
-2. Jika diminta FORMAT DOKUMEN WORD FORMAL (RPP, Modul Ajar, ATP, Prota/Promes, Soal, atau permintaan umum selain LKPD):
+2. PATUHI JUMLAH PERTEMUAN / LEMBAR / SOAL SECARA PERSIS:
+   - Jika guru meminta beberapa pertemuan (mis. "5 pertemuan", "3 pertemuan", "masing-masing 1 lembar"), susun SEMUA pertemuan secara lengkap dan BERBEDA materinya secara progresif (Pertemuan 1, Pertemuan 2, ..., Pertemuan N — JANGAN disingkat menjadi 1 pertemuan saja).
+   - Pisahkan setiap pertemuan/lembar baru dengan penanda "[HALAMAN_BARU]" di baris tersendiri agar otomatis menjadi halaman terpisah di Word (.doc) dan Cetak A4!
+3. Jika diminta FORMAT DOKUMEN WORD FORMAL (RPP, Modul Ajar, ATP, Prota/Promes, Soal, atau permintaan umum selain LKPD):
    - Tulis seperti dokumen Microsoft Word pendidikan resmi yang rapi, terstruktur, dan formal.
    - Gunakan heading standar ("## ", "### "), tabel Markdown rapi, dan daftar bernomor/bullet biasa.
    - JANGAN gunakan tag [BAGAN:], [TUGAS:], [GARIS:], atau checkbox "- [ ]".
-3. Jika diminta FORMAT LKPD VISUAL (khusus saat guru meminta LKPD / Lembar Kerja Peserta Didik / Worksheet):
+4. Jika diminta FORMAT LKPD VISUAL (khusus saat guru meminta LKPD / Lembar Kerja Peserta Didik / Worksheet):
    - Buat "## Tujuan Pembelajaran" lalu bagian "## A. ...", "## B. ...", dst.
    - Boleh gunakan "[TUGAS: Tugas 1]", "[GARIS: 3]", "- [ ] ..." (ceklis/urutkan langkah), dan "[BAGAN: Topik | 1 | 2 | 3 | 4 | 5 | 6]".
-4. Jika guru meminta gambar/ilustrasi/poster/diagram, sisipkan 1–3 penanda gambar inline di bagian yang tepat:
+5. Jika guru meminta gambar/ilustrasi/poster/diagram, sisipkan 1–3 penanda gambar inline di bagian yang tepat:
    [GAMBAR: deskripsi visual detail Bahasa Inggris (clean colorful educational textbook illustration, bright friendly style, crisp details, no garbled text) | Keterangan gambar Bahasa Indonesia]
    Jangan sisipkan penanda gambar jika guru tidak meminta gambar.`;
 
@@ -450,11 +453,32 @@ function resolveAiLayoutFormat(prompt = '', category = '', title = '', explicitF
   return 'word';
 }
 
+function detectMeetingCountFromPrompt(text) {
+  const s = String(text || '');
+  const mPert = s.match(/\b(\d{1,2})\s*pertemuan\b/i);
+  if (mPert && Number(mPert[1]) >= 2) {
+    return Math.min(Number(mPert[1]), 12);
+  }
+  const mLembar = s.match(/\b(\d{1,2})\s*(?:lembar|halaman)\b/i);
+  if (mLembar && Number(mLembar[1]) >= 2) {
+    return Math.min(Number(mLembar[1]), 12);
+  }
+  return 1;
+}
+
+function detectSemesterFromPrompt(text) {
+  const s = String(text || '').toLowerCase();
+  if (/semester\s*(?:1|i\b|ganjil)/i.test(s)) return 'Ganjil';
+  if (/semester\s*(?:2|ii\b|genap)/i.test(s)) return 'Genap';
+  return '';
+}
+
 function renderAiFormalWordDocumentHtml({
   title = '',
   markdown = '',
   images = [],
-  interactive = true
+  interactive = true,
+  forWordExport = false
 }) {
   const p = appState?.profile || {};
   const usedImgIds = new Set();
@@ -464,34 +488,62 @@ function renderAiFormalWordDocumentHtml({
     imgById.set(id, { ...img, _idx: idx });
   });
 
-  const bodyHtml = renderAiMarkdownToHtml(markdown, {
-    images,
-    imgById,
-    usedImgIds,
-    interactive
+  // Pisahkan menjadi beberapa halaman Word jika terdapat penanda [HALAMAN_BARU]
+  const rawPages = String(markdown || '')
+    .split(/\n?\s*(?:\[HALAMAN_BARU\]|---PAGEBREAK---)\s*\n?/i)
+    .map(pg => pg.trim())
+    .filter(Boolean);
+  const pages = rawPages.length > 0 ? rawPages : [''];
+
+  const pageHtmlList = pages.map((pageMd, pageIdx) => {
+    const isLast = pageIdx === pages.length - 1;
+    const bodyHtml = renderAiMarkdownToHtml(pageMd, {
+      images,
+      imgById,
+      usedImgIds,
+      interactive
+    });
+
+    let extraImgsHtml = '';
+    if (isLast) {
+      const unreferenced = (images || []).filter((img, idx) => !usedImgIds.has(img.id || `img_${idx}`));
+      extraImgsHtml = unreferenced.map((img, i) => {
+        const realIdx = (images || []).indexOf(img);
+        return renderInlineAiFigureHtml(img, realIdx >= 0 ? realIdx : i, interactive, true);
+      }).join('');
+    }
+
+    const pageBreakPrefix = pageIdx > 0
+      ? (forWordExport ? '<br clear="all" style="page-break-before:always;" />' : '')
+      : '';
+
+    return `
+      ${pageBreakPrefix}
+      <article class="ws-word-paper ${pageIdx > 0 ? 'ws-page-break-print' : ''}">
+        ${pages.length > 1 && !forWordExport ? `
+          <div class="ws-page-indicator">
+            <span>Lembar ${pageIdx + 1} dari ${pages.length}</span>
+            <span>Format Dokumen Word A4</span>
+          </div>
+        ` : ''}
+        ${buildKopSekolahHtml()}
+        <div class="ws-word-body">
+          ${bodyHtml}
+          ${extraImgsHtml}
+        </div>
+        ${isLast || pages.length > 1 ? `
+          <div class="signature-grid">
+            <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div><div>NIP. ${escapeHtml(p.principalNip || '-')}</div></div>
+            <div></div>
+            <div><div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(p.teacherNip || '-')}</div></div>
+          </div>
+        ` : ''}
+      </article>
+    `;
   });
 
-  // Jika ada gambar yang belum direferensikan di markdown, tampilkan rapi di dalam dokumen
-  const unreferenced = (images || []).filter((img, idx) => !usedImgIds.has(img.id || `img_${idx}`));
-  const extraImgsHtml = unreferenced.map((img, i) => {
-    const realIdx = (images || []).indexOf(img);
-    return renderInlineAiFigureHtml(img, realIdx >= 0 ? realIdx : i, interactive, true);
-  }).join('');
-
-  return `
-    <article class="ws-word-paper">
-      ${buildKopSekolahHtml()}
-      <div class="ws-word-body">
-        ${bodyHtml}
-        ${extraImgsHtml}
-      </div>
-      <div class="signature-grid">
-        <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div><div>NIP. ${escapeHtml(p.principalNip || '-')}</div></div>
-        <div></div>
-        <div><div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(p.teacherNip || '-')}</div></div>
-      </div>
-    </article>
-  `;
+  if (pages.length === 1) return pageHtmlList[0];
+  return `<div class="ws-word-pages-stack">${pageHtmlList.join('\n')}</div>`;
 }
 
 function renderAiDocumentByLayout(opts = {}) {
@@ -1532,11 +1584,14 @@ async function runAiMaterialGenerator(isFollowUp = false, explicitText = '', att
   const intent = detectPromptIntent(activeText, 'auto');
   const rootPrompt = isFollowUp ? (st.chatMessages?.[0]?.text || promptVal) : promptVal;
   const layoutFormat = resolveAiLayoutFormat(`${rootPrompt} ${activeText}`, '', '', isFollowUp ? (st.generatedMeta?.layoutFormat || '') : '');
+  const meetingCount = detectMeetingCountFromPrompt(`${rootPrompt} ${activeText}`);
+  const promptSemester = detectSemesterFromPrompt(`${rootPrompt} ${activeText}`);
 
   const payload = {
     prompt: rootPrompt,
     mode: intent.mode,
     layoutFormat,
+    meetingCount,
     aspectRatio: st.aspectRatio || '16:9',
     category: document.getElementById('ai-param-cat')?.value || st.category || 'Modul Ajar',
     subject: (document.getElementById('ai-param-subj')?.value || st.subject || '').trim() || 'IPA',
@@ -1549,7 +1604,7 @@ async function runAiMaterialGenerator(isFollowUp = false, explicitText = '', att
       teacherName: appState.profile?.teacherName || '',
       schoolName: appState.profile?.schoolName || '',
       academicYear: appState.profile?.academicYear || '2026/2027',
-      semester: appState.profile?.semester || 'Ganjil'
+      semester: promptSemester || appState.profile?.semester || 'Ganjil'
     }
   };
 
@@ -1582,6 +1637,7 @@ async function runAiMaterialGenerator(isFollowUp = false, explicitText = '', att
         result = await callVercelAiEndpoint(payload);
       } catch (srvErr) {
         console.warn('AI Server gagal, mencoba jalur cadangan:', srvErr);
+        showToast(`Server AI sedang sibuk (${srvErr?.message || 'error'}), mencoba jalur cadangan...`, 'warning');
       }
     }
 
@@ -1917,6 +1973,7 @@ function buildDirectAiUserPrompt(payload, intent) {
   const isLkpd = payload.layoutFormat === 'lkpd';
   const lines = [
     `Format Dokumen: ${isLkpd ? 'LKPD VISUAL (Lembar Kerja Siswa Interaktif)' : 'DOKUMEN WORD FORMAL (Rapi, resmi, tanpa kotak/bagan/checkbox LKPD)'}`,
+    payload.meetingCount > 1 ? `JUMLAH PERTEMUAN WAJIB: ${payload.meetingCount} PERTEMUAN BERBEDA & LENGKAP (Pertemuan 1 s/d Pertemuan ${payload.meetingCount}, pisahkan setiap pertemuan dengan baris [HALAMAN_BARU] agar tepat 1 lembar Word per pertemuan!)` : '',
     `Mode Output: ${intent.mode}`,
     `Jenis Perangkat Ajar: ${payload.category}`,
     `Mata Pelajaran: ${payload.subject}`,
@@ -1924,7 +1981,8 @@ function buildDirectAiUserPrompt(payload, intent) {
     `Alokasi Waktu: ${payload.duration}`,
     payload.style && payload.style !== 'Otomatis' ? `Pendekatan / Model: ${payload.style}` : '',
     payload.profile?.teacherName ? `Nama Guru: ${payload.profile.teacherName}` : '',
-    payload.profile?.schoolName ? `Sekolah: ${payload.profile.schoolName}` : ''
+    payload.profile?.schoolName ? `Sekolah: ${payload.profile.schoolName}` : '',
+    payload.profile?.semester ? `Semester: ${payload.profile.semester} (TA ${payload.profile.academicYear || '2026/2027'})` : ''
   ].filter(Boolean);
 
   const imgHint = intent.wantImage
@@ -1945,22 +2003,32 @@ async function callDirectAiProvider(cfg, payload, intent) {
   let usedModel = '';
 
   if (provider === 'gemini') {
-    const model = cfg.model || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts: [{ text: userText }] }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 8192 }
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    content = data?.candidates?.[0]?.content?.parts?.map(x => x.text || '').join('').trim() || '';
-    engineLabel = `Google Gemini (${model})`;
-    usedModel = model;
+    const modelsToTry = [...new Set([cfg.model || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
+    let lastErr = 'Gagal menghubungi Google Gemini.';
+    for (const model of modelsToTry) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: userText }] }],
+          generationConfig: { temperature: 0.7, maxOutputTokens: 16384 }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const text = data?.candidates?.[0]?.content?.parts?.map(x => x.text || '').join('').trim() || '';
+        if (text) {
+          content = text;
+          engineLabel = `Google Gemini (${model})`;
+          usedModel = model;
+          break;
+        }
+      }
+      lastErr = data?.error?.message || `HTTP ${res.status}`;
+    }
+    if (!content) throw new Error(lastErr);
   } else {
     const endpointMap = {
       openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', label: 'OpenAI' },
@@ -2026,9 +2094,11 @@ function extractAiDocTitle(md, fallback) {
    ============================================================================ */
 function inferTopicFromPrompt(prompt, subject) {
   const clean = String(prompt || '').replace(/\s+/g, ' ').trim();
+  // Prioritaskan kata kunci topik eksplisit ("tentang ...", "mengenai ...", "materi ...", "topik ...", "tema ...") DULU!
   const patterns = [
-    /(?:bab\s*\d+\s*[-–:]?\s*)([^.,;\n()]{4,85})/i,
-    /(?:materi|topik|tema|tentang|mengenai|ilustrasi|gambar|poster)\s+([^.,;\n()]{3,85})/i,
+    /(?:tentang|mengenai|materi|topik|tema)\s+([^.,;\n()]{3,90})/i,
+    /(?:ilustrasi|gambar|poster)\s+(?:tentang\s+)?([^.,;\n()]{3,85})/i,
+    /(?:bab\s*\d+\s*[-–:]\s*)([^.,;\n()]{4,85})/i,
     /(?:lkpd|modul ajar|rpp|soal|slide|presentasi|atp|silabus|prota|promes)\s+(?:kurikulum\s+merdeka\s+)?(?:untuk\s+)?(?:mata pelajaran\s+)?([^.,;\n()]{3,85})/i
   ];
   for (const rx of patterns) {
@@ -2036,10 +2106,12 @@ function inferTopicFromPrompt(prompt, subject) {
     if (m && m[1]) {
       const candidate = m[1]
         .replace(/^(kurikulum\s+merdeka|kurikulum\s+2013|ringkas|lengkap|interaktif|menarik|edukasi|yang\s+cerah|yang\s+sangat\s+menarik)\s*/i, '')
-        .replace(/\s+(dengan|yang|untuk|kelas|fase|lengkap|lengkapi|sertakan|masukkan|namun|sangat|agar|di\s+dalam).*$/i, '')
+        .replace(/\b(?:semester\s*(?:1|2|ganjil|genap)|bab\s*\d+|buatkan\s+\d+\s*(?:lembar|halaman|pertemuan)|untuk\s+\d+\s*(?:pertemuan|lembar))\b/gi, '')
+        .replace(/\s+(dengan|yang|untuk|kelas|fase|lengkap|lengkapi|sertakan|masukkan|namun|sangat|agar|di\s+dalam|beserta).*$/i, '')
+        .replace(/\s+/g, ' ')
         .trim();
-      if (candidate.length >= 3 && !/^(yang|untuk|dan|di|ke|dari|ini|itu)$/i.test(candidate)) {
-        return candidate;
+      if (candidate.length >= 3 && !/^(yang|untuk|dan|di|ke|dari|ini|itu|buatkan)$/i.test(candidate)) {
+        return candidate.charAt(0).toUpperCase() + candidate.slice(1);
       }
     }
   }
@@ -2244,12 +2316,138 @@ ${img1 ? `## A. Stimulus Visual Soal\n![${img1.caption}](ai-img://${img1.id})\n`
     return { title, content, images, engine: 'Studio Asesmen Visual', model: 'soal-visual-v3', isLiveAi: false };
   }
 
-  // Default: Dokumen Word Formal (RPP / Modul Ajar / Perangkat Ajar Rapi — BUKAN format kotak LKPD)
+  // Default: Dokumen Word Formal (mendukung 1 pertemuan maupun multi-pertemuan — mis. 5 pertemuan = 5 lembar Word berbeda!)
   const p = payload.profile || {};
   const isRpp = /\brpp\b/i.test(combinedIntent) || /^rpp$/i.test(cat);
   const docLabel = isRpp ? 'RENCANA PELAKSANAAN PEMBELAJARAN (RPP)' : `${cat.toUpperCase()}`;
-  const title = `${isRpp ? 'RPP' : cat} — ${topic}`;
+  const meetingCount = Math.max(1, Number(payload.meetingCount) || detectMeetingCountFromPrompt(prompt));
+  const title = meetingCount > 1
+    ? `${isRpp ? 'RPP' : cat} (${meetingCount} Pertemuan) — ${topic}`
+    : `${isRpp ? 'RPP' : cat} — ${topic}`;
   const modelBelajar = payload.style && payload.style !== 'Otomatis' ? payload.style : 'Problem Based Learning (PBL)';
+
+  if (meetingCount > 1) {
+    const meetingPlans = [
+      {
+        subTitle: `Pengenalan Konsep Dasar & Klasifikasi ${topic}`,
+        goal1: `Mengidentifikasi pengertian, jenis-jenis utama, dan pengelompokan dasar terkait **${topic}**.`,
+        goal2: `Menjelaskan fungsi pokok masing-masing komponen/unsur pada **${topic}** dengan bahasa sendiri.`,
+        apersepsi: `Tanya jawab pemantik mengenai pengalaman siswa melihat atau menemui **${topic}** di lingkungan sekolah maupun rumah.`,
+        inti: [
+          `**Stimulasi Visual & Pengamatan:** Guru memperkenalkan gambar/contoh nyata jenis-jenis **${topic}** dan meminta siswa mencatat ciri khasnya.`,
+          `**Eksplorasi Klasifikasi Kelompok:** Dalam kelompok (3–4 orang), siswa mengelompokkan berbagai jenis **${topic}** berdasarkan bentuk dan fungsinya.`,
+          `**Diskusi & Konfirmasi Konsep:** Tiap kelompok menyampaikan hasil klasifikasi; guru menegaskan istilah baku dan fungsi penting masing-masing.`
+        ],
+        asesmen: `Asesmen diagnostik awal & kuis lisan identifikasi cepat (menyebutkan nama dan fungsi dasar **${topic}**).`
+      },
+      {
+        subTitle: `Prinsip Kerja, Prosedur Penggunaan & Keselamatan ${topic}`,
+        goal1: `Menguraikan langkah-langkah prosedur penggunaan **${topic}** secara benar, urut, dan aman.`,
+        goal2: `Menerapkan aturan keselamatan kerja serta cara perawatan dasar terkait **${topic}**.`,
+        apersepsi: `Review singkat Pertemuan 1 melalui permainan *Tebak Fungsi Cepat* (3 menit) untuk menyegarkan ingatan siswa.`,
+        inti: [
+          `**Demonstrasi Terbimbing:** Guru mendemonstrasikan cara kerja dan prosedur tepat terkait **${topic}** sekaligus menunjukkan kesalahan umum yang harus dihindari.`,
+          `**Simulasi Prosedural:** Siswa secara bergantian mempraktikkan simulasi langkah penggunaan dan aturan keselamatan **${topic}** dengan panduan daftar cek.`,
+          `**Analisis Risiko & Solusi:** Kelompok mendiskusikan 2 skenario kesalahan penggunaan dan merumuskan tindakan pencegahannya.`
+        ],
+        asesmen: `Observasi praktik simulasi prosedur & tes singkat aturan keselamatan kerja **${topic}**.`
+      },
+      {
+        subTitle: `Praktik Terbimbing & Eksplorasi Berbasis Masalah (${topic})`,
+        goal1: `Melaksanakan kegiatan praktik/pengamatan terbimbing menggunakan prinsip **${topic}** dengan teliti.`,
+        goal2: `Mencatat data hasil pengamatan secara sistematis dan jujur pada tabel kerja.`,
+        apersepsi: `Guru menyajikan studi kasus nyata yang membutuhkan keterampilan praktik **${topic}** untuk memecahkannya.`,
+        inti: [
+          `**Orientasi Tugas Praktik:** Guru membagikan lembar panduan praktik dan memastikan setiap anggota kelompok memahami perannya.`,
+          `**Pelaksanaan Praktik / Eksperimen:** Siswa melakukan pengamatan langsung terkait **${topic}**, mengukur/mencatat temuan secara rapi dan teliti.`,
+          `**Verifikasi Data:** Guru berkeliling mendampingi kelompok, mengecek ketepatan langkah, dan membimbing analisis awal data.`
+        ],
+        asesmen: `Penilaian kinerja praktik (ketelitian, kerja sama, kepatuhan prosedur) & kelengkapan tabel data pengamatan.`
+      },
+      {
+        subTitle: `Analisis Data, Studi Kasus Kontekstual & Presentasi (${topic})`,
+        goal1: `Menganalisis hasil pengamatan atau studi kasus nyata terkait **${topic}** secara kritis (HOTS).`,
+        goal2: `Mempresentasikan kesimpulan kelompok secara runtut, jelas, dan komunikatif di depan kelas.`,
+        apersepsi: `Kelompok membuka kembali catatan data Pertemuan 3 dan menandai 1 temuan paling menarik untuk dibahas.`,
+        inti: [
+          `**Pengolahan & Analisis Data:** Kelompok menafsirkan data hasil pengamatan dan menjawab pertanyaan analisis tingkat lanjut (HOTS) tentang **${topic}**.`,
+          `**Presentasi Kelas & Tanya Jawab:** Perwakilan kelompok mempresentasikan hasil kerjanya; kelompok lain memberi tanggapan dan pertanyaan konstruktif.`,
+          `**Penguatan & Pengayaan Konsep:** Guru meluruskan miskonsepsi dan mengaitkan temuan siswa dengan penerapannya di dunia nyata.`
+        ],
+        asesmen: `Rubrik presentasi & komunikasi ilmiah + penilaian hasil analisis studi kasus kelompok.`
+      },
+      {
+        subTitle: `Review Menyeluruh, Evaluasi Sumatif & Refleksi Bab (${topic})`,
+        goal1: `Merangkum seluruh konsep, prosedur, dan penerapan penting mengenai **${topic}** secara utuh.`,
+        goal2: `Menyelesaikan soal evaluasi sumatif (pemahaman hingga HOTS) dengan mandiri dan jujur.`,
+        apersepsi: `Permainan kuis cepat 5 menit (*Cepat Tepat Konsep*) merangkum poin kunci Pertemuan 1 hingga Pertemuan 4.`,
+        inti: [
+          `**Pemantapan Peta Materi:** Guru dan siswa menyusun rangkuman poin kunci keseluruhan bab **${topic}** di papan tulis.`,
+          `**Asesmen Sumatif Tertulis:** Peserta didik mengerjakan soal evaluasi mandiri (pilihan ganda & uraian HOTS) secara tertib dan jujur.`,
+          `**Pembahasan & Tindak Lanjut:** Pembahasan soal kunci, pemetaan siswa untuk program pengayaan/remedial, serta refleksi pembelajaran bab.`
+        ],
+        asesmen: `Tes sumatif akhir bab (KKTP ≥ 75), program remedial bagi yang belum tuntas, & pengayaan proyek mini bagi siswa mahir.`
+      }
+    ];
+
+    const meetingPages = [];
+    for (let idx = 0; idx < meetingCount; idx++) {
+      const plan = meetingPlans[idx % meetingPlans.length];
+      const no = idx + 1;
+      const subHeading = idx < meetingPlans.length
+        ? plan.subTitle
+        : `Pengembangan Lanjutan & Proyek Kontekstual ${topic} (Bagian ${no})`;
+
+      const imgLine = (idx === 0 && img1)
+        ? `\n![${img1.caption}](ai-img://${img1.id})\n`
+        : (idx === 2 && img2 ? `\n![${img2.caption}](ai-img://${img2.id})\n` : '');
+
+      meetingPages.push(`# ${docLabel} — PERTEMUAN KE-${no} (${topic})
+
+## Identitas Pertemuan ${no} dari ${meetingCount}
+| Komponen | Keterangan |
+| :--- | :--- |
+| **Satuan Pendidikan** | ${p.schoolName || 'Satuan Pendidikan'} |
+| **Mata Pelajaran / Kelas** | ${subj} / ${cls} |
+| **Semester / Tahun Ajaran** | ${p.semester || 'Ganjil'} / ${p.academicYear || '2026/2027'} |
+| **Materi Pokok / Sub-Topik** | ${topic} — *${subHeading}* |
+| **Pertemuan / Alokasi Waktu** | Pertemuan ${no} dari ${meetingCount} (${duration}) |
+| **Model / Guru Pengampu** | ${modelBelajar} • ${p.teacherName || 'Guru Mata Pelajaran'} |
+
+## A. Tujuan Pembelajaran (Pertemuan ${no})
+1. ${plan.goal1}
+2. ${plan.goal2}
+
+## B. Langkah-Langkah Kegiatan Pembelajaran (Pertemuan ${no})
+### 1. Kegiatan Pendahuluan (15 Menit)
+- Salam, doa bersama, cek kehadiran, dan pengkondisian kelas yang siap belajar.
+- **Apersepsi:** ${plan.apersepsi}
+- Guru menyampaikan tujuan pembelajaran khusus Pertemuan ${no}: **${subHeading}**.
+
+### 2. Kegiatan Inti (50 Menit)
+1. ${plan.inti[0]}
+2. ${plan.inti[1]}
+3. ${plan.inti[2]}
+${imgLine}
+### 3. Kegiatan Penutup (15 Menit)
+- Guru bersama siswa menyimpulkan materi inti Pertemuan ${no} (*${subHeading}*).
+- Refleksi singkat siswa dan penyampaian gambaran singkat untuk ${no < meetingCount ? `Pertemuan ${no + 1}` : 'materi bab berikutnya'}.
+
+## C. Asesmen Pertemuan ${no}
+- **Teknik & Instrumen:** ${plan.asesmen}
+- **Kriteria Ketuntasan:** Peserta didik menunjukkan penguasaan konsep, ketelitian kerja, dan partisipasi aktif (skor minimal 75).`);
+    }
+
+    return {
+      title,
+      content: meetingPages.join('\n\n[HALAMAN_BARU]\n\n'),
+      images,
+      engine: `AI Dokumen Word (${meetingCount} Lembar / Pertemuan)`,
+      model: 'word-multi-meeting-v3',
+      isLiveAi: false
+    };
+  }
+
   const content = `# ${docLabel}: ${topic}
 
 ## Identitas Pembelajaran
@@ -2708,7 +2906,8 @@ async function downloadAiMaterialWord() {
     duration: st.duration,
     theme: st.sheetTheme || 'science-blue',
     layoutFormat: layout,
-    interactive: false
+    interactive: false,
+    forWordExport: true
   });
 
   const docHtml = `<!DOCTYPE html>

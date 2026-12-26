@@ -88,10 +88,15 @@ function renderWeeklyScheduleTab() {
 
 function openScheduleModal(slotId = null, defaultDay = 'Senin') {
   const existing = slotId ? appState.schedule.find(s => s.id === slotId) : null;
+  const schoolRombels = typeof getSchoolConfiguredClassRooms === 'function' ? getSchoolConfiguredClassRooms() : [];
+  const defaultClass = schoolRombels[0] || getUniqueClasses()[0] || 'VII-A';
   const s = existing || {
     day: defaultDay, period: 'Jam 1–2', startTime: '07:30', endTime: '08:50',
-    className: getUniqueClasses()[0] || 'VII-A', subject: appState.profile.mainSubject || 'Matematika', room: '', note: ''
+    className: defaultClass, subject: appState.profile.mainSubject || 'Matematika', room: '', note: ''
   };
+  const classOptions = schoolRombels.length > 0
+    ? Array.from(new Set([...(s.className ? [s.className] : []), ...schoolRombels]))
+    : [];
 
   openModal({
     title: existing ? 'Edit Jadwal Mengajar' : 'Tambah Jadwal Mengajar',
@@ -117,7 +122,14 @@ function openScheduleModal(slotId = null, defaultDay = 'Senin') {
         </div>
         <div class="form-group">
           <label class="form-label" for="sch-class">Kelas *</label>
-          <input id="sch-class" class="input" required value="${escapeHtml(s.className)}" placeholder="VII-A" />
+          ${classOptions.length > 0 ? `
+            <select id="sch-class" class="select" required>
+              ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${s.className === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+            <span class="form-hint">Pilihan kelas otomatis dari Rombel Kelas Admin Sekolah.</span>
+          ` : `
+            <input id="sch-class" class="input" required value="${escapeHtml(s.className)}" placeholder="VII-A" />
+          `}
         </div>
         <div class="form-group">
           <label class="form-label" for="sch-subject">Mata Pelajaran *</label>

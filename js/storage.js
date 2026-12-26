@@ -529,13 +529,16 @@ function getTeacherInitials(name) {
 /* Helper Daftar Kelas Unik */
 function getUniqueClasses() {
   const set = new Set();
+  if (typeof getSchoolConfiguredClassRooms === 'function') {
+    getSchoolConfiguredClassRooms().forEach(c => { if (c) set.add(c); });
+  }
   appState.students.forEach(s => { if (s.className) set.add(s.className.trim()); });
   appState.schedule.forEach(s => { if (s.className) set.add(s.className.trim()); });
   const rules = Array.isArray(appState.profile?.gradingRules) ? appState.profile.gradingRules : [];
   rules.forEach(r => {
     if (r.className && !/^semua/i.test(r.className.trim())) set.add(r.className.trim());
   });
-  return Array.from(set).sort();
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
 }
 
 /* Helper Komponen Standar Penilaian Umum (Bisa diedit labelnya & ditambah komponen baru) */

@@ -26,7 +26,8 @@ window.schoolPortalState = {
   scheduleClassFilter: 'ALL',
   reportTeacherFilter: 'ALL',
   reportClassFilter: 'ALL',
-  reportStudentKey: ''
+  reportStudentKey: '',
+  settingsTab: 'profile' // 'profile' | 'rombel'
 };
 
 let memoryDemoSchoolHub = null;
@@ -118,6 +119,7 @@ function createDemoSchoolHubData() {
       academicYear: '2026/2027',
       semester: 'Ganjil',
       defaultKkm: 75,
+      classRooms: ['VII-A', 'VII-B', 'VIII-A', 'VIII-B', 'IX-A', 'IX-B'],
       vision: 'Mewujudkan peserta didik berakhlak mulia, unggul dalam prestasi akademik, literat digital, dan peduli lingkungan.',
       mission: '1. Menyelenggarakan pembelajaran mendalam yang aktif dan berpusat pada siswa.\n2. Mengembangkan administrasi pembelajaran digital yang transparan dan akuntabel.\n3. Memperkuat kolaborasi sekolah dan orang tua secara real-time.'
     },
@@ -247,6 +249,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.schoolProfile) {
+        if (!Array.isArray(parsed.schoolProfile.classRooms)) parsed.schoolProfile.classRooms = [];
         if (!Array.isArray(parsed.managedAccounts)) parsed.managedAccounts = [];
         if (!parsed.teacherStudentsByTeacherId || typeof parsed.teacherStudentsByTeacherId !== 'object') {
           parsed.teacherStudentsByTeacherId = {};
@@ -275,6 +278,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
       academicYear: p.academicYear || '2026/2027',
       semester: p.semester || 'Ganjil',
       defaultKkm: Number(p.kkm) || 75,
+      classRooms: [],
       vision: '',
       mission: ''
     },
@@ -693,6 +697,7 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   const code = getSchoolCodeForAccount(account);
   const tid = account.id;
   await Promise.all([
+    syncSchoolRosterFromCloud(code),
     syncAllSchoolStudentsFromCloud(code),
     syncAllSchoolSchedulesFromCloud(code)
   ]);
@@ -1073,12 +1078,234 @@ function renderKepsekTeacherTableHtml(teachers) {
   `;
 }
 
+function getSchoolConfiguredClassRooms(account = activeAccount) {
+  if (!account || !isSchoolLicenseAccount(account)) return [];
+  const hub = loadSchoolHub(account);
+  const raw = Array.isArray(hub?.schoolProfile?.classRooms) ? hub.schoolProfile.classRooms : [];
+  const cleaned = Array.from(new Set(raw.map(c => String(c || '').trim()).filter(Boolean)));
+  return cleaned.sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+}
+
+async function saveSchoolRombelList(nextList) {
+  const hub = loadSchoolHub();
+  const cleaned = Array.from(new Set((nextList || []).map(c => String(c || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+  hub.schoolProfile.classRooms = cleaned;
+  saveSchoolHub(hub);
+  await pushSchoolRosterToCloud(getSchoolCodeForAccount(), hub);
+  return cleaned;
+}
+
+async function generateSchoolRombelBatch(e) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const level = (document.getElementById('rmb-gen-level')?.value || '').trim();
+  const count = Math.min(30, Math.max(1, Number(document.getElementById('rmb-gen-count')?.value) || 0));
+  const style = document.getElementById('rmb-gen-style')?.value || 'alpha';
+  const sep = document.getElementById('rmb-gen-sep')?.value ?? '-';
+  if (!level || !count) {
+    showToast('Masukkan tingkat kelas dan jumlah rombel (minimal 1).', 'error');
+    return;
+  }
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const current = getSchoolConfiguredClassRooms();
+  const generated = [];
+  for (let i = 0; i < count; i++) {
+    const suffix = style === 'num'
+      ? String(i + 1)
+      : (i < letters.length ? letters[i] : `${letters[Math.floor(i / letters.length) - 1]}${letters[i % letters.length]}`);
+    generated.push(`${level}${sep}${suffix}`);
+  }
+  await saveSchoolRombelList([...current, ...generated]);
+  showToast(`${generated.length} rombel kelas (${generated[0]} s/d ${generated[generated.length - 1]}) berhasil ditambahkan!`, 'success');
+  renderCurrentView();
+}
+
+async function addSchoolRombelManual(e) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const input = document.getElementById('rmb-manual-input');
+  const raw = (input?.value || '').trim();
+  if (!raw) {
+    showToast('Ketik nama rombel kelas terlebih dahulu.', 'error');
+    return;
+  }
+  const items = raw.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (items.length === 0) return;
+  const current = getSchoolConfiguredClassRooms();
+  await saveSchoolRombelList([...current, ...items]);
+  if (input) input.value = '';
+  showToast(`${items.length} rombel kelas berhasil ditambahkan & sinkron ke Portal Guru!`, 'success');
+  renderCurrentView();
+}
+
+function editSchoolRombel(oldName) {
+  openModal({
+    title: `Ubah Nama Rombel Kelas`,
+    bodyHtml: `
+      <form id="rmb-edit-form" class="stack" onsubmit="submitEditSchoolRombel(event, '${escapeHtml(oldName)}')">
+        <div class="form-group">
+          <label class="form-label" for="rmb-edit-val">Nama Rombel Kelas *</label>
+          <input id="rmb-edit-val" class="input" required value="${escapeHtml(oldName)}" placeholder="Contoh: VII-A" />
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="rmb-edit-form" class="btn btn-primary">Simpan Perubahan</button>
+    `
+  });
+}
+
+async function submitEditSchoolRombel(e, oldName) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const nextName = (document.getElementById('rmb-edit-val')?.value || '').trim();
+  if (!nextName) return;
+  const current = getSchoolConfiguredClassRooms().map(c => c === oldName ? nextName : c);
+  await saveSchoolRombelList(current);
+  closeModal();
+  showToast(`Rombel "${oldName}" diubah menjadi "${nextName}".`, 'success');
+  renderCurrentView();
+}
+
+async function deleteSchoolRombel(name) {
+  const current = getSchoolConfiguredClassRooms().filter(c => c !== name);
+  await saveSchoolRombelList(current);
+  showToast(`Rombel "${name}" dihapus dari daftar kelas sekolah.`, 'info');
+  renderCurrentView();
+}
+
+function clearAllSchoolRombels() {
+  confirmAction('Hapus Semua Rombel Kelas', 'Yakin ingin mengosongkan seluruh daftar rombel kelas sekolah?', async () => {
+    await saveSchoolRombelList([]);
+    showToast('Daftar rombel kelas dikosongkan.', 'info');
+    renderCurrentView();
+  }, 'Ya, Hapus Semua', true);
+}
+
+function renderSchoolRombelTab(hub) {
+  const rombels = getSchoolConfiguredClassRooms();
+  return `
+    <div class="stack">
+      <div class="alert alert-success">
+        <div>
+          <strong>Sinkron Otomatis ke Portal Guru:</strong> Seluruh rombel kelas yang Anda daftarkan di sini otomatis menjadi <strong>daftar pilihan Kelas</strong> di Portal Guru saat guru mengisi <strong>Jadwal Mengajar</strong> (dan di form jadwal Portal Admin).
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Generator Otomatis Jumlah Kelas -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Buat Rombel Otomatis (Per Tingkat)</h3>
+              <p class="card-subtitle">Isi tingkat &amp; jumlah kelas, sistem langsung membuatkan daftar rombelnya</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form class="form-grid" onsubmit="generateSchoolRombelBatch(event)">
+              <div class="form-group">
+                <label class="form-label" for="rmb-gen-level">Tingkat / Jenjang *</label>
+                <input id="rmb-gen-level" class="input" required placeholder="Contoh: VII / X IPA / 1" value="VII" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rmb-gen-count">Jumlah Kelas / Rombel *</label>
+                <input id="rmb-gen-count" type="number" min="1" max="30" class="input" required value="4" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rmb-gen-style">Format Penamaan</label>
+                <select id="rmb-gen-style" class="select">
+                  <option value="alpha" selected>Huruf (A, B, C, ...)</option>
+                  <option value="num">Angka (1, 2, 3, ...)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rmb-gen-sep">Pemisah</label>
+                <select id="rmb-gen-sep" class="select">
+                  <option value="-" selected>Tanda hubung (VII-A)</option>
+                  <option value=" ">Spasi (VII A)</option>
+                  <option value="">Tanpa spasi (7A)</option>
+                </select>
+              </div>
+              <div class="form-group full">
+                <button type="submit" class="btn btn-primary btn-sm">${icon('plus')} Buat Rombel Otomatis</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Tambah Manual 1 atau Banyak Rombel -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Tambah Rombel Manual</h3>
+              <p class="card-subtitle">Tambahkan nama kelas satu per satu atau banyak sekaligus (pisahkan dengan koma)</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form class="stack" style="gap:12px;" onsubmit="addSchoolRombelManual(event)">
+              <div class="form-group">
+                <label class="form-label" for="rmb-manual-input">Nama Rombel Kelas *</label>
+                <textarea id="rmb-manual-input" class="textarea" rows="3" placeholder="Contoh: VII-A, VII-B, VIII-A, VIII-B, IX-A, IX-B"></textarea>
+                <span class="form-hint">Pisahkan beberapa nama kelas dengan tanda koma (,) atau baris baru.</span>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-primary btn-sm">${icon('plus')} Tambahkan ke Daftar Rombel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daftar Rombel Terdaftar -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Daftar Rombel Kelas Sekolah (${rombels.length} Kelas)</h3>
+            <p class="card-subtitle">Klik nama kelas untuk mengubah, atau klik ✕ untuk menghapus rombel</p>
+          </div>
+          ${rombels.length > 0 ? `<button type="button" class="btn btn-danger-soft btn-xs" onclick="clearAllSchoolRombels()">${icon('trash')} Hapus Semua</button>` : ''}
+        </div>
+        <div class="card-body">
+          ${rombels.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada Rombel Kelas yang diatur</h4>
+              <p>Gunakan form di atas untuk menambahkan jumlah &amp; daftar kelas sekolah Anda agar otomatis muncul di pilihan Kelas Portal Guru.</p>
+            </div>
+          ` : `
+            <div style="display:flex;flex-wrap:wrap;gap:9px;">
+              ${rombels.map(r => `
+                <div class="subject-pill" style="padding-right:2px;">
+                  <button type="button" class="subject-pill-select" onclick="editSchoolRombel('${escapeHtml(r)}')" title="Klik untuk ubah nama rombel">
+                    ${escapeHtml(r)}
+                  </button>
+                  <button type="button" class="subject-pill-del" onclick="deleteSchoolRombel('${escapeHtml(r)}')" title="Hapus rombel ${escapeHtml(r)}">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderKepsekSchoolProfileView() {
   const hub = loadSchoolHub();
   const sp = hub.schoolProfile;
+  const activeTab = window.schoolPortalState.settingsTab || 'profile';
+  const rombelCount = getSchoolConfiguredClassRooms().length;
 
   return `
     <div class="stack">
+      <div class="tabs">
+        <button type="button" class="tab-btn ${activeTab === 'profile' ? 'active' : ''}" onclick="window.schoolPortalState.settingsTab='profile'; renderCurrentView();">
+          ${icon('school')} Profil &amp; Kop Surat Sekolah
+        </button>
+        <button type="button" class="tab-btn ${activeTab === 'rombel' ? 'active' : ''}" onclick="window.schoolPortalState.settingsTab='rombel'; renderCurrentView();">
+          ${icon('users')} Rombel Kelas (${rombelCount})
+        </button>
+      </div>
+
+      ${activeTab === 'rombel' ? renderSchoolRombelTab(hub) : `
       <div class="card">
         <div class="card-header">
           <div>
@@ -1144,6 +1371,7 @@ function renderKepsekSchoolProfileView() {
           </form>
         </div>
       </div>
+      `}
     </div>
   `;
 }
@@ -3124,7 +3352,16 @@ function openSchoolAdminScheduleModal(ownerTeacherId = '', slotId = '', defaultD
         </div>
         <div class="form-group">
           <label class="form-label" for="sadmin-sch-class">Kelas *</label>
-          <input id="sadmin-sch-class" class="input" required value="${escapeHtml(s.className || '')}" placeholder="VII-A" />
+          ${(() => {
+            const rombels = getSchoolConfiguredClassRooms();
+            if (rombels.length > 0) {
+              const opts = Array.from(new Set([...(s.className ? [s.className] : []), ...rombels]));
+              return `<select id="sadmin-sch-class" class="select" required>
+                ${opts.map(c => `<option value="${escapeHtml(c)}" ${s.className === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+              </select>`;
+            }
+            return `<input id="sadmin-sch-class" class="input" required value="${escapeHtml(s.className || '')}" placeholder="VII-A" />`;
+          })()}
         </div>
         <div class="form-group">
           <label class="form-label" for="sadmin-sch-subject">Mata Pelajaran *</label>

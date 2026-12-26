@@ -178,7 +178,7 @@ function openStudentModal(studentId = null) {
             </div>
             <div class="teacher-photo-info">
               <div class="teacher-photo-title">Foto Profil Siswa</div>
-              <div class="teacher-photo-hint">JPG, PNG, atau WebP • otomatis dipotong persegi rapi &amp; dikompres untuk tabel siswa dan rapor A4</div>
+              <div class="teacher-photo-hint">JPG, PNG, atau WebP • otomatis dipotong persegi rapi &amp; dikompres untuk tabel siswa dan absensi scan wajah</div>
               <div class="row" style="gap:8px;margin-top:9px;">
                 <button type="button" id="stu-photo-upload-btn" class="btn btn-outline btn-xs" onclick="document.getElementById('stu-photo-file').click()">
                   ${icon('upload')} ${window.studentModalPhotoDraft ? 'Ganti Foto' : 'Upload Foto Siswa'}

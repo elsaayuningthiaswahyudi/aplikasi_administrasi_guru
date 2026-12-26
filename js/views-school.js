@@ -16,7 +16,11 @@ window.schoolPortalState = {
   selectedTeacherId: null,
   teacherDetailTab: 'overview', // 'overview' | 'students' | 'attendance' | 'materials' | 'schedule' | 'grades' | 'supervision'
   supervisionSearch: '',
-  adminAccountSearch: ''
+  adminAccountSearch: '',
+  studentSearch: '',
+  studentTeacherFilter: 'ALL',
+  studentClassFilter: 'ALL',
+  studentGenderFilter: 'ALL'
 };
 
 let memoryDemoSchoolHub = null;
@@ -227,6 +231,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
         ? getDemoSchoolPortalAccounts().filter(a => a.portalRole === 'guru').map(a => ({ ...a, isSchoolSubAccount: true, billingIncludedInSchool: true }))
         : [];
     }
+    if (!memoryDemoSchoolHub.teacherStudentsByTeacherId) memoryDemoSchoolHub.teacherStudentsByTeacherId = {};
     return memoryDemoSchoolHub;
   }
   const key = `${SCHOOL_HUB_PREFIX}${code}`;
@@ -236,6 +241,9 @@ function loadSchoolHub(accountOrCode = activeAccount) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.schoolProfile) {
         if (!Array.isArray(parsed.managedAccounts)) parsed.managedAccounts = [];
+        if (!parsed.teacherStudentsByTeacherId || typeof parsed.teacherStudentsByTeacherId !== 'object') {
+          parsed.teacherStudentsByTeacherId = {};
+        }
         return parsed;
       }
     }
@@ -262,7 +270,8 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     },
     supervisionNotesByTeacher: {},
     sampleTeachers: [],
-    managedAccounts: []
+    managedAccounts: [],
+    teacherStudentsByTeacherId: {}
   };
   saveSchoolHub(init, isCodeStr ? code : account);
   return init;
@@ -394,6 +403,192 @@ async function migrateLegacySchoolSubAccounts(schoolCode) {
   return true;
 }
 
+/* ============================================================================
+   SINKRONISASI OTOMATIS DATA SISWA LENGKAP: PORTAL GURU -> PORTAL ADMIN SEKOLAH
+   ============================================================================ */
+let _schoolStudentSyncTimer = null;
+
+function sanitizeStudentForSchoolSync(s) {
+  if (!s || typeof s !== 'object') return null;
+  return {
+    id: s.id || '',
+    nis: s.nis || '',
+    nisn: s.nisn || '',
+    name: s.name || '',
+    className: s.className || '',
+    gender: s.gender || '',
+    parentName: s.parentName || '',
+    parentWa: s.parentWa || '',
+    address: s.address || '',
+    specialNote: s.specialNote || '',
+    photo: s.photo || ''
+  };
+}
+
+function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
+  if (!activeAccount || !appState) return false;
+  if (!isSchoolLicenseAccount(activeAccount)) return false;
+  if (getAccountPortalRole(activeAccount) !== 'guru') return false;
+
+  const schoolCode = getSchoolCodeForAccount(activeAccount);
+  const teacherId = activeAccount.id;
+  if (!schoolCode || !teacherId) return false;
+
+  const studentsList = (Array.isArray(appState.students) ? appState.students : [])
+    .map(sanitizeStudentForSchoolSync)
+    .filter(Boolean);
+
+  const snapshot = {
+    schoolCode,
+    teacherId,
+    teacherName: appState.profile?.teacherName || activeAccount.teacherName || 'Guru',
+    teacherSubject: appState.profile?.mainSubject || activeAccount.mainSubject || 'Umum',
+    students: studentsList,
+    updatedAt: new Date().toISOString()
+  };
+
+  const hub = loadSchoolHub(schoolCode);
+  hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
+  hub.teacherStudentsByTeacherId[teacherId] = snapshot;
+
+  // Untuk Mode Demo, perbarui juga sampleTeachers di memori (tidak menulis ke localStorage)
+  if (typeof isDemoMode === 'function' && isDemoMode(activeAccount)) {
+    const sample = (hub.sampleTeachers || []).find(t => t.id === teacherId);
+    if (sample) {
+      sample.students = studentsList;
+      sample.classes = Array.from(new Set(studentsList.map(s => s.className).filter(Boolean))).sort();
+    }
+    saveSchoolHub(hub, schoolCode);
+    return true;
+  }
+
+  saveSchoolHub(hub, schoolCode);
+
+  const pushToCloud = () => {
+    if (schoolCode === 'SEKOLAH-DEMO-2026') return;
+    if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return;
+    if (!window.SiAdminCloud || typeof window.SiAdminCloud.saveSchoolTeacherStudents !== 'function') return;
+    window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, teacherId, snapshot).catch(err => {
+      console.warn('Gagal sinkron data siswa guru ke Cloud sekolah:', err);
+    });
+  };
+
+  if (pushCloudNow) {
+    if (_schoolStudentSyncTimer) clearTimeout(_schoolStudentSyncTimer);
+    pushToCloud();
+  } else {
+    if (_schoolStudentSyncTimer) clearTimeout(_schoolStudentSyncTimer);
+    _schoolStudentSyncTimer = setTimeout(pushToCloud, 600);
+  }
+  return true;
+}
+
+function scheduleSyncSchoolTeacherStudents() {
+  return syncCurrentTeacherStudentsToSchoolHub(false);
+}
+
+async function syncAllSchoolStudentsFromCloud(schoolCode = getSchoolCodeForAccount()) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return null;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return null;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.fetchAllSchoolStudents !== 'function') return null;
+  try {
+    const snapshots = await window.SiAdminCloud.fetchAllSchoolStudents(code);
+    const hub = loadSchoolHub(code);
+    hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
+    (snapshots || []).forEach(snap => {
+      if (!snap || !snap.teacherId) return;
+      const existing = hub.teacherStudentsByTeacherId[snap.teacherId];
+      if (!existing || !existing.updatedAt || !snap.updatedAt || snap.updatedAt >= existing.updatedAt) {
+        hub.teacherStudentsByTeacherId[snap.teacherId] = snap;
+      }
+    });
+    saveSchoolHub(hub, code);
+    return hub;
+  } catch (err) {
+    console.warn('Gagal memuat data siswa sekolah dari Cloud:', err);
+    return null;
+  }
+}
+
+/* Agregasi data siswa lengkap dari seluruh Portal Guru dalam satu sekolah */
+function getSchoolAggregatedStudents(account = activeAccount) {
+  const hub = loadSchoolHub(account);
+  const code = getSchoolCodeForAccount(account);
+  const isDemo = typeof isDemoMode === 'function' && isDemoMode(account);
+  const rows = [];
+
+  if (isDemo) {
+    const seenTeachers = new Set();
+    const syncedMap = hub.teacherStudentsByTeacherId || {};
+    (hub.sampleTeachers || []).forEach(t => {
+      seenTeachers.add(t.id);
+      const snap = syncedMap[t.id];
+      const list = snap && Array.isArray(snap.students) ? snap.students : (Array.isArray(t.students) ? t.students : []);
+      list.forEach(s => {
+        rows.push({
+          ...s,
+          _teacherId: t.id,
+          _teacherName: snap?.teacherName || t.teacherName || 'Guru',
+          _teacherSubject: snap?.teacherSubject || t.mainSubject || 'Umum',
+          _updatedAt: snap?.updatedAt || ''
+        });
+      });
+    });
+    Object.values(syncedMap).forEach(snap => {
+      if (!snap || seenTeachers.has(snap.teacherId)) return;
+      (snap.students || []).forEach(s => {
+        rows.push({
+          ...s,
+          _teacherId: snap.teacherId,
+          _teacherName: snap.teacherName || 'Guru',
+          _teacherSubject: snap.teacherSubject || 'Umum',
+          _updatedAt: snap.updatedAt || ''
+        });
+      });
+    });
+    return rows;
+  }
+
+  const managedTeachers = getSchoolManagedAccounts(account).filter(a => a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru');
+  const teacherById = new Map(managedTeachers.map(t => [t.id, t]));
+  const syncedMap = hub.teacherStudentsByTeacherId || {};
+  const allTeacherIds = new Set([...teacherById.keys(), ...Object.keys(syncedMap)]);
+
+  allTeacherIds.forEach(tid => {
+    const acc = teacherById.get(tid);
+    const snap = syncedMap[tid];
+    let localStudents = null;
+    if (acc && typeof getStorageKeyForAccount === 'function') {
+      try {
+        const raw = localStorage.getItem(getStorageKeyForAccount(acc));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.students)) localStudents = parsed.students;
+        }
+      } catch (e) {}
+    }
+    const cloudStudents = Array.isArray(snap?.students) ? snap.students : null;
+    const chosenList = (cloudStudents && (!localStudents || cloudStudents.length >= localStudents.length || snap?.updatedAt))
+      ? cloudStudents
+      : (localStudents || []);
+
+    const tName = acc?.teacherName || snap?.teacherName || 'Guru Sekolah';
+    const tSubj = acc?.mainSubject || snap?.teacherSubject || 'Umum';
+    chosenList.forEach(s => {
+      rows.push({
+        ...s,
+        _teacherId: tid,
+        _teacherName: tName,
+        _teacherSubject: tSubj,
+        _updatedAt: snap?.updatedAt || ''
+      });
+    });
+  });
+
+  return rows;
+}
+
 /* Agregasi data administrasi seluruh guru di sekolah (untuk dilihat oleh Kepala Sekolah & Admin Sekolah) */
 function getSchoolTeachersDirectory(account = activeAccount) {
   const hub = loadSchoolHub(account);
@@ -417,7 +612,12 @@ function getSchoolTeachersDirectory(account = activeAccount) {
       if (raw) st = JSON.parse(raw);
     } catch (e) {}
 
-    const students = Array.isArray(st?.students) ? st.students : [];
+    const syncedSnap = hub.teacherStudentsByTeacherId?.[acc.id];
+    const localStudents = Array.isArray(st?.students) ? st.students : [];
+    const cloudStudents = Array.isArray(syncedSnap?.students) ? syncedSnap.students : [];
+    const students = cloudStudents.length > 0 && (localStudents.length === 0 || syncedSnap?.updatedAt)
+      ? cloudStudents
+      : localStudents;
     const schedule = Array.isArray(st?.schedule) ? st.schedule : [];
     const journals = Array.isArray(st?.journals) ? st.journals : [];
     const materials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
@@ -1138,6 +1338,7 @@ function renderSchoolAdminDashboardView() {
   const kepsekAccounts = accounts.filter(a => getAccountPortalRole(a) === 'kepsek');
   const activeCount = accounts.filter(a => a.status === 'Aktif').length;
   const quota = getSchoolQuotaLimit();
+  const totalSchoolStudents = getSchoolAggregatedStudents().length;
 
   return `
     <div class="stack">
@@ -1147,12 +1348,12 @@ function renderSchoolAdminDashboardView() {
           <div>
             <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff;margin-bottom:6px;">PORTAL ADMIN SEKOLAH • MANAJEMEN INSTANSI</span>
             <h2>${escapeHtml(sp.schoolName || activeAccount?.schoolName || 'Admin Sekolah')}</h2>
-            <p>Buat data login (Nama Guru &amp; Password), bagikan Link Portal Guru, dan kelola akun Kepala Sekolah.</p>
+            <p>Buat data login (Nama Guru &amp; Password), bagikan Link Portal Guru, dan pantau Data Siswa otomatis dari Portal Guru.</p>
           </div>
         </div>
         <div class="hero-actions">
           <button class="btn btn-white" onclick="openSchoolCreateAccountModal('guru')">${icon('plus')} Tambah Akun Guru</button>
-          <button class="btn btn-light" onclick="copySchoolTeacherPortalLink()">${icon('copy')} Salin Link Portal Guru</button>
+          <button class="btn btn-light" onclick="navigateTo('sadmin-students')">${icon('users')} Data Siswa (${totalSchoolStudents})</button>
         </div>
       </div>
 
@@ -1167,19 +1368,19 @@ function renderSchoolAdminDashboardView() {
           </div>
           <div class="stat-icon teal">${ICONS.users}</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('sadmin-students')" title="Klik untuk melihat seluruh data siswa dari Portal Guru">
           <div>
-            <div class="stat-label">Akun Kepala Sekolah</div>
-            <div class="stat-value">${kepsekAccounts.length}</div>
-            <div class="stat-desc">Akses monitoring &amp; supervisi</div>
+            <div class="stat-label">Data Siswa Terdata</div>
+            <div class="stat-value" style="color:var(--primary);">${totalSchoolStudents}</div>
+            <div class="stat-desc">Otomatis dari Portal Guru →</div>
           </div>
-          <div class="stat-icon indigo">${ICONS.school}</div>
+          <div class="stat-icon indigo">${ICONS.users}</div>
         </div>
         <div class="stat-card">
           <div>
             <div class="stat-label">Total Akun Aktif</div>
             <div class="stat-value" style="color:var(--success);">${activeCount}</div>
-            <div class="stat-desc">Dari ${accounts.length} akun terdaftar</div>
+            <div class="stat-desc">${kepsekAccounts.length} Kepsek • ${accounts.length} total akun</div>
           </div>
           <div class="stat-icon green">${ICONS.checkSquare}</div>
         </div>
@@ -1201,6 +1402,316 @@ function renderSchoolAdminDashboardView() {
 function renderSchoolAdminAccountsView() {
   const accounts = getSchoolManagedAccounts();
   return `<div class="stack">${renderSchoolTeacherLinkCard()}${renderSchoolAdminAccountsCard(accounts)}</div>`;
+}
+
+/* ============================================================================
+   MENU DATA SISWA SEKOLAH (OTOMATIS SINKRON LENGKAP DARI PORTAL GURU)
+   ============================================================================ */
+async function refreshSchoolAdminStudentsFromCloud() {
+  const code = getSchoolCodeForAccount();
+  showToast('Menyegarkan data siswa terbaru dari seluruh Portal Guru...', 'info');
+  await syncAllSchoolStudentsFromCloud(code);
+  renderCurrentView();
+  showToast('Data siswa sekolah berhasil disegarkan!', 'success');
+}
+
+function renderSchoolAdminStudentsView() {
+  const allStudents = getSchoolAggregatedStudents();
+  const q = (window.schoolPortalState.studentSearch || '').toLowerCase().trim();
+  const tFilter = window.schoolPortalState.studentTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.studentClassFilter || 'ALL';
+  const gFilter = window.schoolPortalState.studentGenderFilter || 'ALL';
+
+  const teacherOptions = [];
+  const seenT = new Set();
+  allStudents.forEach(s => {
+    if (s._teacherId && !seenT.has(s._teacherId)) {
+      seenT.add(s._teacherId);
+      teacherOptions.push({ id: s._teacherId, name: s._teacherName, subject: s._teacherSubject });
+    }
+  });
+  const classOptions = Array.from(new Set(allStudents.map(s => s.className).filter(Boolean))).sort();
+
+  const filtered = allStudents.filter(s => {
+    if (tFilter !== 'ALL' && s._teacherId !== tFilter) return false;
+    if (cFilter !== 'ALL' && s.className !== cFilter) return false;
+    if (gFilter !== 'ALL' && s.gender !== gFilter) return false;
+    if (q) {
+      const hay = `${s.name} ${s.nis} ${s.nisn} ${s.className} ${s.parentName} ${s.parentWa} ${s.address} ${s.specialNote} ${s._teacherName} ${s._teacherSubject}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const maleCount = allStudents.filter(s => s.gender === 'L').length;
+  const femaleCount = allStudents.filter(s => s.gender === 'P').length;
+  const waCount = allStudents.filter(s => typeof normalizeWaNumber === 'function' && normalizeWaNumber(s.parentWa)).length;
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Sinkronisasi Otomatis dari Portal Guru:</strong> Seluruh data siswa lengkap (foto, NIS/NISN, kelas, L/P, nama &amp; WA orang tua, alamat, catatan khusus) yang diinput para guru di Portal Guru otomatis terdata di sini.
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminStudentsFromCloud()">↻ Segarkan Data</button>
+      </div>
+
+      <div class="grid-4">
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Siswa Terdata</div>
+            <div class="stat-value">${allStudents.length}</div>
+            <div class="stat-desc">Dari ${teacherOptions.length} guru penginput</div>
+          </div>
+          <div class="stat-icon teal">${ICONS.users}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Laki-laki / Perempuan</div>
+            <div class="stat-value" style="font-size:20px;">${maleCount} L / ${femaleCount} P</div>
+            <div class="stat-desc">Komposisi jenis kelamin</div>
+          </div>
+          <div class="stat-icon indigo">${ICONS.users}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">WA Orang Tua Terhubung</div>
+            <div class="stat-value" style="color:var(--success);">${waCount}</div>
+            <div class="stat-desc">Dari ${allStudents.length} siswa terdata</div>
+          </div>
+          <div class="stat-icon green">${ICONS.wa}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Rombel / Kelas</div>
+            <div class="stat-value">${classOptions.length}</div>
+            <div class="stat-desc">${classOptions.slice(0, 3).join(', ') || 'Belum ada kelas'}</div>
+          </div>
+          <div class="stat-icon amber">${ICONS.school}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Daftar Lengkap Data Siswa Sekolah</h3>
+            <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allStudents.length} siswa (terdata otomatis dari Portal Guru)</p>
+          </div>
+          <div class="row" style="gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolStudentsReport()">${icon('printer')} Cetak Daftar A4</button>
+            <button type="button" class="btn btn-excel btn-sm" onclick="exportSchoolStudentsToExcel()">${icon('sheet')} Export Excel Siswa</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="toolbar-group" style="flex:1;min-width:220px;">
+              <input type="text" class="input input-sm" style="max-width:280px;" placeholder="Cari nama siswa, NIS, ortu, WA, guru..." value="${escapeHtml(window.schoolPortalState.studentSearch)}" oninput="window.schoolPortalState.studentSearch=this.value; renderCurrentView();" />
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.studentTeacherFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${teacherOptions.length})</option>
+                ${teacherOptions.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.studentClassFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${cFilter === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
+                ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${cFilter === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.studentGenderFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${gFilter === 'ALL' ? 'selected' : ''}>L / P</option>
+                <option value="L" ${gFilter === 'L' ? 'selected' : ''}>Laki-laki (L)</option>
+                <option value="P" ${gFilter === 'P' ? 'selected' : ''}>Perempuan (P)</option>
+              </select>
+            </div>
+          </div>
+
+          ${filtered.length === 0 ? `
+            <div class="empty-state">
+              <h4>${allStudents.length === 0 ? 'Belum ada data siswa yang diinput guru' : 'Tidak ada data siswa yang cocok dengan filter'}</h4>
+              <p>${allStudents.length === 0 ? 'Saat guru mengisi Data Siswa di Portal Guru (melalui Link Portal Guru), seluruh data siswa lengkap otomatis tampil di sini.' : 'Ubah kata kunci pencarian atau filter kelas / guru di atas.'}</p>
+            </div>
+          ` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:40px;" class="text-center">No</th>
+                    <th>NIS / NISN</th>
+                    <th>Nama Lengkap Siswa</th>
+                    <th>Kelas</th>
+                    <th class="text-center">L/P</th>
+                    <th>Orang Tua / Wali &amp; Alamat</th>
+                    <th>No. WA Ortu</th>
+                    <th>Diinput Oleh Guru</th>
+                    <th class="text-right">Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filtered.map((s, idx) => {
+                    const waNum = typeof normalizeWaNumber === 'function' ? normalizeWaNumber(s.parentWa) : '';
+                    const initials = typeof getStudentInitials === 'function' ? getStudentInitials(s.name) : 'SW';
+                    return `
+                      <tr>
+                        <td class="text-center text-muted">${idx + 1}</td>
+                        <td class="font-mono" style="font-size:12px;">
+                          <div>${escapeHtml(s.nis || '-')}</div>
+                          <div class="text-muted">${escapeHtml(s.nisn || '')}</div>
+                        </td>
+                        <td>
+                          <div class="student-cell">
+                            <div class="student-avatar ${s.gender === 'P' ? 'female' : 'male'}">
+                              ${s.photo ? `<img src="${escapeHtml(s.photo)}" alt="Foto ${escapeHtml(s.name)}" />` : `<span>${escapeHtml(initials)}</span>`}
+                            </div>
+                            <div class="student-cell-info">
+                              <div class="font-bold">${escapeHtml(s.name)}</div>
+                              ${s.specialNote ? `<div class="text-muted" style="font-size:11.5px;">${escapeHtml(s.specialNote)}</div>` : ''}
+                            </div>
+                          </div>
+                        </td>
+                        <td><span class="badge badge-teal">${escapeHtml(s.className || '-')}</span></td>
+                        <td class="text-center"><span class="badge ${s.gender === 'L' ? 'badge-info' : 'badge-indigo'}">${escapeHtml(s.gender || '-')}</span></td>
+                        <td>
+                          <div class="font-bold" style="font-size:12.5px;">${escapeHtml(s.parentName || '-')}</div>
+                          <div class="text-muted" style="font-size:11.5px;">${escapeHtml(s.address || '-')}</div>
+                        </td>
+                        <td>
+                          ${waNum ? `
+                            <div class="font-mono" style="font-size:12px;margin-bottom:4px;">${escapeHtml(typeof formatWaDisplay === 'function' ? formatWaDisplay(s.parentWa) : s.parentWa)}</div>
+                            <a href="${escapeHtml(buildWaLink(s.parentWa, `Assalamu'alaikum Bapak/Ibu ${s.parentName || 'Wali Murid'} dari ananda ${s.name} (Kelas ${s.className || '-'}),`))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-xs">${icon('wa')} Chat WA</a>
+                          ` : '<span class="badge badge-danger">Belum ada WA</span>'}
+                        </td>
+                        <td>
+                          <div style="font-size:12.5px;font-weight:600;">${escapeHtml(s._teacherName || '-')}</div>
+                          <div class="text-muted" style="font-size:11px;">${escapeHtml(s._teacherSubject || '')}</div>
+                        </td>
+                        <td class="text-right">
+                          <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminStudentDetailModal('${escapeHtml(s._teacherId)}', '${escapeHtml(s.id)}')">Lihat</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openSchoolAdminStudentDetailModal(teacherId, studentId) {
+  const stu = getSchoolAggregatedStudents().find(s => s._teacherId === teacherId && s.id === studentId);
+  if (!stu) return;
+  const initials = typeof getStudentInitials === 'function' ? getStudentInitials(stu.name) : 'SW';
+  const waNum = typeof normalizeWaNumber === 'function' ? normalizeWaNumber(stu.parentWa) : '';
+
+  openModal({
+    title: `Biodata Lengkap Siswa — ${stu.name}`,
+    bodyHtml: `
+      <div class="stack" style="gap:14px;">
+        <div class="row" style="gap:14px;align-items:center;">
+          <div class="student-avatar ${stu.gender === 'P' ? 'female' : 'male'}" style="width:68px;height:68px;font-size:22px;">
+            ${stu.photo ? `<img src="${escapeHtml(stu.photo)}" alt="Foto ${escapeHtml(stu.name)}" />` : `<span>${escapeHtml(initials)}</span>`}
+          </div>
+          <div>
+            <h3 style="margin:0 0 4px;">${escapeHtml(stu.name)}</h3>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <span class="badge badge-teal">Kelas ${escapeHtml(stu.className || '-')}</span>
+              <span class="badge ${stu.gender === 'L' ? 'badge-info' : 'badge-indigo'}">${stu.gender === 'L' ? 'Laki-laki' : (stu.gender === 'P' ? 'Perempuan' : '-')}</span>
+              <span class="badge badge-neutral">Guru: ${escapeHtml(stu._teacherName || '-')}</span>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <tbody>
+              <tr><th style="width:38%;">NIS</th><td class="font-mono">${escapeHtml(stu.nis || '-')}</td></tr>
+              <tr><th>NISN</th><td class="font-mono">${escapeHtml(stu.nisn || '-')}</td></tr>
+              <tr><th>Nama Orang Tua / Wali</th><td>${escapeHtml(stu.parentName || '-')}</td></tr>
+              <tr><th>Nomor WA Orang Tua</th><td class="font-mono">${escapeHtml(stu.parentWa || '-')}</td></tr>
+              <tr><th>Alamat Lengkap</th><td>${escapeHtml(stu.address || '-')}</td></tr>
+              <tr><th>Catatan Khusus</th><td>${escapeHtml(stu.specialNote || '-')}</td></tr>
+              <tr><th>Sumber Data (Portal Guru)</th><td><strong>${escapeHtml(stu._teacherName || '-')}</strong> (${escapeHtml(stu._teacherSubject || '-')})</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      ${waNum ? `<a href="${escapeHtml(buildWaLink(stu.parentWa, `Halo Bapak/Ibu ${stu.parentName || 'Wali Murid'} dari ${stu.name},`))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${icon('wa')} Hubungi WA Ortu</a>` : ''}
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>
+    `
+  });
+}
+
+function exportSchoolStudentsToExcel() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const hub = loadSchoolHub();
+  const students = getSchoolAggregatedStudents();
+  if (students.length === 0) {
+    showToast('Belum ada data siswa yang terdata dari Portal Guru.', 'error');
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(students.map((s, i) => ({
+    No: i + 1,
+    NIS: s.nis || '-',
+    NISN: s.nisn || '-',
+    'Nama Lengkap Siswa': s.name || '-',
+    Kelas: s.className || '-',
+    'L/P': s.gender || '-',
+    'Nama Orang Tua / Wali': s.parentName || '-',
+    'No. WA Orang Tua': s.parentWa || '-',
+    Alamat: s.address || '-',
+    'Catatan Khusus': s.specialNote || '-',
+    'Guru Penginput': s._teacherName || '-',
+    'Mata Pelajaran Guru': s._teacherSubject || '-'
+  })));
+  XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa Sekolah');
+  const safeName = (hub.schoolProfile?.schoolName || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Data_Siswa_${safeName}_${getTodayISO()}.xlsx`);
+  showToast(`Data ${students.length} siswa sekolah berhasil diexport ke Excel!`, 'success');
+}
+
+function printSchoolStudentsReport() {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+  const students = getSchoolAggregatedStudents();
+  const rows = students.map((s, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td style="font-size:11px;">${escapeHtml(s.nis || '-')}${s.nisn ? `<br/>${escapeHtml(s.nisn)}` : ''}</td>
+      <td><strong>${escapeHtml(s.name)}</strong>${s.specialNote ? `<br/><span style="font-size:10.5px;color:#475569;">${escapeHtml(s.specialNote)}</span>` : ''}</td>
+      <td class="text-center">${escapeHtml(s.className || '-')}</td>
+      <td class="text-center">${escapeHtml(s.gender || '-')}</td>
+      <td>${escapeHtml(s.parentName || '-')}<br/><span style="font-size:10.5px;color:#475569;">${escapeHtml(s.address || '')}</span></td>
+      <td style="font-size:11px;">${escapeHtml(s.parentWa || '-')}</td>
+      <td style="font-size:11px;">${escapeHtml(s._teacherName || '-')}</td>
+    </tr>
+  `).join('');
+
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+        <div class="kop-sub">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+      </div>
+      <div class="report-title">DATA INDUK SISWA SEKOLAH (SINKRONISASI PORTAL GURU)</div>
+      <table class="report-table">
+        <thead>
+          <tr><th>No</th><th>NIS / NISN</th><th>Nama Lengkap Siswa</th><th>Kelas</th><th>L/P</th><th>Orang Tua &amp; Alamat</th><th>No. WA Ortu</th><th>Guru Penginput</th></tr>
+        </thead>
+        <tbody>${rows || '<tr><td colspan="8" class="text-center">Belum ada data siswa terdata dari Portal Guru</td></tr>'}</tbody>
+      </table>
+      <div class="signature-grid">
+        <div></div>
+        <div></div>
+        <div><div>${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(sp.principalName || '...........................')}</div><div>NIP. ${escapeHtml(sp.principalNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
 }
 
 function renderSchoolAdminAccountsCard(accounts) {

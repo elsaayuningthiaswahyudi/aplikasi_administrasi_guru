@@ -352,6 +352,56 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return payload.data;
   }
 
+  /* Sinkronisasi Data Siswa Lengkap per Guru ke Portal Admin Sekolah via siadmin_config
+     (id = school_students_<schoolCode>__<teacherId>) agar setiap guru punya baris sendiri
+     (bebas konflik antar guru) & TIDAK masuk ke siadmin_accounts milik Owner. */
+  function getSchoolStudentsPrefix(schoolCode) {
+    const safeSchool = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `school_students_${safeSchool || 'default'}__`;
+  }
+
+  function getSchoolStudentsConfigId(schoolCode, teacherId) {
+    const safeTeacher = String(teacherId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `${getSchoolStudentsPrefix(schoolCode)}${safeTeacher || 'guru'}`;
+  }
+
+  async function saveSchoolTeacherStudents(schoolCode, teacherId, snapshot) {
+    if (!schoolCode || !teacherId || !isConfigured()) return null;
+    const now = new Date().toISOString();
+    const id = getSchoolStudentsConfigId(schoolCode, teacherId);
+    const payload = {
+      id,
+      data: {
+        schoolCode: String(schoolCode).trim(),
+        teacherId: String(teacherId).trim(),
+        teacherName: snapshot?.teacherName || '',
+        teacherSubject: snapshot?.teacherSubject || '',
+        students: Array.isArray(snapshot?.students) ? snapshot.students : [],
+        updatedAt: now
+      },
+      updated_at: now
+    };
+    await request('siadmin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(payload)
+    });
+    return payload.data;
+  }
+
+  async function fetchAllSchoolStudents(schoolCode) {
+    if (!schoolCode || !isConfigured()) return [];
+    const prefix = getSchoolStudentsPrefix(schoolCode);
+    const rows = await request(`siadmin_config?id=like.${encodeURIComponent(prefix + '*')}&select=id,data,updated_at`);
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter(r => r && r.data && Array.isArray(r.data.students))
+      .map(r => ({
+        ...r.data,
+        updatedAt: r.updated_at || r.data.updatedAt || ''
+      }));
+  }
+
   async function testConnection() {
     if (!isConfigured()) {
       return { ok: false, message: 'URL atau Anon Key Supabase belum diisi.' };
@@ -390,6 +440,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     fetchPortalConfig,
     savePortalConfig,
     fetchSchoolRoster,
-    saveSchoolRoster
+    saveSchoolRoster,
+    saveSchoolTeacherStudents,
+    fetchAllSchoolStudents
   };
 })(window);

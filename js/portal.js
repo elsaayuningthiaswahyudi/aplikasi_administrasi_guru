@@ -1140,21 +1140,32 @@ function enterAppWithAccount(account) {
     navigateTo('dashboard');
   }
 
-  // Untuk Paket Sekolah (non-demo): sinkronisasi roster guru internal dari siadmin_config & bersihkan migrasi lama
-  if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account) && !(typeof isDemoMode === 'function' && isDemoMode(account))) {
+  // Untuk Paket Sekolah (non-demo): sinkronisasi roster guru + data siswa otomatis
+  if (typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(account)) {
     const sc = getSchoolCodeForAccount(account);
-    if (role === 'admin_sekolah' || role === 'kepsek') {
-      if (typeof syncSchoolRosterFromCloud === 'function') {
-        syncSchoolRosterFromCloud(sc).then(() => {
-          if (typeof migrateLegacySchoolSubAccounts === 'function') {
-            return migrateLegacySchoolSubAccounts(sc);
-          }
-        }).then(() => {
-          if (typeof renderCurrentView === 'function' && (currentView === 'sadmin-dashboard' || currentView === 'sadmin-accounts' || currentView === 'kepsek-dashboard' || currentView === 'kepsek-supervision')) {
-            renderCurrentView();
-          }
-        }).catch(() => {});
+    if (role === 'guru') {
+      if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+        syncCurrentTeacherStudentsToSchoolHub(true);
       }
+    } else if ((role === 'admin_sekolah' || role === 'kepsek') && !(typeof isDemoMode === 'function' && isDemoMode(account))) {
+      Promise.all([
+        typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud(sc) : Promise.resolve(),
+        typeof syncAllSchoolStudentsFromCloud === 'function' ? syncAllSchoolStudentsFromCloud(sc) : Promise.resolve()
+      ]).then(() => {
+        if (typeof migrateLegacySchoolSubAccounts === 'function') {
+          return migrateLegacySchoolSubAccounts(sc);
+        }
+      }).then(() => {
+        if (typeof renderCurrentView === 'function' && (
+          currentView === 'sadmin-dashboard' ||
+          currentView === 'sadmin-accounts' ||
+          currentView === 'sadmin-students' ||
+          currentView === 'kepsek-dashboard' ||
+          currentView === 'kepsek-supervision'
+        )) {
+          renderCurrentView();
+        }
+      }).catch(() => {});
     }
   }
   return true;

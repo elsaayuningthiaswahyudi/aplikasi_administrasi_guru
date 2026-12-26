@@ -474,6 +474,7 @@ function saveState(showIndicator = true) {
   // Mode Demo: pengguna bisa mencoba fitur di sesi berjalan, namun data tidak disimpan permanen
   if (isDemoMode()) {
     updateSaveStatusUI();
+    if (typeof scheduleSyncSchoolTeacherStudents === 'function') scheduleSyncSchoolTeacherStudents();
     if (typeof updateSidebarSummary === 'function') updateSidebarSummary();
     return false;
   }
@@ -489,6 +490,7 @@ function saveState(showIndicator = true) {
     } else {
       updateSaveStatusUI();
     }
+    if (typeof scheduleSyncSchoolTeacherStudents === 'function') scheduleSyncSchoolTeacherStudents();
     if (typeof updateSidebarSummary === 'function') updateSidebarSummary();
     return true;
   } catch (e) {

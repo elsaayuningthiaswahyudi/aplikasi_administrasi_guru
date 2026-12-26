@@ -20,6 +20,7 @@ const VIEW_META = {
   'kepsek-supervision': { title: 'Monitoring & Isi Administrasi Guru', subtitle: 'Periksa siswa, absensi, perangkat ajar, jadwal, jurnal, dan nilai seluruh guru' },
   'sadmin-dashboard': { title: 'Dashboard Admin Sekolah', subtitle: 'Kelola kuota lisensi paket sekolah dan seluruh akun guru serta kepala sekolah' },
   'sadmin-accounts': { title: 'Kelola Akun Guru & Kepala Sekolah', subtitle: 'Buat akun baru, aktifkan/nonaktifkan akses, dan kirim login via WhatsApp' },
+  'sadmin-students': { title: 'Data Siswa Sekolah', subtitle: 'Seluruh data siswa lengkap otomatis tersinkron dari Portal Guru' },
   'sadmin-settings': { title: 'Pengaturan & Kop Surat Sekolah', subtitle: 'Atur identitas resmi sekolah yang berlaku bagi seluruh akun instansi' },
   'sadmin-backup': { title: 'Backup & Export Data Sekolah', subtitle: 'Unduh rekap seluruh guru dan laporan kelengkapan administrasi sekolah' }
 };
@@ -95,6 +96,15 @@ function navigateTo(viewName) {
   toggleSidebar(false);
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'instant' });
+
+  // Segarkan otomatis data siswa terbaru dari Cloud saat Admin/Kepsek membuka menu siswa/supervisi
+  if ((viewName === 'sadmin-students' || viewName === 'kepsek-supervision') &&
+      typeof syncAllSchoolStudentsFromCloud === 'function' &&
+      typeof isDemoMode === 'function' && !isDemoMode()) {
+    syncAllSchoolStudentsFromCloud().then(hub => {
+      if (hub && currentView === viewName) renderCurrentView();
+    }).catch(() => {});
+  }
 }
 
 function renderCurrentView() {
@@ -118,6 +128,7 @@ function renderCurrentView() {
     case 'kepsek-supervision': html = renderKepsekSupervisionView(); break;
     case 'sadmin-dashboard': html = renderSchoolAdminDashboardView(); break;
     case 'sadmin-accounts': html = renderSchoolAdminAccountsView(); break;
+    case 'sadmin-students': html = renderSchoolAdminStudentsView(); break;
     case 'sadmin-settings': html = renderKepsekSchoolProfileView(); break;
     case 'sadmin-backup': html = renderSchoolAdminBackupView(); break;
     default: html = renderDashboardView();
@@ -257,6 +268,10 @@ function updateSidebarSummary() {
     } else if (role === 'admin_sekolah' && typeof getSchoolManagedAccounts === 'function') {
       const ab = document.getElementById('badge-sadmin-accounts');
       if (ab) ab.textContent = String(getSchoolManagedAccounts().length);
+      if (typeof getSchoolAggregatedStudents === 'function') {
+        const sb = document.getElementById('badge-sadmin-students');
+        if (sb) sb.textContent = String(getSchoolAggregatedStudents().length);
+      }
     }
   }
 }

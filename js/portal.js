@@ -623,10 +623,7 @@ function renderPortal() {
         <div class="portal-container portal-nav-inner">
           <a href="#" class="portal-brand" onclick="event.preventDefault(); showPortalView('beranda');">
             <div class="brand-logo" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-                <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-              </svg>
+              <img src="assets/logo-tut-wuri.png" alt="Logo Tut Wuri Handayani" class="brand-logo-img" />
             </div>
             <div>
               <div class="portal-brand-title">Aplikasi Administrasi Guru</div>
@@ -906,7 +903,7 @@ function renderPortalHomeSection(loggedInAcc) {
                 <!-- Laptop App Topbar -->
                 <div class="mock-topbar">
                   <div class="mock-brand">
-                    <span class="mock-brand-icon" aria-hidden="true"></span>
+                    <span class="mock-brand-icon" aria-hidden="true"><img src="assets/logo-tut-wuri.png" alt="" class="mock-brand-logo-img" /></span>
                     <span>Aplikasi Administrasi Guru</span>
                   </div>
                   <div class="mock-top-right">

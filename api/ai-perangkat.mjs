@@ -104,7 +104,7 @@ function buildUserMessage(body) {
 }
 
 async function callGeminiText(apiKey, model, userMessage) {
-  const modelsToTry = [model, 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const modelsToTry = [model, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
   let lastError = 'Gagal menghubungi Google Gemini.';
 
   for (const m of [...new Set(modelsToTry)]) {
@@ -126,6 +126,43 @@ async function callGeminiText(apiKey, model, userMessage) {
     lastError = data?.error?.message || `HTTP ${res.status}`;
   }
   throw new Error(lastError);
+}
+
+function listConfiguredProviders() {
+  const list = [];
+  if (process.env.GEMINI_API_KEY) {
+    list.push({
+      provider: 'gemini',
+      label: 'Google Gemini',
+      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+      apiKey: process.env.GEMINI_API_KEY
+    });
+  }
+  if (process.env.GROQ_API_KEY) {
+    list.push({
+      provider: 'groq',
+      label: 'Groq AI',
+      model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      apiKey: process.env.GROQ_API_KEY
+    });
+  }
+  if (process.env.OPENAI_API_KEY) {
+    list.push({
+      provider: 'openai',
+      label: 'OpenAI',
+      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+      apiKey: process.env.OPENAI_API_KEY
+    });
+  }
+  if (process.env.OPENROUTER_API_KEY) {
+    list.push({
+      provider: 'openrouter',
+      label: 'OpenRouter',
+      model: process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash',
+      apiKey: process.env.OPENROUTER_API_KEY
+    });
+  }
+  return list;
 }
 
 async function callOpenAICompatibleText(endpoint, apiKey, model, userMessage, extraHeaders = {}) {
@@ -258,8 +295,8 @@ export async function POST(request) {
       return Response.json({ ok: true, ...img });
     }
 
-    const cfg = detectConfiguredProvider();
-    if (!cfg) {
+    const providers = listConfiguredProviders();
+    if (providers.length === 0) {
       return Response.json(
         { ok: false, code: 'NOT_CONFIGURED', error: 'API Key AI server belum diatur di Environment Variables Vercel.' },
         { status: 503 }
@@ -271,16 +308,31 @@ export async function POST(request) {
     }
 
     const userMessage = buildUserMessage(body);
-    let result;
+    let result = null;
+    let usedCfg = providers[0];
+    let lastErr = null;
 
-    if (cfg.provider === 'gemini') {
-      result = await callGeminiText(cfg.apiKey, cfg.model, userMessage);
-    } else if (cfg.provider === 'openai') {
-      result = await callOpenAICompatibleText('https://api.openai.com/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
-    } else if (cfg.provider === 'groq') {
-      result = await callOpenAICompatibleText('https://api.groq.com/openai/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
-    } else {
-      result = await callOpenAICompatibleText('https://openrouter.ai/api/v1/chat/completions', cfg.apiKey, cfg.model, userMessage, { 'X-Title': 'Aplikasi Administrasi Guru' });
+    for (const cfg of providers) {
+      try {
+        if (cfg.provider === 'gemini') {
+          result = await callGeminiText(cfg.apiKey, cfg.model, userMessage);
+        } else if (cfg.provider === 'openai') {
+          result = await callOpenAICompatibleText('https://api.openai.com/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
+        } else if (cfg.provider === 'groq') {
+          result = await callOpenAICompatibleText('https://api.groq.com/openai/v1/chat/completions', cfg.apiKey, cfg.model, userMessage);
+        } else {
+          result = await callOpenAICompatibleText('https://openrouter.ai/api/v1/chat/completions', cfg.apiKey, cfg.model, userMessage, { 'X-Title': 'Aplikasi Administrasi Guru' });
+        }
+        usedCfg = cfg;
+        break;
+      } catch (err) {
+        console.error(`[api/ai-perangkat] Provider ${cfg.provider} gagal:`, err);
+        lastErr = err;
+      }
+    }
+
+    if (!result) {
+      throw lastErr || new Error('Semua penyedia AI sedang sibuk. Silakan gunakan tombol Gemini Web (gemini.google.com/app).');
     }
 
     // Ganti setiap penanda [GAMBAR: prompt | caption] SECARA INLINE dengan ![Caption](ai-img://id)
@@ -317,7 +369,7 @@ export async function POST(request) {
       title: extractTitleFromMarkdown(finalContent, fallbackTitle),
       content: finalContent.trim(),
       images,
-      provider: cfg.label,
+      provider: usedCfg.label,
       model: result.model
     });
   } catch (err) {

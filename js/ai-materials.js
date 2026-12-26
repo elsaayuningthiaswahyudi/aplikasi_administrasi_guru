@@ -112,6 +112,10 @@ window.aiMaterialsState = {
   editMode: false,
   showSettings: false,
   showAdvancedParams: false,
+  showGeminiImport: false,
+  geminiImportText: '',
+  geminiImportImages: [], // [{ id, caption, url, engine }]
+  lastCopiedGeminiPrompt: '',
   generatedTitle: '',
   generatedContent: '',
   generatedImages: [], // [{ id, caption, prompt, url, engine, fallbackSvg }]
@@ -382,21 +386,29 @@ function renderAiMaterialsTab() {
 
           <div class="ai-action-row">
             <span class="form-hint">
-              Jika Anda menulis <strong>"masukkan gambar"</strong> atau memilih <strong>Dokumen + Gambar</strong>, ilustrasi AI akan langsung tertanam rapi di dalam bagian dokumen!
+              Pakai <strong>Gemini Web (gemini.google.com/app)</strong> dengan akun Google Anda sendiri tanpa kuota API aplikasi, atau klik <strong>Buat Langsung di Sini</strong>.
             </span>
-            <div class="row" style="gap:8px;">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
               ${st.prompt ? `
                 <button type="button" class="btn btn-outline btn-sm" ${st.isGenerating ? 'disabled' : ''} onclick="window.aiMaterialsState.prompt=''; renderCurrentView();">
                   Bersihkan
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-primary" ${st.isGenerating ? 'disabled' : ''} onclick="runAiMaterialGenerator(false)">
-                ${icon('sparkles')} ${st.isGenerating ? 'AI Sedang Mendesain Lembar...' : 'Buat Perangkat Ajar AI'}
+              <button type="button" class="btn btn-outline btn-sm" onclick="window.aiMaterialsState.showGeminiImport = !window.aiMaterialsState.showGeminiImport; renderCurrentView();">
+                ${icon('upload')} ${st.showGeminiImport ? 'Tutup Panel Impor' : 'Tempel Hasil Gemini'}
+              </button>
+              <button type="button" class="btn btn-gemini btn-sm" onclick="openPromptInGeminiWeb()">
+                ${icon('sparkles')} Buka &amp; Prompt di Gemini Web
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" ${st.isGenerating ? 'disabled' : ''} onclick="runAiMaterialGenerator(false)">
+                ${icon('sparkles')} ${st.isGenerating ? 'Sedang Mendesain...' : 'Buat Langsung di Sini'}
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      ${st.showGeminiImport ? renderGeminiWebImportPanel(st) : ''}
 
       ${st.history.length > 1 && !st.isGenerating ? `
         <div class="ai-history-bar">
@@ -519,11 +531,14 @@ function renderAiResultCard(st) {
               </button>
             `).join('')}
           </div>
-          ${!meta.isLiveAi ? `
-            <button type="button" class="btn btn-outline btn-xs" onclick="window.aiMaterialsState.showSettings=true; renderCurrentView();">
-              ${icon('sparkles')} Hubungkan Gemini / OpenAI Live
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-xs" onclick="openInsertImageIntoSheetModal()">
+              ${icon('upload')} + Sisipkan Gambar ke File
             </button>
-          ` : ''}
+            <button type="button" class="btn btn-gemini btn-xs" onclick="openPromptInGeminiWeb()">
+              ${icon('sparkles')} Lanjut di Gemini Web
+            </button>
+          </div>
         </div>
 
         ${st.editMode ? `
@@ -889,6 +904,452 @@ function renderBaganVisualHtml(rawArgs) {
       </div>
     </div>
   `;
+}
+
+/* ============================================================================
+   INTEGRASI LANGSUNG GOOGLE GEMINI WEB (https://gemini.google.com/app)
+   1-Klik Salin Master Prompt -> Buka Gemini Web -> Tempel Hasil & Gambar -> Jadi LKPD Visual!
+   ============================================================================ */
+function buildGeminiWebMasterPrompt() {
+  const st = window.aiMaterialsState;
+  const p = appState?.profile || {};
+  const userPrompt = (document.getElementById('ai-prompt-input')?.value ?? st.prompt ?? '').trim();
+  const cat = document.getElementById('ai-param-cat')?.value || st.category || 'LKPD / Bahan Ajar';
+  const subj = (document.getElementById('ai-param-subj')?.value ?? st.subject ?? '').trim() || p.mainSubject || 'IPA';
+  const cls = (document.getElementById('ai-param-class')?.value ?? st.className ?? '').trim() || 'Kelas VII';
+  const duration = (document.getElementById('ai-param-duration')?.value ?? st.duration ?? '').trim() || '2 x 40 Menit';
+  const style = document.getElementById('ai-param-style')?.value || st.style || 'Otomatis';
+  const intent = detectPromptIntent(userPrompt, st.mode);
+
+  const coreReq = userPrompt || `Buatkan ${cat} yang lengkap, menarik, operasional, dan siap cetak untuk mata pelajaran ${subj} ${cls}.`;
+
+  return `Anda adalah Ahli Kurikulum Pendidikan Indonesia (Kurikulum Merdeka & Pembelajaran Mendalam).
+
+IDENTITAS PERANGKAT AJAR:
+- Jenis Dokumen: ${cat}
+- Mata Pelajaran: ${subj}
+- Jenjang / Kelas / Fase: ${cls}
+- Alokasi Waktu: ${duration}
+- Pendekatan / Model: ${style}
+- Guru / Sekolah: ${p.teacherName || 'Guru Mata Pelajaran'} — ${p.schoolName || 'Satuan Pendidikan'} (TA ${p.academicYear || '2026/2027'}, Sem. ${p.semester || 'Ganjil'})
+
+PERMINTAAN UTAMA GURU:
+${coreReq}
+
+FORMAT OUTPUT (AGAR OTOMATIS TERBENTUK MENJADI LEMBAR VISUAL RAPI DI APLIKASI ADMINISTRASI GURU):
+1. Langsung mulai dari "# Judul Utama" tanpa kalimat pembuka/penutup.
+2. Buat bagian "## Tujuan Pembelajaran" berisi 3–4 poin bullet ("- ").
+3. Susun bagian-bagian materi secara jelas dengan "## A. ...", "## B. ...", "## C. ...", "## D. ...", dst.
+4. Gunakan elemen interaktif berikut bila sesuai:
+   - Badge tugas: tulis [TUGAS: Tugas 1] pada baris tersendiri.
+   - Garis isian jawaban siswa: tulis [GARIS: 3] di bawah pertanyaan uraian.
+   - Peta konsep / bagan isian: tulis [BAGAN: Topik Tengah | Cabang 1 | Cabang 2 | Cabang 3 | Cabang 4 | Cabang 5 | Cabang 6].
+   - Ceklis / urutan langkah siswa: gunakan format "- [ ] Pernyataan atau langkah...".
+   - Tabel rapi: gunakan tabel Markdown (| Kolom 1 | Kolom 2 | ... |).
+${intent.wantImage ? '5. Jika saya meminta gambar/ilustrasi, sertakan juga saran penanda [GAMBAR: deskripsi visual dalam Bahasa Inggris | Keterangan gambar Bahasa Indonesia] di bagian yang tepat (dan Anda juga dapat membuatkan gambar ilustrasinya langsung di Gemini untuk saya sisipkan ke dalam lembar).' : ''}`;
+}
+
+function copyTextToClipboardSafe(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => {
+      fallbackCopyText(text);
+    });
+  }
+  fallbackCopyText(text);
+  return Promise.resolve();
+}
+
+function openPromptInGeminiWeb() {
+  const st = window.aiMaterialsState;
+  const promptEl = document.getElementById('ai-prompt-input');
+  if (promptEl) st.prompt = promptEl.value;
+
+  const masterPrompt = buildGeminiWebMasterPrompt();
+  st.lastCopiedGeminiPrompt = masterPrompt;
+  st.showGeminiImport = true;
+
+  copyTextToClipboardSafe(masterPrompt);
+  try {
+    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+  } catch (e) {}
+
+  showToast('Prompt Pro otomatis tersalin & Gemini Web (gemini.google.com/app) dibuka! Tinggal Paste (Ctrl+V / Cmd+V) di Gemini, lalu tempel hasilnya di sini.', 'success');
+  renderCurrentView();
+}
+
+function renderGeminiWebImportPanel(st) {
+  const imgs = Array.isArray(st.geminiImportImages) ? st.geminiImportImages : [];
+  return `
+    <div class="card gemini-import-card" onpaste="handleGeminiImportPaste(event)">
+      <div class="card-header">
+        <div>
+          <div class="row" style="gap:8px;margin-bottom:4px;">
+            <span class="badge badge-indigo">Terhubung ke gemini.google.com/app</span>
+            <span class="badge badge-success">Pakai Akun Google Guru • Tanpa Kuota API Aplikasi</span>
+          </div>
+          <h3 class="card-title">Jembatan 1-Klik Google Gemini Web → Lembar LKPD Visual</h3>
+          <p class="card-subtitle">Dapatkan kualitas penuh Google Gemini langsung dari akun Anda, lalu ubah otomatis menjadi lembar kerja visual siap cetak A4 &amp; Word (.doc).</p>
+        </div>
+        <div class="row" style="gap:7px;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="copyTextToClipboardSafe(buildGeminiWebMasterPrompt()); showToast('Master Prompt disalin ulang ke clipboard!', 'success');">
+            ${icon('copy')} Salin Ulang Prompt
+          </button>
+          <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer" class="btn btn-gemini btn-xs">
+            ${icon('sparkles')} Buka gemini.google.com/app
+          </a>
+        </div>
+      </div>
+
+      <div class="card-body">
+        <div class="gemini-steps-bar">
+          <div class="gemini-step"><span class="gemini-step-num">1</span><span>Klik <strong>Buka &amp; Prompt di Gemini Web</strong> (Master Prompt otomatis tersalin)</span></div>
+          <div class="gemini-step"><span class="gemini-step-num">2</span><span>Tekan <strong>Ctrl+V / Cmd+V</strong> di Gemini, lalu salin jawaban (dan gambar jika ada)</span></div>
+          <div class="gemini-step"><span class="gemini-step-num">3</span><span>Tempel di kotak bawah → otomatis jadi <strong>Lembar LKPD Visual + Cetak A4 &amp; Word</strong></span></div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:12px;">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <label class="form-label" for="gemini-import-textarea" style="margin:0;">Tempel Hasil Teks dari Google Gemini *</label>
+            <button type="button" class="btn btn-outline btn-xs" onclick="pasteGeminiTextFromClipboard()">
+              ${icon('copy')} Tempel Otomatis dari Clipboard
+            </button>
+          </div>
+          <textarea
+            id="gemini-import-textarea"
+            class="textarea"
+            rows="7"
+            placeholder="Tempel (Ctrl+V / Cmd+V) hasil jawaban dari gemini.google.com/app di sini... Anda juga bisa langsung menekan Ctrl+V gambar yang disalin dari Gemini!"
+            oninput="window.aiMaterialsState.geminiImportText = this.value"
+          >${escapeHtml(st.geminiImportText)}</textarea>
+        </div>
+
+        <!-- Upload / Paste Gambar dari Gemini Web -->
+        <div class="gemini-img-upload-bar">
+          <div style="flex:1;min-width:220px;">
+            <div class="form-label" style="margin-bottom:3px;">Gambar dari Gemini Web / Perangkat (Opsional — Tertanam di Dalam File)</div>
+            <div class="form-hint">Jika Gemini membuatkan gambar, salin/unduh gambarnya lalu klik tombol di samping atau tekan <strong>Ctrl+V</strong> langsung di panel ini.</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('gemini-import-img-input').click()">
+            ${icon('upload')} + Tambah Gambar dari Gemini
+          </button>
+          <input id="gemini-import-img-input" type="file" accept="image/*" multiple style="display:none;" onchange="handleGeminiImportImagePick(event)" />
+        </div>
+
+        ${imgs.length > 0 ? `
+          <div class="gemini-import-thumbs">
+            ${imgs.map((im, idx) => `
+              <div class="gemini-import-thumb-item">
+                <img src="${escapeHtml(im.url)}" alt="${escapeHtml(im.caption)}" />
+                <input
+                  type="text"
+                  class="input input-sm"
+                  value="${escapeHtml(im.caption)}"
+                  placeholder="Keterangan gambar..."
+                  oninput="window.aiMaterialsState.geminiImportImages[${idx}].caption = this.value"
+                />
+                <button type="button" class="btn btn-danger-soft btn-xs" onclick="window.aiMaterialsState.geminiImportImages.splice(${idx}, 1); renderCurrentView();" title="Hapus gambar">
+                  ${icon('trash')}
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="window.aiMaterialsState.geminiImportText=''; window.aiMaterialsState.geminiImportImages=[]; renderCurrentView();">
+            Kosongkan
+          </button>
+          <button type="button" class="btn btn-primary" onclick="importGeminiWebResult()">
+            ${icon('sparkles')} Ubah Jadi Lembar Perangkat Ajar Visual
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function pasteGeminiTextFromClipboard() {
+  if (!navigator.clipboard || !navigator.clipboard.readText) {
+    showToast('Browser tidak mendukung baca clipboard otomatis. Tekan Ctrl+V / Cmd+V di kotak teks.', 'info');
+    document.getElementById('gemini-import-textarea')?.focus();
+    return;
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text || !text.trim()) {
+      showToast('Clipboard teks masih kosong. Salin dulu jawaban dari Gemini Web.', 'warning');
+      return;
+    }
+    window.aiMaterialsState.geminiImportText = text;
+    const ta = document.getElementById('gemini-import-textarea');
+    if (ta) ta.value = text;
+    showToast('Hasil dari Gemini berhasil ditempel! Klik "Ubah Jadi Lembar Perangkat Ajar Visual".', 'success');
+  } catch (e) {
+    showToast('Izin clipboard ditolak browser. Silakan tekan Ctrl+V / Cmd+V di kotak teks.', 'info');
+    document.getElementById('gemini-import-textarea')?.focus();
+  }
+}
+
+function compressUploadedImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const dataUrl = reader.result;
+      if (typeof Image === 'undefined' || typeof document === 'undefined') {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        try {
+          const maxDim = 960;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        } catch (err) {
+          resolve(dataUrl);
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleGeminiImportImagePick(e) {
+  const files = Array.from(e?.target?.files || []);
+  if (files.length === 0) return;
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
+    try {
+      const url = await compressUploadedImageFile(file);
+      const caption = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Ilustrasi dari Gemini';
+      window.aiMaterialsState.geminiImportImages.push({
+        id: `gimg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        caption,
+        url,
+        engine: 'Gambar Gemini Web'
+      });
+    } catch (err) {}
+  }
+  if (e?.target) e.target.value = '';
+  showToast(`${files.length} gambar berhasil ditambahkan untuk ditanamkan di dalam lembar.`, 'success');
+  renderCurrentView();
+}
+
+async function handleGeminiImportPaste(e) {
+  const items = Array.from(e?.clipboardData?.items || []);
+  const imgItems = items.filter(it => it.type && it.type.startsWith('image/'));
+  if (imgItems.length === 0) return;
+  e.preventDefault();
+  for (const it of imgItems) {
+    const file = it.getAsFile();
+    if (!file) continue;
+    const url = await compressUploadedImageFile(file);
+    window.aiMaterialsState.geminiImportImages.push({
+      id: `gimg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      caption: `Ilustrasi Gemini ${window.aiMaterialsState.geminiImportImages.length + 1}`,
+      url,
+      engine: 'Gambar Gemini Web'
+    });
+  }
+  showToast('Gambar dari clipboard berhasil ditempel! Gambar akan tertanam di dalam lembar.', 'success');
+  renderCurrentView();
+}
+
+async function importGeminiWebResult() {
+  const st = window.aiMaterialsState;
+  const raw = (document.getElementById('gemini-import-textarea')?.value ?? st.geminiImportText ?? '').trim();
+  const pastedImgs = Array.isArray(st.geminiImportImages) ? [...st.geminiImportImages] : [];
+
+  if (!raw && pastedImgs.length === 0) {
+    showToast('Tempel hasil teks atau gambar dari Gemini Web terlebih dahulu.', 'warning');
+    return;
+  }
+
+  // Bersihkan kalimat pembuka basa-basi jika ada sebelum "# Judul"
+  let content = raw;
+  const firstH1 = content.search(/^#\s+/m);
+  if (firstH1 > 0 && firstH1 < 220) {
+    content = content.slice(firstH1);
+  }
+
+  const images = pastedImgs.map((im, i) => ({
+    ...im,
+    id: im.id || `gimg_${Date.now()}_${i}`,
+    fallbackSvg: im.url
+  }));
+
+  // Jika teks Gemini menyertakan penanda [GAMBAR: prompt | caption], ubah otomatis menjadi gambar AI inline!
+  const markerRx = /\[GAMBAR:\s*([^|\]]+?)(?:\s*\|\s*([^\]]+))?\]/gi;
+  const foundMarkers = [];
+  let m;
+  while ((m = markerRx.exec(content)) !== null && foundMarkers.length < 3) {
+    foundMarkers.push({ full: m[0], visualPrompt: m[1].trim(), caption: (m[2] || 'Ilustrasi Pembelajaran').trim() });
+  }
+  for (let i = 0; i < foundMarkers.length; i++) {
+    const mk = foundMarkers[i];
+    // Jika guru sudah mengupload/menempel gambar dari Gemini, pasangkan dulu gambar guru ke slot [GAMBAR:]!
+    if (images[i] && !content.includes(`ai-img://${images[i].id}`)) {
+      images[i].caption = images[i].caption || mk.caption;
+      content = content.replace(mk.full, `\n![${images[i].caption}](ai-img://${images[i].id})\n`);
+    } else {
+      const genImg = await createAiImageObject(mk.visualPrompt, mk.caption, st.aspectRatio || '16:9', null, null);
+      genImg.fallbackSvg = buildEducationalFallbackSvgDataUri(mk.caption, st.subject, st.className, mk.visualPrompt);
+      images.push(genImg);
+      content = content.replace(mk.full, `\n![${mk.caption}](ai-img://${genImg.id})\n`);
+    }
+  }
+
+  // Pastikan semua gambar yang diupload/ditempel guru tertanam di dalam konten
+  images.forEach(img => {
+    if (!content.includes(`ai-img://${img.id}`)) {
+      content = `${content}\n\n## Ilustrasi Visual\n![${img.caption}](ai-img://${img.id})`;
+    }
+  });
+
+  const cat = document.getElementById('ai-param-cat')?.value || st.category || 'LKPD / Bahan Ajar';
+  const subj = (document.getElementById('ai-param-subj')?.value ?? st.subject ?? '').trim() || appState?.profile?.mainSubject || 'IPA';
+  const cls = (document.getElementById('ai-param-class')?.value ?? st.className ?? '').trim() || 'Semua Kelas';
+
+  st.generatedTitle = extractAiDocTitle(content, `${cat} — ${subj}`);
+  st.generatedContent = content.trim();
+  st.generatedImages = images;
+  st.generatedMeta = {
+    engine: 'Google Gemini Web (gemini.google.com/app)',
+    model: 'gemini-web',
+    isLiveAi: true,
+    category: cat,
+    subject: subj,
+    className: cls,
+    updatedAt: getTodayISO()
+  };
+  st.showGeminiImport = false;
+  st.editMode = false;
+
+  st.history.unshift({
+    title: st.generatedTitle,
+    content: st.generatedContent,
+    images: [...images],
+    meta: st.generatedMeta
+  });
+  if (st.history.length > 6) st.history.pop();
+
+  showToast('Hasil Google Gemini berhasil diubah menjadi Lembar Perangkat Ajar Visual siap cetak & Word!', 'success');
+  renderCurrentView();
+}
+
+/* Modal Sisipkan Gambar (dari Gemini / Perangkat / Generator AI) ke Bagian Tertentu di File */
+function openInsertImageIntoSheetModal() {
+  const st = window.aiMaterialsState;
+  const parsed = parseMarkdownIntoVisualSections(st.generatedContent || '');
+  const sectionOpts = parsed.sections.map((s, idx) => `<option value="${idx}">Di dalam bagian: ${escapeHtml(s.title)}</option>`).join('');
+
+  openModal({
+    title: 'Sisipkan Gambar ke Dalam Lembar Dokumen',
+    wide: false,
+    bodyHtml: `
+      <div class="stack" style="gap:12px;">
+        <div class="form-group">
+          <label class="form-label" for="ins-img-target">Posisi Penempatan Gambar di File</label>
+          <select id="ins-img-target" class="select select-sm">
+            ${sectionOpts}
+            <option value="NEW_SECTION">Buat bagian baru "Ilustrasi Visual Materi"</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ins-img-caption">Keterangan / Judul Gambar *</label>
+          <input id="ins-img-caption" class="input input-sm" placeholder="Contoh: Gambar Alat-Alat Laboratorium IPA" />
+        </div>
+        <div class="card" style="background:var(--surface-alt);">
+          <div class="card-body">
+            <div class="form-label" style="margin-bottom:6px;">Opsi 1: Upload Gambar (dari Gemini Web / Perangkat Anda)</div>
+            <input id="ins-img-file" type="file" accept="image/*" class="input input-sm" />
+          </div>
+        </div>
+        <div class="card" style="background:var(--surface-alt);">
+          <div class="card-body">
+            <div class="form-label" style="margin-bottom:6px;">Opsi 2: Atau Buat Gambar Otomatis dengan AI dari Deskripsi</div>
+            <input id="ins-img-ai-prompt" class="input input-sm" placeholder="Contoh: Ilustrasi alat laboratorium mikroskop dan tabung reaksi gaya buku pelajaran anak" />
+          </div>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="button" class="btn btn-primary" onclick="confirmInsertImageIntoSheet()">${icon('plus')} Sisipkan ke File</button>
+    `
+  });
+}
+
+async function confirmInsertImageIntoSheet() {
+  const st = window.aiMaterialsState;
+  const targetVal = document.getElementById('ins-img-target')?.value || 'NEW_SECTION';
+  const caption = (document.getElementById('ins-img-caption')?.value || '').trim() || 'Ilustrasi Pembelajaran';
+  const file = document.getElementById('ins-img-file')?.files?.[0] || null;
+  const aiPrompt = (document.getElementById('ins-img-ai-prompt')?.value || '').trim();
+
+  if (!file && !aiPrompt) {
+    showToast('Pilih file gambar atau tuliskan deskripsi gambar AI terlebih dahulu.', 'warning');
+    return;
+  }
+
+  let newImg = null;
+  if (file) {
+    const dataUrl = await compressUploadedImageFile(file);
+    newImg = {
+      id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      caption,
+      prompt: caption,
+      url: dataUrl,
+      engine: 'Gambar Upload / Gemini',
+      fallbackSvg: dataUrl
+    };
+  } else {
+    const visPrompt = buildEducationalImagePrompt(aiPrompt, caption, st.subject, st.className);
+    newImg = await createAiImageObject(visPrompt, caption, st.aspectRatio || '16:9', getAiClientConfig(), st.serverStatus);
+    newImg.fallbackSvg = buildEducationalFallbackSvgDataUri(caption, st.subject, st.className, aiPrompt);
+  }
+
+  st.generatedImages.push(newImg);
+  const mdTag = `\n![${newImg.caption}](ai-img://${newImg.id})\n`;
+
+  if (targetVal === 'NEW_SECTION') {
+    st.generatedContent = `${(st.generatedContent || '').trim()}\n\n## Ilustrasi Visual: ${newImg.caption}${mdTag}`;
+  } else {
+    const targetIdx = Number(targetVal);
+    const lines = String(st.generatedContent || '').replace(/\r\n/g, '\n').split('\n');
+    let secCount = -1;
+    let insertAt = lines.length;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (/^##\s+/.test(t) && !/^##\s+tujuan\s+pembelajaran/i.test(t)) {
+        secCount++;
+        if (secCount === targetIdx + 1) {
+          insertAt = i;
+          break;
+        }
+      }
+    }
+    lines.splice(insertAt, 0, mdTag.trim());
+    st.generatedContent = lines.join('\n');
+  }
+
+  closeModal();
+  showToast(`Gambar "${newImg.caption}" berhasil ditanamkan di dalam dokumen!`, 'success');
+  renderCurrentView();
 }
 
 /* ============================================================================

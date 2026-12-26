@@ -20,7 +20,13 @@ window.schoolPortalState = {
   studentSearch: '',
   studentTeacherFilter: 'ALL',
   studentClassFilter: 'ALL',
-  studentGenderFilter: 'ALL'
+  studentGenderFilter: 'ALL',
+  scheduleSearch: '',
+  scheduleTeacherFilter: 'ALL',
+  scheduleClassFilter: 'ALL',
+  reportTeacherFilter: 'ALL',
+  reportClassFilter: 'ALL',
+  reportStudentKey: ''
 };
 
 let memoryDemoSchoolHub = null;
@@ -232,6 +238,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
         : [];
     }
     if (!memoryDemoSchoolHub.teacherStudentsByTeacherId) memoryDemoSchoolHub.teacherStudentsByTeacherId = {};
+    if (!memoryDemoSchoolHub.teacherSchedulesByTeacherId) memoryDemoSchoolHub.teacherSchedulesByTeacherId = {};
     return memoryDemoSchoolHub;
   }
   const key = `${SCHOOL_HUB_PREFIX}${code}`;
@@ -243,6 +250,9 @@ function loadSchoolHub(accountOrCode = activeAccount) {
         if (!Array.isArray(parsed.managedAccounts)) parsed.managedAccounts = [];
         if (!parsed.teacherStudentsByTeacherId || typeof parsed.teacherStudentsByTeacherId !== 'object') {
           parsed.teacherStudentsByTeacherId = {};
+        }
+        if (!parsed.teacherSchedulesByTeacherId || typeof parsed.teacherSchedulesByTeacherId !== 'object') {
+          parsed.teacherSchedulesByTeacherId = {};
         }
         return parsed;
       }
@@ -271,7 +281,8 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     supervisionNotesByTeacher: {},
     sampleTeachers: [],
     managedAccounts: [],
-    teacherStudentsByTeacherId: {}
+    teacherStudentsByTeacherId: {},
+    teacherSchedulesByTeacherId: {}
   };
   saveSchoolHub(init, isCodeStr ? code : account);
   return init;
@@ -426,6 +437,97 @@ function sanitizeStudentForSchoolSync(s) {
   };
 }
 
+function sanitizeScheduleSlotForSchoolSync(s) {
+  if (!s || typeof s !== 'object') return null;
+  return {
+    id: s.id || generateId('sch'),
+    day: s.day || 'Senin',
+    period: s.period || '',
+    startTime: s.startTime || '07:30',
+    endTime: s.endTime || '08:50',
+    className: s.className || '',
+    subject: s.subject || '',
+    room: s.room || '',
+    note: s.note || '',
+    alarmEnabled: s.alarmEnabled !== false
+  };
+}
+
+function buildTeacherStudentReportSnapshotsFromState(st) {
+  const reportsByStudentId = {};
+  if (!st || !Array.isArray(st.students)) return reportsByStudentId;
+  const subjects = Array.isArray(st.subjects) && st.subjects.length > 0
+    ? st.subjects
+    : [st.profile?.mainSubject || 'Umum'];
+  const prevState = typeof appState !== 'undefined' ? appState : null;
+
+  st.students.forEach(student => {
+    if (!student || !student.id) return;
+    let att = { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 };
+    if (typeof getStudentAttendanceStats === 'function' && st === prevState) {
+      att = getStudentAttendanceStats(student.id);
+    } else if (st.attendance && typeof st.attendance === 'object') {
+      const counts = { H: 0, S: 0, I: 0, A: 0, T: 0 };
+      Object.values(st.attendance).forEach(dayMap => {
+        const rec = dayMap?.[student.id];
+        if (rec && counts[rec.status] !== undefined) counts[rec.status]++;
+      });
+      const tot = counts.H + counts.S + counts.I + counts.A + counts.T;
+      att = { ...counts, percent: tot ? Math.round(((counts.H + counts.T) / tot) * 100) : 100 };
+    }
+
+    const gradeRows = subjects.map(subj => {
+      const rec = st.grades?.[`${subj}__${student.id}`] || {};
+      let sum = { kkm: Number(st.profile?.kkm) || 75, avgDaily: null, uts: null, uas: null, praktik: null, finalScore: null, predicate: '-', status: '-' };
+      if (typeof calculateGradeSummary === 'function' && st === prevState) {
+        sum = calculateGradeSummary(rec, subj, student.className);
+      } else {
+        const nh = [rec.nh1, rec.nh2, rec.nh3, rec.nh4].map(Number).filter(n => !Number.isNaN(n) && n > 0);
+        const avgDaily = nh.length ? Number((nh.reduce((a, b) => a + b, 0) / nh.length).toFixed(1)) : null;
+        const uts = rec.uts !== '' && rec.uts !== undefined && rec.uts !== null ? Number(rec.uts) : null;
+        const uas = rec.uas !== '' && rec.uas !== undefined && rec.uas !== null ? Number(rec.uas) : null;
+        const praktik = rec.praktik !== '' && rec.praktik !== undefined && rec.praktik !== null ? Number(rec.praktik) : null;
+        const parts = [avgDaily, uts, uas, praktik].filter(v => v !== null && !Number.isNaN(v));
+        const finalScore = parts.length ? Number((parts.reduce((a, b) => a + b, 0) / parts.length).toFixed(1)) : null;
+        const kkm = Number(st.profile?.kkm) || 75;
+        const predicate = finalScore === null ? '-' : (finalScore >= 90 ? 'A' : finalScore >= 80 ? 'B' : finalScore >= kkm ? 'C' : 'D');
+        const status = finalScore === null ? '-' : (finalScore >= kkm ? 'Tuntas' : 'Perlu Bimbingan');
+        sum = { kkm, avgDaily, uts, uas, praktik, finalScore, predicate, status };
+      }
+      return {
+        subject: subj,
+        kkm: sum.kkm,
+        avgDaily: sum.avgDaily ?? null,
+        uts: sum.uts ?? null,
+        uas: sum.uas ?? null,
+        praktik: sum.praktik ?? null,
+        finalScore: sum.finalScore ?? null,
+        predicate: sum.predicate || '-',
+        status: sum.status || '-'
+      };
+    });
+
+    const ekskuls = (Array.isArray(st.extracurriculars) ? st.extracurriculars : [])
+      .filter(e => e.studentId === student.id)
+      .map(e => ({ name: e.name || '', predicate: e.predicate || '-', description: e.description || '' }));
+
+    const notes = (Array.isArray(st.studentNotes) ? st.studentNotes : [])
+      .filter(n => n.studentId === student.id)
+      .map(n => ({ category: n.category || 'Catatan', date: n.date || '', title: n.title || '', content: n.content || '' }));
+
+    const rNote = st.reportNotes?.[student.id] || {};
+    reportsByStudentId[student.id] = {
+      attendance: att,
+      grades: gradeRows,
+      extracurriculars: ekskuls,
+      notes,
+      homeroomNote: rNote.homeroomNote || '',
+      recommendation: rNote.recommendation || ''
+    };
+  });
+  return reportsByStudentId;
+}
+
 function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   if (!activeAccount || !appState) return false;
   if (!isSchoolLicenseAccount(activeAccount)) return false;
@@ -435,29 +537,66 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   const teacherId = activeAccount.id;
   if (!schoolCode || !teacherId) return false;
 
+  const nowIso = new Date().toISOString();
   const studentsList = (Array.isArray(appState.students) ? appState.students : [])
     .map(sanitizeStudentForSchoolSync)
     .filter(Boolean);
+  const scheduleList = (Array.isArray(appState.schedule) ? appState.schedule : [])
+    .map(sanitizeScheduleSlotForSchoolSync)
+    .filter(Boolean);
+  const reportsByStudentId = buildTeacherStudentReportSnapshotsFromState(appState);
 
-  const snapshot = {
+  const p = appState.profile || {};
+  const teacherProfile = {
+    teacherName: p.teacherName || activeAccount.teacherName || 'Guru',
+    teacherNip: p.teacherNip || '',
+    mainSubject: p.mainSubject || activeAccount.mainSubject || 'Umum',
+    schoolName: p.schoolName || activeAccount.schoolName || '',
+    schoolNpsn: p.schoolNpsn || '',
+    schoolAddress: p.schoolAddress || '',
+    schoolCity: p.schoolCity || '',
+    principalName: p.principalName || '',
+    principalNip: p.principalNip || '',
+    academicYear: p.academicYear || '2026/2027',
+    semester: p.semester || 'Ganjil'
+  };
+
+  const studentSnapshot = {
     schoolCode,
     teacherId,
-    teacherName: appState.profile?.teacherName || activeAccount.teacherName || 'Guru',
-    teacherSubject: appState.profile?.mainSubject || activeAccount.mainSubject || 'Umum',
+    teacherName: teacherProfile.teacherName,
+    teacherSubject: teacherProfile.mainSubject,
+    teacherProfile,
     students: studentsList,
-    updatedAt: new Date().toISOString()
+    reportsByStudentId,
+    updatedAt: nowIso
   };
+
+  const scheduleSnapshot = {
+    schoolCode,
+    teacherId,
+    teacherName: teacherProfile.teacherName,
+    teacherSubject: teacherProfile.mainSubject,
+    schedule: scheduleList,
+    updatedBy: 'guru',
+    updatedAt: nowIso
+  };
+
+  appState._lastScheduleSyncAt = nowIso;
 
   const hub = loadSchoolHub(schoolCode);
   hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
-  hub.teacherStudentsByTeacherId[teacherId] = snapshot;
+  hub.teacherStudentsByTeacherId[teacherId] = studentSnapshot;
+  hub.teacherSchedulesByTeacherId = hub.teacherSchedulesByTeacherId || {};
+  hub.teacherSchedulesByTeacherId[teacherId] = scheduleSnapshot;
 
   // Untuk Mode Demo, perbarui juga sampleTeachers di memori (tidak menulis ke localStorage)
   if (typeof isDemoMode === 'function' && isDemoMode(activeAccount)) {
     const sample = (hub.sampleTeachers || []).find(t => t.id === teacherId);
     if (sample) {
       sample.students = studentsList;
-      sample.classes = Array.from(new Set(studentsList.map(s => s.className).filter(Boolean))).sort();
+      sample.schedule = scheduleList;
+      sample.classes = Array.from(new Set([...studentsList.map(s => s.className), ...scheduleList.map(s => s.className)].filter(Boolean))).sort();
     }
     saveSchoolHub(hub, schoolCode);
     return true;
@@ -468,10 +607,16 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   const pushToCloud = () => {
     if (schoolCode === 'SEKOLAH-DEMO-2026') return;
     if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return;
-    if (!window.SiAdminCloud || typeof window.SiAdminCloud.saveSchoolTeacherStudents !== 'function') return;
-    window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, teacherId, snapshot).catch(err => {
-      console.warn('Gagal sinkron data siswa guru ke Cloud sekolah:', err);
-    });
+    if (window.SiAdminCloud?.saveSchoolTeacherStudents) {
+      window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, teacherId, studentSnapshot).catch(err => {
+        console.warn('Gagal sinkron data siswa & laporan guru ke Cloud sekolah:', err);
+      });
+    }
+    if (window.SiAdminCloud?.saveSchoolTeacherSchedule) {
+      window.SiAdminCloud.saveSchoolTeacherSchedule(schoolCode, teacherId, scheduleSnapshot).catch(err => {
+        console.warn('Gagal sinkron jadwal guru ke Cloud sekolah:', err);
+      });
+    }
   };
 
   if (pushCloudNow) {
@@ -507,13 +652,37 @@ async function syncAllSchoolStudentsFromCloud(schoolCode = getSchoolCodeForAccou
     saveSchoolHub(hub, code);
     return hub;
   } catch (err) {
-    console.warn('Gagal memuat data siswa sekolah dari Cloud:', err);
+    console.warn('Gagal memuat data siswa & laporan sekolah dari Cloud:', err);
     return null;
   }
 }
 
-/* Saat Guru Sekolah masuk: tarik dulu bila Admin Sekolah menambahkan siswa atas nama guru tsb
-   (agar tidak tertimpa array kosong di perangkat baru), baru sinkronkan balik jika ada data lokal */
+async function syncAllSchoolSchedulesFromCloud(schoolCode = getSchoolCodeForAccount()) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return null;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return null;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.fetchAllSchoolSchedules !== 'function') return null;
+  try {
+    const snapshots = await window.SiAdminCloud.fetchAllSchoolSchedules(code);
+    const hub = loadSchoolHub(code);
+    hub.teacherSchedulesByTeacherId = hub.teacherSchedulesByTeacherId || {};
+    (snapshots || []).forEach(snap => {
+      if (!snap || !snap.teacherId) return;
+      const existing = hub.teacherSchedulesByTeacherId[snap.teacherId];
+      if (!existing || !existing.updatedAt || !snap.updatedAt || snap.updatedAt >= existing.updatedAt) {
+        hub.teacherSchedulesByTeacherId[snap.teacherId] = snap;
+      }
+    });
+    saveSchoolHub(hub, code);
+    return hub;
+  } catch (err) {
+    console.warn('Gagal memuat jadwal guru sekolah dari Cloud:', err);
+    return null;
+  }
+}
+
+/* Saat Guru Sekolah masuk / membuka Jadwal: tarik perubahan siswa & jadwal dari Admin Sekolah dulu
+   agar data terbaru dari Admin tidak tertimpa, baru dorong data lokal jika perlu */
 async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   if (!account || !appState || !isSchoolLicenseAccount(account)) return;
   if (getAccountPortalRole(account) !== 'guru') return;
@@ -523,20 +692,53 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   }
   const code = getSchoolCodeForAccount(account);
   const tid = account.id;
-  const hub = await syncAllSchoolStudentsFromCloud(code) || loadSchoolHub(code);
-  const remoteSnap = hub?.teacherStudentsByTeacherId?.[tid];
-  const remoteStudents = Array.isArray(remoteSnap?.students) ? remoteSnap.students : [];
-  const localStudents = Array.isArray(appState.students) ? appState.students : [];
+  await Promise.all([
+    syncAllSchoolStudentsFromCloud(code),
+    syncAllSchoolSchedulesFromCloud(code)
+  ]);
+  const hub = loadSchoolHub(code);
+  let stateUpdated = false;
 
+  // 1. Cek data siswa dari Admin Sekolah (jika perangkat baru masih kosong)
+  const remoteStuSnap = hub?.teacherStudentsByTeacherId?.[tid];
+  const remoteStudents = Array.isArray(remoteStuSnap?.students) ? remoteStuSnap.students : [];
+  const localStudents = Array.isArray(appState.students) ? appState.students : [];
   if (remoteStudents.length > 0 && localStudents.length === 0) {
     appState.students = remoteStudents.map(s => ({ ...s }));
+    stateUpdated = true;
+  }
+
+  // 2. Cek jadwal mengajar yang diubah/ditambahkan Admin Sekolah (sinkron 2 arah!)
+  const remoteSchSnap = hub?.teacherSchedulesByTeacherId?.[tid];
+  const remoteSchedule = Array.isArray(remoteSchSnap?.schedule) ? remoteSchSnap.schedule : null;
+  const localSchedule = Array.isArray(appState.schedule) ? appState.schedule : [];
+  const lastSyncAt = appState._lastScheduleSyncAt || '';
+  const isNewerFromAdmin = Boolean(
+    remoteSchSnap &&
+    remoteSchedule &&
+    remoteSchSnap.updatedBy === 'admin_sekolah' &&
+    (!lastSyncAt || (remoteSchSnap.updatedAt && remoteSchSnap.updatedAt > lastSyncAt))
+  );
+  const isFreshDeviceWithRemoteSchedule = Boolean(remoteSchedule && remoteSchedule.length > 0 && localSchedule.length === 0);
+
+  if (isNewerFromAdmin || isFreshDeviceWithRemoteSchedule) {
+    appState.schedule = remoteSchedule.map(s => ({ ...s }));
+    appState._lastScheduleSyncAt = remoteSchSnap.updatedAt || new Date().toISOString();
+    stateUpdated = true;
+    if (isNewerFromAdmin) {
+      showToast('Jadwal mengajar Anda telah diperbarui otomatis dari Portal Admin Sekolah.', 'info');
+    }
+  }
+
+  if (stateUpdated) {
     saveState(false);
-    if (typeof renderCurrentView === 'function' && (currentView === 'students' || currentView === 'dashboard')) {
+    if (typeof renderCurrentView === 'function' && (currentView === 'students' || currentView === 'schedule' || currentView === 'dashboard')) {
       renderCurrentView();
     }
     return;
   }
-  if (localStudents.length > 0) {
+
+  if (localStudents.length > 0 || localSchedule.length > 0) {
     syncCurrentTeacherStudentsToSchoolHub(true);
   }
 }
@@ -648,7 +850,12 @@ function getSchoolTeachersDirectory(account = activeAccount) {
     const students = cloudStudents.length > 0 && (localStudents.length === 0 || syncedSnap?.updatedAt)
       ? cloudStudents
       : localStudents;
-    const schedule = Array.isArray(st?.schedule) ? st.schedule : [];
+    const syncedSch = hub.teacherSchedulesByTeacherId?.[acc.id];
+    const localSchedule = Array.isArray(st?.schedule) ? st.schedule : [];
+    const cloudSchedule = Array.isArray(syncedSch?.schedule) ? syncedSch.schedule : [];
+    const schedule = cloudSchedule.length > 0 && (localSchedule.length === 0 || syncedSch?.updatedAt)
+      ? cloudSchedule
+      : localSchedule;
     const journals = Array.isArray(st?.journals) ? st.journals : [];
     const materials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
     const attTodayMap = st?.attendance?.[today] || {};
@@ -1672,12 +1879,15 @@ async function persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, student
     : (teacherAcc?.mainSubject || hub.teacherStudentsByTeacherId?.[ownerId]?.teacherSubject || 'Umum');
 
   const cleanList = (studentsList || []).map(sanitizeStudentForSchoolSync).filter(Boolean);
+  const prevSnap = hub.teacherStudentsByTeacherId?.[ownerId] || {};
   const snapshot = {
     schoolCode,
     teacherId: ownerId,
     teacherName: ownerName,
     teacherSubject: ownerSubject,
+    teacherProfile: prevSnap.teacherProfile || null,
     students: cleanList,
+    reportsByStudentId: prevSnap.reportsByStudentId || {},
     updatedAt: new Date().toISOString()
   };
 
@@ -2562,4 +2772,937 @@ function switchSchoolPortalRole(targetRole) {
 
 function switchDemoSchoolPortalRole(targetRole) {
   switchSchoolPortalRole(targetRole);
+}
+
+/* ============================================================================
+   MENU JADWAL MENGAJAR GURU DI PORTAL ADMIN SEKOLAH (SINKRON 2 ARAH)
+   ============================================================================ */
+function getSchoolAggregatedSchedules(account = activeAccount) {
+  const hub = loadSchoolHub(account);
+  const isDemo = typeof isDemoMode === 'function' && isDemoMode(account);
+  const rows = [];
+
+  if (isDemo) {
+    const seen = new Set();
+    const syncedMap = hub.teacherSchedulesByTeacherId || {};
+    (hub.sampleTeachers || []).forEach(t => {
+      seen.add(t.id);
+      const snap = syncedMap[t.id];
+      const list = snap && Array.isArray(snap.schedule) ? snap.schedule : (Array.isArray(t.schedule) ? t.schedule : []);
+      list.forEach(slot => {
+        rows.push({
+          ...slot,
+          _teacherId: t.id,
+          _teacherName: snap?.teacherName || t.teacherName || 'Guru',
+          _teacherSubject: snap?.teacherSubject || t.mainSubject || 'Umum'
+        });
+      });
+    });
+    Object.values(syncedMap).forEach(snap => {
+      if (!snap || seen.has(snap.teacherId)) return;
+      (snap.schedule || []).forEach(slot => {
+        rows.push({
+          ...slot,
+          _teacherId: snap.teacherId,
+          _teacherName: snap.teacherName || 'Guru',
+          _teacherSubject: snap.teacherSubject || 'Umum'
+        });
+      });
+    });
+    return rows;
+  }
+
+  const managedTeachers = getSchoolManagedAccounts(account).filter(a => a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru');
+  const teacherById = new Map(managedTeachers.map(t => [t.id, t]));
+  const syncedMap = hub.teacherSchedulesByTeacherId || {};
+  const allTeacherIds = new Set([...teacherById.keys(), ...Object.keys(syncedMap)]);
+
+  allTeacherIds.forEach(tid => {
+    const acc = teacherById.get(tid);
+    const snap = syncedMap[tid];
+    let localSchedule = null;
+    if (acc && typeof getStorageKeyForAccount === 'function') {
+      try {
+        const raw = localStorage.getItem(getStorageKeyForAccount(acc));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.schedule)) localSchedule = parsed.schedule;
+        }
+      } catch (e) {}
+    }
+    const cloudSchedule = Array.isArray(snap?.schedule) ? snap.schedule : null;
+    const chosenList = (cloudSchedule && (!localSchedule || snap?.updatedAt))
+      ? cloudSchedule
+      : (localSchedule || []);
+    const tName = acc?.teacherName || snap?.teacherName || 'Guru Sekolah';
+    const tSubj = acc?.mainSubject || snap?.teacherSubject || 'Umum';
+    chosenList.forEach(slot => {
+      rows.push({
+        ...slot,
+        _teacherId: tid,
+        _teacherName: tName,
+        _teacherSubject: tSubj
+      });
+    });
+  });
+
+  return rows;
+}
+
+function getSchoolAdminTeacherScheduleList(hub, teacherId) {
+  hub.teacherSchedulesByTeacherId = hub.teacherSchedulesByTeacherId || {};
+  const existingSnap = hub.teacherSchedulesByTeacherId[teacherId];
+  if (existingSnap && Array.isArray(existingSnap.schedule)) {
+    return existingSnap.schedule.map(s => ({ ...s }));
+  }
+  if (typeof isDemoMode === 'function' && isDemoMode()) {
+    const sample = (hub.sampleTeachers || []).find(t => t.id === teacherId);
+    if (sample && Array.isArray(sample.schedule)) return sample.schedule.map(s => ({ ...s }));
+  }
+  const teacherAcc = getSchoolManagedAccounts().find(a => a.id === teacherId);
+  if (teacherAcc && typeof getStorageKeyForAccount === 'function') {
+    try {
+      const raw = localStorage.getItem(getStorageKeyForAccount(teacherAcc));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.schedule)) return parsed.schedule.map(s => ({ ...s }));
+      }
+    } catch (e) {}
+  }
+  return [];
+}
+
+async function persistSchoolAdminTeacherSchedule(schoolCode, hub, teacherId, scheduleList) {
+  const isDemo = typeof isDemoMode === 'function' && isDemoMode();
+  const teacherAcc = getSchoolManagedAccounts().find(a => a.id === teacherId);
+  const teacherName = teacherAcc?.teacherName || hub.teacherSchedulesByTeacherId?.[teacherId]?.teacherName || 'Guru Sekolah';
+  const teacherSubject = teacherAcc?.mainSubject || hub.teacherSchedulesByTeacherId?.[teacherId]?.teacherSubject || 'Umum';
+  const nowIso = new Date().toISOString();
+  const cleanList = (scheduleList || []).map(sanitizeScheduleSlotForSchoolSync).filter(Boolean);
+
+  const snapshot = {
+    schoolCode,
+    teacherId,
+    teacherName,
+    teacherSubject,
+    schedule: cleanList,
+    updatedBy: 'admin_sekolah',
+    updatedAt: nowIso
+  };
+
+  hub.teacherSchedulesByTeacherId = hub.teacherSchedulesByTeacherId || {};
+  hub.teacherSchedulesByTeacherId[teacherId] = snapshot;
+
+  if (isDemo) {
+    const sample = (hub.sampleTeachers || []).find(t => t.id === teacherId);
+    if (sample) sample.schedule = cleanList;
+    saveSchoolHub(hub, schoolCode);
+    return true;
+  }
+
+  saveSchoolHub(hub, schoolCode);
+
+  // Jika guru tsb ada di browser yang sama, langsung sinkronkan ke storage lokal guru
+  if (teacherAcc && typeof getStorageKeyForAccount === 'function') {
+    try {
+      const storageKey = getStorageKeyForAccount(teacherAcc);
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        parsed.schedule = cleanList;
+        parsed._lastScheduleSyncAt = nowIso;
+        localStorage.setItem(storageKey, JSON.stringify(parsed));
+      }
+    } catch (e) {}
+  }
+
+  if (schoolCode !== 'SEKOLAH-DEMO-2026' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.saveSchoolTeacherSchedule) {
+    try {
+      await window.SiAdminCloud.saveSchoolTeacherSchedule(schoolCode, teacherId, snapshot);
+    } catch (err) {
+      console.warn('Gagal sinkron jadwal guru dari Admin Sekolah ke Cloud:', err);
+    }
+  }
+  return true;
+}
+
+async function refreshSchoolAdminSchedulesFromCloud() {
+  const code = getSchoolCodeForAccount();
+  showToast('Menyegarkan jadwal mengajar terbaru dari seluruh Portal Guru...', 'info');
+  await syncAllSchoolSchedulesFromCloud(code);
+  renderCurrentView();
+  showToast('Jadwal mengajar guru berhasil disegarkan!', 'success');
+}
+
+function renderSchoolAdminScheduleView() {
+  const allSlots = getSchoolAggregatedSchedules();
+  const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
+  const q = (window.schoolPortalState.scheduleSearch || '').toLowerCase().trim();
+  const tFilter = window.schoolPortalState.scheduleTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.scheduleClassFilter || 'ALL';
+  const todayDay = typeof getTodayDayNameID === 'function' ? getTodayDayNameID() : 'Senin';
+
+  const classOptions = Array.from(new Set(allSlots.map(s => s.className).filter(Boolean))).sort();
+  const filtered = allSlots.filter(s => {
+    if (tFilter !== 'ALL' && s._teacherId !== tFilter) return false;
+    if (cFilter !== 'ALL' && s.className !== cFilter) return false;
+    if (q) {
+      const hay = `${s.subject} ${s.className} ${s.room} ${s.note} ${s.day} ${s.period} ${s._teacherName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const activeTeacherCount = new Set(allSlots.map(s => s._teacherId)).size;
+  const todayCount = allSlots.filter(s => s.day === todayDay).length;
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Sinkronisasi 2 Arah Portal Guru ↔ Portal Admin:</strong> Jadwal yang diisi guru di Portal Guru otomatis tampil di sini, dan jadwal yang ditambah/diubah/dihapus oleh Admin Sekolah otomatis masuk ke Portal Guru guru bersangkutan.
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminSchedulesFromCloud()">↻ Segarkan Jadwal</button>
+      </div>
+
+      <div class="grid-4">
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Sesi Mengajar</div>
+            <div class="stat-value">${allSlots.length}</div>
+            <div class="stat-desc">Jadwal aktif per minggu</div>
+          </div>
+          <div class="stat-icon teal">${ICONS.calendar}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Guru Terjadwal</div>
+            <div class="stat-value">${activeTeacherCount} / ${teachers.length}</div>
+            <div class="stat-desc">Guru yang sudah punya jadwal</div>
+          </div>
+          <div class="stat-icon indigo">${ICONS.users}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Jadwal Hari Ini (${escapeHtml(todayDay)})</div>
+            <div class="stat-value" style="color:var(--primary);">${todayCount}</div>
+            <div class="stat-desc">Sesi berlangsung hari ini</div>
+          </div>
+          <div class="stat-icon green">${ICONS.checkSquare}</div>
+        </div>
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">Total Rombel / Kelas</div>
+            <div class="stat-value">${classOptions.length}</div>
+            <div class="stat-desc">${classOptions.slice(0, 3).join(', ') || 'Belum ada kelas'}</div>
+          </div>
+          <div class="stat-icon amber">${ICONS.school}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Jadwal Mengajar Mingguan Seluruh Guru</h3>
+            <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allSlots.length} sesi mengajar</p>
+          </div>
+          <div class="row" style="gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolAdminScheduleReport()">${icon('printer')} Cetak Jadwal A4</button>
+            <button type="button" class="btn btn-excel btn-sm" onclick="exportSchoolSchedulesToExcel()">${icon('sheet')} Export Excel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openSchoolAdminScheduleModal()">${icon('plus')} Tambah Jadwal Guru</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="toolbar-group" style="flex:1;min-width:220px;">
+              <input type="text" class="input input-sm" style="max-width:260px;" placeholder="Cari guru, mapel, kelas, ruang..." value="${escapeHtml(window.schoolPortalState.scheduleSearch)}" oninput="window.schoolPortalState.scheduleSearch=this.value; renderCurrentView();" />
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.scheduleTeacherFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${teachers.length})</option>
+                ${teachers.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.teacherName)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.scheduleClassFilter=this.value; renderCurrentView();">
+                <option value="ALL" ${cFilter === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
+                ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${cFilter === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="schedule-grid">
+            ${DAYS_LIST.map(day => {
+              const daySlots = filtered
+                .filter(s => s.day === day)
+                .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+              const isToday = day === todayDay;
+              return `
+                <div class="day-card ${isToday ? 'today' : ''}">
+                  <div class="day-card-header">
+                    <span>${day} ${isToday ? '<span class="badge badge-teal" style="margin-left:6px;">Hari Ini</span>' : ''}</span>
+                    <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminScheduleModal('${tFilter !== 'ALL' ? escapeHtml(tFilter) : ''}', '', '${day}')">+ Tambah</button>
+                  </div>
+                  <div>
+                    ${daySlots.length === 0 ? `
+                      <div style="padding:18px 14px;color:var(--text-light);font-size:12.5px;text-align:center;">Tidak ada jadwal mengajar</div>
+                    ` : daySlots.map(slot => `
+                      <div class="schedule-slot">
+                        <div style="min-width:0;">
+                          <span class="slot-time">${escapeHtml(slot.startTime)} – ${escapeHtml(slot.endTime)} ${slot.period ? `• ${escapeHtml(slot.period)}` : ''}</span>
+                          <div class="slot-subject">${escapeHtml(slot.subject)}</div>
+                          <div class="slot-meta">Kelas <strong>${escapeHtml(slot.className)}</strong> ${slot.room ? `• ${escapeHtml(slot.room)}` : ''}</div>
+                          <div style="margin-top:4px;"><span class="badge badge-indigo" style="font-size:10.5px;">Guru: ${escapeHtml(slot._teacherName)}</span></div>
+                          ${slot.note ? `<div class="slot-meta" style="font-style:italic;margin-top:2px;">${escapeHtml(slot.note)}</div>` : ''}
+                        </div>
+                        <div class="row" style="gap:4px;flex-shrink:0;">
+                          <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolAdminScheduleModal('${escapeHtml(slot._teacherId)}', '${escapeHtml(slot.id)}')" title="Edit Jadwal">${icon('edit')}</button>
+                          <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteSchoolAdminScheduleSlot('${escapeHtml(slot._teacherId)}', '${escapeHtml(slot.id)}')" title="Hapus Jadwal">${icon('trash')}</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openSchoolAdminScheduleModal(ownerTeacherId = '', slotId = '', defaultDay = 'Senin') {
+  const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
+  if (teachers.length === 0) {
+    showToast('Tambahkan akun guru terlebih dahulu di menu Akun Guru & Kepsek sebelum mengatur jadwal.', 'error');
+    return;
+  }
+  const existing = (ownerTeacherId && slotId)
+    ? getSchoolAggregatedSchedules().find(s => s._teacherId === ownerTeacherId && s.id === slotId)
+    : null;
+  const selectedTeacherId = existing ? existing._teacherId : (ownerTeacherId || teachers[0].id);
+  const selTeacher = teachers.find(t => t.id === selectedTeacherId) || teachers[0];
+  const s = existing || {
+    day: defaultDay || 'Senin',
+    period: 'Jam 1–2',
+    startTime: '07:30',
+    endTime: '08:50',
+    className: getSchoolAggregatedStudents()[0]?.className || 'VII-A',
+    subject: selTeacher?.mainSubject || 'Matematika',
+    room: '',
+    note: '',
+    alarmEnabled: true
+  };
+
+  openModal({
+    title: existing ? `Edit Jadwal Guru — ${existing._teacherName}` : 'Tambah Jadwal Mengajar Guru',
+    bodyHtml: `
+      <form id="sadmin-schedule-form" class="form-grid" onsubmit="saveSchoolAdminScheduleModal(event, '${escapeHtml(existing ? existing._teacherId : '')}', '${escapeHtml(existing ? existing.id : '')}')">
+        <div class="form-group full">
+          <label class="form-label" for="sadmin-sch-teacher">Pilih Guru *</label>
+          <select id="sadmin-sch-teacher" class="select" required>
+            ${teachers.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === selectedTeacherId ? 'selected' : ''}>${escapeHtml(t.teacherName)} (${escapeHtml(t.mainSubject || 'Umum')})</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-day">Hari *</label>
+          <select id="sadmin-sch-day" class="select">
+            ${DAYS_LIST.map(d => `<option value="${d}" ${s.day === d ? 'selected' : ''}>${d}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-period">Jam Pelajaran</label>
+          <input id="sadmin-sch-period" class="input" value="${escapeHtml(s.period || '')}" placeholder="Contoh: Jam 1–2" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-start">Waktu Mulai *</label>
+          <input id="sadmin-sch-start" type="time" class="input" required value="${escapeHtml(s.startTime || '07:30')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-end">Waktu Selesai *</label>
+          <input id="sadmin-sch-end" type="time" class="input" required value="${escapeHtml(s.endTime || '08:50')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-class">Kelas *</label>
+          <input id="sadmin-sch-class" class="input" required value="${escapeHtml(s.className || '')}" placeholder="VII-A" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sadmin-sch-subject">Mata Pelajaran *</label>
+          <input id="sadmin-sch-subject" class="input" required value="${escapeHtml(s.subject || '')}" placeholder="Matematika" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="sadmin-sch-room">Ruangan / Lokasi</label>
+          <input id="sadmin-sch-room" class="input" value="${escapeHtml(s.room || '')}" placeholder="Ruang 7A / Lab IPA" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="sadmin-sch-note">Catatan / Topik Singkat</label>
+          <input id="sadmin-sch-note" class="input" value="${escapeHtml(s.note || '')}" placeholder="Misal: Praktikum, Ulangan, Remedial" />
+        </div>
+        <div class="form-group full">
+          <label class="alarm-check-toggle">
+            <input id="sadmin-sch-alarm" type="checkbox" ${s.alarmEnabled === false ? '' : 'checked'} />
+            <span>Aktifkan alarm otomatis di perangkat guru sesuai jam mulai mengajar</span>
+          </label>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="sadmin-schedule-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Tambahkan Jadwal'}</button>
+    `
+  });
+}
+
+async function saveSchoolAdminScheduleModal(e, oldTeacherId = '', slotId = '') {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const targetTeacherId = document.getElementById('sadmin-sch-teacher')?.value || oldTeacherId;
+  const payload = {
+    day: document.getElementById('sadmin-sch-day')?.value || 'Senin',
+    period: document.getElementById('sadmin-sch-period')?.value.trim() || '',
+    startTime: document.getElementById('sadmin-sch-start')?.value || '07:30',
+    endTime: document.getElementById('sadmin-sch-end')?.value || '08:50',
+    className: document.getElementById('sadmin-sch-class')?.value.trim() || '',
+    subject: document.getElementById('sadmin-sch-subject')?.value.trim() || '',
+    room: document.getElementById('sadmin-sch-room')?.value.trim() || '',
+    note: document.getElementById('sadmin-sch-note')?.value.trim() || '',
+    alarmEnabled: document.getElementById('sadmin-sch-alarm') ? document.getElementById('sadmin-sch-alarm').checked : true
+  };
+
+  if (!targetTeacherId || !payload.className || !payload.subject) {
+    showToast('Guru, Kelas, dan Mata Pelajaran wajib diisi.', 'error');
+    return;
+  }
+
+  const schoolCode = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(schoolCode);
+
+  if (slotId && oldTeacherId && oldTeacherId !== targetTeacherId) {
+    const oldList = getSchoolAdminTeacherScheduleList(hub, oldTeacherId).filter(s => s.id !== slotId);
+    await persistSchoolAdminTeacherSchedule(schoolCode, hub, oldTeacherId, oldList);
+    const nextList = getSchoolAdminTeacherScheduleList(hub, targetTeacherId);
+    nextList.push({ id: slotId, ...payload });
+    await persistSchoolAdminTeacherSchedule(schoolCode, hub, targetTeacherId, nextList);
+    showToast('Jadwal guru berhasil dipindahkan & disinkronkan!', 'success');
+  } else if (slotId) {
+    const owner = oldTeacherId || targetTeacherId;
+    const list = getSchoolAdminTeacherScheduleList(hub, owner);
+    const idx = list.findIndex(s => s.id === slotId);
+    if (idx !== -1) list[idx] = { ...list[idx], ...payload };
+    else list.push({ id: slotId, ...payload });
+    await persistSchoolAdminTeacherSchedule(schoolCode, hub, owner, list);
+    showToast('Jadwal mengajar guru berhasil diperbarui & disinkronkan!', 'success');
+  } else {
+    const list = getSchoolAdminTeacherScheduleList(hub, targetTeacherId);
+    list.push({ id: generateId('sch'), ...payload });
+    await persistSchoolAdminTeacherSchedule(schoolCode, hub, targetTeacherId, list);
+    showToast('Jadwal mengajar guru ditambahkan & otomatis sinkron ke Portal Guru!', 'success');
+  }
+
+  closeModal();
+  renderCurrentView();
+}
+
+function deleteSchoolAdminScheduleSlot(teacherId, slotId) {
+  const slot = getSchoolAggregatedSchedules().find(s => s._teacherId === teacherId && s.id === slotId);
+  if (!slot) return;
+  confirmAction(
+    'Hapus Jadwal Mengajar Guru',
+    `Yakin ingin menghapus jadwal "${slot.subject}" (${slot.day} ${slot.startTime}–${slot.endTime}, Kelas ${slot.className}) milik ${slot._teacherName}?`,
+    async () => {
+      const schoolCode = getSchoolCodeForAccount();
+      const hub = loadSchoolHub(schoolCode);
+      const nextList = getSchoolAdminTeacherScheduleList(hub, teacherId).filter(s => s.id !== slotId);
+      await persistSchoolAdminTeacherSchedule(schoolCode, hub, teacherId, nextList);
+      showToast('Jadwal guru berhasil dihapus & disinkronkan.', 'info');
+      renderCurrentView();
+    },
+    'Hapus Jadwal',
+    true
+  );
+}
+
+function exportSchoolSchedulesToExcel() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const hub = loadSchoolHub();
+  const slots = getSchoolAggregatedSchedules();
+  if (slots.length === 0) {
+    showToast('Belum ada jadwal mengajar guru untuk diexport.', 'error');
+    return;
+  }
+  const dayOrder = { Senin: 1, Selasa: 2, Rabu: 3, Kamis: 4, Jumat: 5, Sabtu: 6 };
+  const sorted = [...slots].sort((a, b) => (dayOrder[a.day] || 9) - (dayOrder[b.day] || 9) || (a.startTime || '').localeCompare(b.startTime || ''));
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(sorted.map((s, i) => ({
+    No: i + 1,
+    Hari: s.day,
+    'Waktu': `${s.startTime} - ${s.endTime}`,
+    'Jam Ke': s.period || '-',
+    'Nama Guru': s._teacherName,
+    'Mata Pelajaran': s.subject,
+    Kelas: s.className,
+    Ruangan: s.room || '-',
+    Catatan: s.note || '-'
+  })));
+  XLSX.utils.book_append_sheet(wb, ws, 'Jadwal Guru Sekolah');
+  const safeName = (hub.schoolProfile?.schoolName || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Jadwal_Guru_${safeName}_${getTodayISO()}.xlsx`);
+  showToast('Jadwal mengajar seluruh guru berhasil diexport ke Excel!', 'success');
+}
+
+function printSchoolAdminScheduleReport() {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile;
+  const slots = getSchoolAggregatedSchedules();
+  const dayOrder = { Senin: 1, Selasa: 2, Rabu: 3, Kamis: 4, Jumat: 5, Sabtu: 6 };
+  const sorted = [...slots].sort((a, b) => (dayOrder[a.day] || 9) - (dayOrder[b.day] || 9) || (a.startTime || '').localeCompare(b.startTime || ''));
+  const rows = sorted.map((s, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td><strong>${escapeHtml(s.day)}</strong></td>
+      <td>${escapeHtml(s.startTime)} – ${escapeHtml(s.endTime)}${s.period ? `<br/><span style="font-size:10.5px;color:#475569;">${escapeHtml(s.period)}</span>` : ''}</td>
+      <td><strong>${escapeHtml(s._teacherName)}</strong></td>
+      <td>${escapeHtml(s.subject)}</td>
+      <td class="text-center">${escapeHtml(s.className)}</td>
+      <td>${escapeHtml(s.room || '-')}</td>
+      <td>${escapeHtml(s.note || '-')}</td>
+    </tr>
+  `).join('');
+
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+        <div class="kop-sub">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+      </div>
+      <div class="report-title">JADWAL MENGAJAR DEWAN GURU</div>
+      <table class="report-table">
+        <thead>
+          <tr><th>No</th><th>Hari</th><th>Waktu</th><th>Nama Guru</th><th>Mata Pelajaran</th><th>Kelas</th><th>Ruang</th><th>Keterangan</th></tr>
+        </thead>
+        <tbody>${rows || '<tr><td colspan="8" class="text-center">Belum ada jadwal mengajar guru</td></tr>'}</tbody>
+      </table>
+      <div class="signature-grid">
+        <div></div>
+        <div></div>
+        <div><div>${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(sp.principalName || '...........................')}</div><div>NIP. ${escapeHtml(sp.principalNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
+}
+
+/* ============================================================================
+   MENU LAPORAN BELAJAR SISWA DI PORTAL ADMIN SEKOLAH (OTOMATIS & SIAP CETAK)
+   ============================================================================ */
+function getSchoolAggregatedReports(account = activeAccount) {
+  const hub = loadSchoolHub(account);
+  const sp = hub.schoolProfile || {};
+  const isDemo = typeof isDemoMode === 'function' && isDemoMode(account);
+  const entries = [];
+
+  if (isDemo) {
+    const syncedMap = hub.teacherStudentsByTeacherId || {};
+    (hub.sampleTeachers || []).forEach(t => {
+      const snap = syncedMap[t.id];
+      const students = snap && Array.isArray(snap.students) ? snap.students : (Array.isArray(t.students) ? t.students : []);
+      const defaultGrades = (t.gradeSummary || []).map(g => ({
+        subject: g.subject,
+        kkm: Number(sp.defaultKkm) || 75,
+        avgDaily: g.avg,
+        uts: g.avg,
+        uas: g.avg,
+        praktik: null,
+        finalScore: g.avg,
+        predicate: g.avg >= 90 ? 'A' : (g.avg >= 80 ? 'B' : 'C'),
+        status: g.avg >= (Number(sp.defaultKkm) || 75) ? 'Tuntas' : 'Perlu Bimbingan'
+      }));
+      students.forEach(stu => {
+        const rep = snap?.reportsByStudentId?.[stu.id] || {
+          attendance: { H: 18, S: 1, I: 0, A: 0, T: 0, percent: 95 },
+          grades: defaultGrades.length > 0 ? defaultGrades : [{ subject: t.mainSubject || 'Umum', kkm: 75, avgDaily: 85, uts: 84, uas: 86, praktik: 88, finalScore: 85.8, predicate: 'B', status: 'Tuntas' }],
+          extracurriculars: [],
+          notes: [],
+          homeroomNote: 'Ananda mengikuti kegiatan pembelajaran dengan baik dan aktif berdiskusi di kelas.',
+          recommendation: ''
+        };
+        entries.push({
+          key: `${t.id}::${stu.id}`,
+          teacherId: t.id,
+          teacherName: t.teacherName,
+          teacherNip: t.teacherNip || '-',
+          teacherSubject: t.mainSubject || 'Umum',
+          student: stu,
+          report: rep,
+          profile: {
+            ...sp,
+            teacherName: t.teacherName,
+            teacherNip: t.teacherNip || '-'
+          }
+        });
+      });
+    });
+    return entries;
+  }
+
+  const managedTeachers = getSchoolManagedAccounts(account).filter(a => a && a.id !== 'acc_demo' && getAccountPortalRole(a) === 'guru');
+  const teacherById = new Map(managedTeachers.map(t => [t.id, t]));
+  const syncedMap = hub.teacherStudentsByTeacherId || {};
+  const allTeacherIds = new Set([...teacherById.keys(), ...Object.keys(syncedMap)]);
+
+  allTeacherIds.forEach(tid => {
+    const acc = teacherById.get(tid);
+    const snap = syncedMap[tid];
+    let localState = null;
+    if (acc && typeof getStorageKeyForAccount === 'function') {
+      try {
+        const raw = localStorage.getItem(getStorageKeyForAccount(acc));
+        if (raw) localState = JSON.parse(raw);
+      } catch (e) {}
+    }
+    const localReports = localState ? buildTeacherStudentReportSnapshotsFromState(localState) : {};
+    const cloudStudents = Array.isArray(snap?.students) ? snap.students : null;
+    const localStudents = Array.isArray(localState?.students) ? localState.students : null;
+    const students = (cloudStudents && (!localStudents || cloudStudents.length >= localStudents.length || snap?.updatedAt))
+      ? cloudStudents
+      : (localStudents || []);
+
+    const tProf = snap?.teacherProfile || localState?.profile || {};
+    const teacherName = acc?.teacherName || tProf.teacherName || snap?.teacherName || 'Guru Sekolah';
+    const teacherSubject = acc?.mainSubject || tProf.mainSubject || snap?.teacherSubject || 'Umum';
+
+    students.forEach(stu => {
+      const rep = snap?.reportsByStudentId?.[stu.id] || localReports[stu.id] || {
+        attendance: { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 },
+        grades: [{ subject: teacherSubject, kkm: Number(sp.defaultKkm) || 75, avgDaily: null, uts: null, uas: null, praktik: null, finalScore: null, predicate: '-', status: '-' }],
+        extracurriculars: [],
+        notes: [],
+        homeroomNote: '',
+        recommendation: ''
+      };
+      entries.push({
+        key: `${tid}::${stu.id}`,
+        teacherId: tid,
+        teacherName,
+        teacherNip: tProf.teacherNip || '-',
+        teacherSubject,
+        student: stu,
+        report: rep,
+        profile: {
+          schoolName: sp.schoolName || tProf.schoolName || activeAccount?.schoolName || 'SEKOLAH / MADRASAH',
+          schoolNpsn: sp.schoolNpsn || tProf.schoolNpsn || '',
+          schoolAddress: sp.schoolAddress || tProf.schoolAddress || '',
+          schoolCity: sp.schoolCity || tProf.schoolCity || 'Kota',
+          principalName: sp.principalName || tProf.principalName || '',
+          principalNip: sp.principalNip || tProf.principalNip || '',
+          academicYear: sp.academicYear || tProf.academicYear || '2026/2027',
+          semester: sp.semester || tProf.semester || 'Ganjil',
+          teacherName,
+          teacherNip: tProf.teacherNip || '-'
+        }
+      });
+    });
+  });
+
+  return entries;
+}
+
+function buildSchoolAdminStudentReportHtml(entry) {
+  if (!entry) return '';
+  const p = entry.profile || {};
+  const student = entry.student || {};
+  const rep = entry.report || {};
+  const att = rep.attendance || { H: 0, S: 0, I: 0, A: 0, T: 0, percent: 100 };
+  const grades = Array.isArray(rep.grades) ? rep.grades : [];
+  const ekskuls = Array.isArray(rep.extracurriculars) ? rep.extracurriculars : [];
+  const notes = Array.isArray(rep.notes) ? rep.notes : [];
+
+  const gradeRows = grades.length === 0
+    ? '<tr><td colspan="10" class="text-center text-muted">Belum ada nilai yang diinput guru</td></tr>'
+    : grades.map((g, idx) => `
+      <tr>
+        <td class="text-center">${idx + 1}</td>
+        <td><strong>${escapeHtml(g.subject)}</strong></td>
+        <td class="text-center">${escapeHtml(g.kkm ?? 75)}</td>
+        <td class="text-center">${g.avgDaily ?? '-'}</td>
+        <td class="text-center">${g.uts ?? '-'}</td>
+        <td class="text-center">${g.uas ?? '-'}</td>
+        <td class="text-center">${g.praktik ?? '-'}</td>
+        <td class="text-center"><strong>${g.finalScore ?? '-'}</strong></td>
+        <td class="text-center">${escapeHtml(g.predicate || '-')}</td>
+        <td>${escapeHtml(g.status || '-')}</td>
+      </tr>
+    `).join('');
+
+  return `
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(p.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(p.schoolAddress || '')}${p.schoolNpsn ? ` • NPSN: ${escapeHtml(p.schoolNpsn)}` : ''}</div>
+        <div class="kop-sub">Tahun Ajaran ${escapeHtml(p.academicYear || '2026/2027')} • Semester ${escapeHtml(p.semester || 'Ganjil')}</div>
+      </div>
+      <div class="report-title">LAPORAN PERKEMBANGAN BELAJAR SISWA</div>
+
+      <div class="report-meta-grid">
+        <div>
+          <div class="report-meta-row"><span class="label">Nama Siswa</span><span>: <strong>${escapeHtml(student.name || '-')}</strong></span></div>
+          <div class="report-meta-row"><span class="label">NIS / NISN</span><span>: ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Kelas</span><span>: ${escapeHtml(student.className || '-')}</span></div>
+        </div>
+        <div>
+          <div class="report-meta-row"><span class="label">Tahun Ajaran</span><span>: ${escapeHtml(p.academicYear || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Semester</span><span>: ${escapeHtml(p.semester || '-')}</span></div>
+          <div class="report-meta-row"><span class="label">Orang Tua / Wali</span><span>: ${escapeHtml(student.parentName || '-')}</span></div>
+        </div>
+      </div>
+
+      <div class="report-section-title">A. Rekapitulasi Nilai Akademik</div>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width:32px;">No</th>
+            <th>Mata Pelajaran</th>
+            <th>KKM</th>
+            <th>Rata NH</th>
+            <th>UTS</th>
+            <th>UAS</th>
+            <th>Praktik</th>
+            <th>Nilai Akhir</th>
+            <th>Pred.</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>${gradeRows}</tbody>
+      </table>
+
+      <div class="report-section-title">B. Rekapitulasi Kehadiran</div>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th class="text-center">Hadir</th>
+            <th class="text-center">Sakit</th>
+            <th class="text-center">Izin</th>
+            <th class="text-center">Tanpa Keterangan (Alfa)</th>
+            <th class="text-center">Terlambat</th>
+            <th class="text-center">Persentase Kehadiran</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">${att.H || 0} hari</td>
+            <td class="text-center">${att.S || 0} hari</td>
+            <td class="text-center">${att.I || 0} hari</td>
+            <td class="text-center">${att.A || 0} hari</td>
+            <td class="text-center">${att.T || 0} kali</td>
+            <td class="text-center"><strong>${att.percent ?? 100}%</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="report-section-title">C. Kegiatan Ekstrakurikuler</div>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width:32px;">No</th>
+            <th>Nama Ekstrakurikuler</th>
+            <th class="text-center" style="width:76px;">Predikat</th>
+            <th>Keterangan / Capaian</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ekskuls.length === 0 ? `
+            <tr><td colspan="4" class="text-center text-muted">Belum ada catatan ekstrakurikuler</td></tr>
+          ` : ekskuls.map((e, i) => `
+            <tr>
+              <td class="text-center">${i + 1}</td>
+              <td><strong>${escapeHtml(e.name)}</strong></td>
+              <td class="text-center"><strong>${escapeHtml(e.predicate)}</strong></td>
+              <td>${escapeHtml(e.description || '-')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      <div class="report-section-title">D. Catatan Guru / Wali Kelas &amp; Prestasi</div>
+      <div style="border:1px solid #94a3b8;padding:10px 12px;font-size:12.5px;min-height:60px;background:#fcfdff;">
+        <p style="margin:0 0 6px;"><strong>Catatan Perkembangan:</strong> ${escapeHtml(rep.homeroomNote || 'Ananda mengikuti kegiatan pembelajaran dengan baik dan menunjukkan sikap positif di kelas.')}</p>
+        ${rep.recommendation ? `<p style="margin:0 0 6px;"><strong>Rekomendasi:</strong> ${escapeHtml(rep.recommendation)}</p>` : ''}
+        ${notes.length > 0 ? `
+          <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
+            <strong>Catatan Khusus / Prestasi:</strong>
+            <ul style="margin:4px 0 0;padding-left:18px;">
+              ${notes.map(n => `<li>[${escapeHtml(n.category)} — ${formatShortDateID(n.date)}] <strong>${escapeHtml(n.title)}</strong>: ${escapeHtml(n.content)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="signature-grid">
+        <div>
+          <div>Mengetahui,<br/>Orang Tua / Wali Siswa</div>
+          <div class="sig-space"></div>
+          <div class="sig-name">${escapeHtml(student.parentName || '...........................')}</div>
+        </div>
+        <div>
+          <div>Mengetahui,<br/>Kepala Sekolah</div>
+          <div class="sig-space"></div>
+          <div class="sig-name">${escapeHtml(p.principalName || '...........................')}</div>
+          <div>NIP. ${escapeHtml(p.principalNip || '-')}</div>
+        </div>
+        <div>
+          <div>${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru / Wali Kelas</div>
+          <div class="sig-space"></div>
+          <div class="sig-name">${escapeHtml(p.teacherName || '...........................')}</div>
+          <div>NIP. ${escapeHtml(p.teacherNip || '-')}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function refreshSchoolAdminReportsFromCloud() {
+  const code = getSchoolCodeForAccount();
+  showToast('Menyegarkan laporan belajar siswa terbaru dari Portal Guru...', 'info');
+  await syncAllSchoolStudentsFromCloud(code);
+  renderCurrentView();
+  showToast('Laporan belajar siswa berhasil disegarkan!', 'success');
+}
+
+function renderSchoolAdminReportsView() {
+  const allEntries = getSchoolAggregatedReports();
+  const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
+
+  const teacherOptions = [];
+  const seenT = new Set();
+  allEntries.forEach(e => {
+    if (e.teacherId && !seenT.has(e.teacherId)) {
+      seenT.add(e.teacherId);
+      teacherOptions.push({ id: e.teacherId, name: e.teacherName });
+    }
+  });
+  const classOptions = Array.from(new Set(allEntries.map(e => e.student?.className).filter(Boolean))).sort();
+
+  const filtered = allEntries.filter(e => {
+    if (tFilter !== 'ALL' && e.teacherId !== tFilter) return false;
+    if (cFilter !== 'ALL' && e.student?.className !== cFilter) return false;
+    return true;
+  });
+
+  if (allEntries.length === 0) {
+    return `
+      <div class="stack">
+        <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong>Sinkronisasi Otomatis Laporan Belajar Siswa:</strong> Laporan nilai, kehadiran, ekstrakurikuler, dan catatan wali kelas dari Portal Guru otomatis masuk ke halaman ini agar Admin dapat melihat dan mencetaknya.
+          </div>
+          <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminReportsFromCloud()">↻ Segarkan Laporan</button>
+        </div>
+        <div class="card"><div class="card-body">
+          <div class="empty-state">
+            <h4>Belum ada Laporan Belajar Siswa dari Portal Guru</h4>
+            <p>Saat guru mengisi Data Siswa, Absensi, Nilai, dan Catatan di Portal Guru, pratinjau rapor siap cetak otomatis tampil di sini.</p>
+          </div>
+        </div></div>
+      </div>
+    `;
+  }
+
+  let current = filtered.find(e => e.key === window.schoolPortalState.reportStudentKey) || filtered[0] || allEntries[0];
+  window.schoolPortalState.reportStudentKey = current.key;
+  const currentIdx = filtered.findIndex(e => e.key === current.key);
+  const waNum = typeof normalizeWaNumber === 'function' ? normalizeWaNumber(current.student?.parentWa) : '';
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Laporan Belajar Siswa Sinkron dari Portal Guru:</strong> Menampilkan <strong>${filtered.length}</strong> laporan siswa siap pratinjau &amp; cetak A4 sesuai input nilai, absensi, ekskul, dan catatan guru.
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminReportsFromCloud()">↻ Segarkan Laporan</button>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar" style="margin-bottom:0;">
+            <div class="toolbar-group" style="flex-wrap:wrap;">
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.reportTeacherFilter=this.value; window.schoolPortalState.reportStudentKey=''; renderCurrentView();">
+                <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${teacherOptions.length})</option>
+                ${teacherOptions.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.reportClassFilter=this.value; window.schoolPortalState.reportStudentKey=''; renderCurrentView();">
+                <option value="ALL" ${cFilter === 'ALL' ? 'selected' : ''}>Semua Kelas</option>
+                ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${cFilter === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+              </select>
+              <select class="select select-sm" style="width:auto;min-width:220px;" onchange="window.schoolPortalState.reportStudentKey=this.value; renderCurrentView();">
+                ${filtered.map(e => `<option value="${escapeHtml(e.key)}" ${e.key === current.key ? 'selected' : ''}>${escapeHtml(e.student.name)} (${escapeHtml(e.student.className || '-')}) — ${escapeHtml(e.teacherName)}</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-outline btn-xs" ${currentIdx <= 0 ? 'disabled' : ''} onclick="stepSchoolAdminReportStudent(-1)">← Sebelumnya</button>
+              <button type="button" class="btn btn-outline btn-xs" ${currentIdx >= filtered.length - 1 ? 'disabled' : ''} onclick="stepSchoolAdminReportStudent(1)">Berikutnya →</button>
+            </div>
+            <div class="toolbar-group" style="flex-wrap:wrap;">
+              ${waNum ? `<button type="button" class="btn btn-wa btn-sm" onclick="sendSchoolAdminReportWa('${escapeHtml(current.key)}')">${icon('wa')} Kirim WA Ortu</button>` : ''}
+              <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolAdminBatchReports()">${icon('printer')} Cetak Semua (${filtered.length})</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="printSchoolAdminStudentReport('${escapeHtml(current.key)}')">${icon('printer')} Cetak / Simpan PDF</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${buildSchoolAdminStudentReportHtml(current)}
+    </div>
+  `;
+}
+
+function stepSchoolAdminReportStudent(delta) {
+  const allEntries = getSchoolAggregatedReports();
+  const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
+  const filtered = allEntries.filter(e =>
+    (tFilter === 'ALL' || e.teacherId === tFilter) &&
+    (cFilter === 'ALL' || e.student?.className === cFilter)
+  );
+  const idx = filtered.findIndex(e => e.key === window.schoolPortalState.reportStudentKey);
+  const next = filtered[idx + delta];
+  if (next) {
+    window.schoolPortalState.reportStudentKey = next.key;
+    renderCurrentView();
+  }
+}
+
+function printSchoolAdminStudentReport(reportKey) {
+  const entry = getSchoolAggregatedReports().find(e => e.key === reportKey);
+  if (!entry) return;
+  printDocumentHtml(buildSchoolAdminStudentReportHtml(entry));
+}
+
+function printSchoolAdminBatchReports() {
+  const allEntries = getSchoolAggregatedReports();
+  const tFilter = window.schoolPortalState.reportTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.reportClassFilter || 'ALL';
+  const filtered = allEntries.filter(e =>
+    (tFilter === 'ALL' || e.teacherId === tFilter) &&
+    (cFilter === 'ALL' || e.student?.className === cFilter)
+  );
+  if (filtered.length === 0) {
+    showToast('Belum ada laporan siswa untuk dicetak.', 'error');
+    return;
+  }
+  const combinedHtml = filtered.map((entry, idx) =>
+    `<div style="${idx < filtered.length - 1 ? 'page-break-after:always;' : ''}">${buildSchoolAdminStudentReportHtml(entry)}</div>`
+  ).join('');
+  printDocumentHtml(combinedHtml);
+}
+
+function sendSchoolAdminReportWa(reportKey) {
+  const entry = getSchoolAggregatedReports().find(e => e.key === reportKey);
+  if (!entry || !entry.student?.parentWa) return;
+  const s = entry.student;
+  const p = entry.profile || {};
+  const rep = entry.report || {};
+  const att = rep.attendance || { H: 0, S: 0, I: 0, A: 0, percent: 100 };
+  const gradesText = (rep.grades || [])
+    .map(g => `• ${g.subject}: ${g.finalScore ?? '-'} (${g.predicate || '-'} — ${g.status || '-'})`)
+    .join('\n');
+  const msg = `Assalamu'alaikum Bapak/Ibu *${s.parentName || 'Wali Murid'}*,\n\nBerikut *Laporan Perkembangan Belajar* ananda *${s.name}* (Kelas ${s.className || '-'}) di *${p.schoolName || 'Sekolah'}* (TA ${p.academicYear || '-'} Sem. ${p.semester || '-'}):\n\n*Rekap Nilai:*\n${gradesText || '• Belum ada nilai'}\n\n*Kehadiran:* Hadir ${att.H || 0}, Sakit ${att.S || 0}, Izin ${att.I || 0}, Alfa ${att.A || 0} (${att.percent ?? 100}%)\n${rep.homeroomNote ? `\n*Catatan Guru (${entry.teacherName}):*\n${rep.homeroomNote}\n` : ''}\nTerima kasih.`;
+  window.open(buildWaLink(s.parentWa, msg), '_blank', 'noopener,noreferrer');
 }

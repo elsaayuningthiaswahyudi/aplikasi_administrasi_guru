@@ -1152,7 +1152,8 @@ function enterAppWithAccount(account) {
     } else if ((role === 'admin_sekolah' || role === 'kepsek') && !(typeof isDemoMode === 'function' && isDemoMode(account))) {
       Promise.all([
         typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud(sc) : Promise.resolve(),
-        typeof syncAllSchoolStudentsFromCloud === 'function' ? syncAllSchoolStudentsFromCloud(sc) : Promise.resolve()
+        typeof syncAllSchoolStudentsFromCloud === 'function' ? syncAllSchoolStudentsFromCloud(sc) : Promise.resolve(),
+        typeof syncAllSchoolSchedulesFromCloud === 'function' ? syncAllSchoolSchedulesFromCloud(sc) : Promise.resolve()
       ]).then(() => {
         if (typeof migrateLegacySchoolSubAccounts === 'function') {
           return migrateLegacySchoolSubAccounts(sc);
@@ -1162,6 +1163,8 @@ function enterAppWithAccount(account) {
           currentView === 'sadmin-dashboard' ||
           currentView === 'sadmin-accounts' ||
           currentView === 'sadmin-students' ||
+          currentView === 'sadmin-schedule' ||
+          currentView === 'sadmin-reports' ||
           currentView === 'kepsek-dashboard' ||
           currentView === 'kepsek-supervision'
         )) {

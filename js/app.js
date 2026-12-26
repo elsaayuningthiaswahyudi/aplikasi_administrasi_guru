@@ -20,7 +20,9 @@ const VIEW_META = {
   'kepsek-supervision': { title: 'Monitoring & Isi Administrasi Guru', subtitle: 'Periksa siswa, absensi, perangkat ajar, jadwal, jurnal, dan nilai seluruh guru' },
   'sadmin-dashboard': { title: 'Dashboard Admin Sekolah', subtitle: 'Kelola kuota lisensi paket sekolah dan seluruh akun guru serta kepala sekolah' },
   'sadmin-accounts': { title: 'Kelola Akun Guru & Kepala Sekolah', subtitle: 'Buat akun baru, aktifkan/nonaktifkan akses, dan kirim login via WhatsApp' },
-  'sadmin-students': { title: 'Data Siswa Sekolah', subtitle: 'Seluruh data siswa lengkap otomatis tersinkron dari Portal Guru' },
+  'sadmin-students': { title: 'Data Siswa Sekolah', subtitle: 'Seluruh data siswa lengkap otomatis tersinkron dari Portal Guru & dapat dikelola Admin' },
+  'sadmin-schedule': { title: 'Jadwal Mengajar Guru', subtitle: 'Pantau, tambah, ubah, dan hapus jadwal mengajar guru secara sinkron 2 arah' },
+  'sadmin-reports': { title: 'Laporan Belajar Siswa', subtitle: 'Lihat pratinjau dan cetak laporan belajar siswa secara sinkron dari Portal Guru' },
   'sadmin-settings': { title: 'Pengaturan & Kop Surat Sekolah', subtitle: 'Atur identitas resmi sekolah yang berlaku bagi seluruh akun instansi' },
   'sadmin-backup': { title: 'Backup & Export Data Sekolah', subtitle: 'Unduh rekap seluruh guru dan laporan kelengkapan administrasi sekolah' }
 };
@@ -97,13 +99,25 @@ function navigateTo(viewName) {
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'instant' });
 
-  // Segarkan otomatis data siswa terbaru dari Cloud saat Admin/Kepsek membuka menu siswa/supervisi
-  if ((viewName === 'sadmin-students' || viewName === 'kepsek-supervision') &&
-      typeof syncAllSchoolStudentsFromCloud === 'function' &&
-      typeof isDemoMode === 'function' && !isDemoMode()) {
-    syncAllSchoolStudentsFromCloud().then(hub => {
-      if (hub && currentView === viewName) renderCurrentView();
-    }).catch(() => {});
+  // Segarkan otomatis data terbaru dari Cloud saat Admin/Kepsek/Guru membuka menu sinkron
+  if (typeof isDemoMode === 'function' && !isDemoMode()) {
+    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-supervision') &&
+        typeof syncAllSchoolStudentsFromCloud === 'function') {
+      syncAllSchoolStudentsFromCloud().then(hub => {
+        if (hub && currentView === viewName) renderCurrentView();
+      }).catch(() => {});
+    }
+    if ((viewName === 'sadmin-schedule' || viewName === 'kepsek-supervision') &&
+        typeof syncAllSchoolSchedulesFromCloud === 'function') {
+      syncAllSchoolSchedulesFromCloud().then(hub => {
+        if (hub && currentView === viewName) renderCurrentView();
+      }).catch(() => {});
+    }
+    if (viewName === 'schedule' && typeof syncSchoolTeacherStudentsOnLogin === 'function' &&
+        typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) &&
+        typeof getAccountPortalRole === 'function' && getAccountPortalRole(activeAccount) === 'guru') {
+      syncSchoolTeacherStudentsOnLogin(activeAccount).catch(() => {});
+    }
   }
 }
 
@@ -129,6 +143,8 @@ function renderCurrentView() {
     case 'sadmin-dashboard': html = renderSchoolAdminDashboardView(); break;
     case 'sadmin-accounts': html = renderSchoolAdminAccountsView(); break;
     case 'sadmin-students': html = renderSchoolAdminStudentsView(); break;
+    case 'sadmin-schedule': html = renderSchoolAdminScheduleView(); break;
+    case 'sadmin-reports': html = renderSchoolAdminReportsView(); break;
     case 'sadmin-settings': html = renderKepsekSchoolProfileView(); break;
     case 'sadmin-backup': html = renderSchoolAdminBackupView(); break;
     default: html = renderDashboardView();
@@ -269,8 +285,15 @@ function updateSidebarSummary() {
       const ab = document.getElementById('badge-sadmin-accounts');
       if (ab) ab.textContent = String(getSchoolManagedAccounts().length);
       if (typeof getSchoolAggregatedStudents === 'function') {
+        const stuCount = String(getSchoolAggregatedStudents().length);
         const sb = document.getElementById('badge-sadmin-students');
-        if (sb) sb.textContent = String(getSchoolAggregatedStudents().length);
+        if (sb) sb.textContent = stuCount;
+        const rb = document.getElementById('badge-sadmin-reports');
+        if (rb) rb.textContent = stuCount;
+      }
+      if (typeof getSchoolAggregatedSchedules === 'function') {
+        const schb = document.getElementById('badge-sadmin-schedule');
+        if (schb) schb.textContent = String(getSchoolAggregatedSchedules().length);
       }
     }
   }

@@ -376,7 +376,9 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
         teacherId: String(teacherId).trim(),
         teacherName: snapshot?.teacherName || '',
         teacherSubject: snapshot?.teacherSubject || '',
+        teacherProfile: snapshot?.teacherProfile || null,
         students: Array.isArray(snapshot?.students) ? snapshot.students : [],
+        reportsByStudentId: snapshot?.reportsByStudentId || {},
         updatedAt: now
       },
       updated_at: now
@@ -396,6 +398,56 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     if (!Array.isArray(rows)) return [];
     return rows
       .filter(r => r && r.data && Array.isArray(r.data.students))
+      .map(r => ({
+        ...r.data,
+        updatedAt: r.updated_at || r.data.updatedAt || ''
+      }));
+  }
+
+  /* Sinkronisasi 2 Arah Jadwal Mengajar per Guru (Portal Guru <-> Portal Admin Sekolah)
+     via siadmin_config (id = school_schedule_<schoolCode>__<teacherId>) — terpisah dari siadmin_accounts Owner */
+  function getSchoolSchedulePrefix(schoolCode) {
+    const safeSchool = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `school_schedule_${safeSchool || 'default'}__`;
+  }
+
+  function getSchoolScheduleConfigId(schoolCode, teacherId) {
+    const safeTeacher = String(teacherId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `${getSchoolSchedulePrefix(schoolCode)}${safeTeacher || 'guru'}`;
+  }
+
+  async function saveSchoolTeacherSchedule(schoolCode, teacherId, snapshot) {
+    if (!schoolCode || !teacherId || !isConfigured()) return null;
+    const now = new Date().toISOString();
+    const id = getSchoolScheduleConfigId(schoolCode, teacherId);
+    const payload = {
+      id,
+      data: {
+        schoolCode: String(schoolCode).trim(),
+        teacherId: String(teacherId).trim(),
+        teacherName: snapshot?.teacherName || '',
+        teacherSubject: snapshot?.teacherSubject || '',
+        schedule: Array.isArray(snapshot?.schedule) ? snapshot.schedule : [],
+        updatedBy: snapshot?.updatedBy || 'guru',
+        updatedAt: now
+      },
+      updated_at: now
+    };
+    await request('siadmin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(payload)
+    });
+    return payload.data;
+  }
+
+  async function fetchAllSchoolSchedules(schoolCode) {
+    if (!schoolCode || !isConfigured()) return [];
+    const prefix = getSchoolSchedulePrefix(schoolCode);
+    const rows = await request(`siadmin_config?id=like.${encodeURIComponent(prefix + '*')}&select=id,data,updated_at`);
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter(r => r && r.data && Array.isArray(r.data.schedule))
       .map(r => ({
         ...r.data,
         updatedAt: r.updated_at || r.data.updatedAt || ''
@@ -442,6 +494,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     fetchSchoolRoster,
     saveSchoolRoster,
     saveSchoolTeacherStudents,
-    fetchAllSchoolStudents
+    fetchAllSchoolStudents,
+    saveSchoolTeacherSchedule,
+    fetchAllSchoolSchedules
   };
 })(window);

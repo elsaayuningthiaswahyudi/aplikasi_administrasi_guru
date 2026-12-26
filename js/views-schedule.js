@@ -28,6 +28,8 @@ function renderWeeklyScheduleTab() {
 
   return `
     <div class="stack">
+      ${typeof renderScheduleAlarmPanel === 'function' ? renderScheduleAlarmPanel() : ''}
+
       <div class="row-between">
         <div>
           <h3 style="margin:0;font-size:16px;">Jadwal Mengajar — ${escapeHtml(appState.profile.teacherName || 'Guru')}</h3>
@@ -64,6 +66,12 @@ function renderWeeklyScheduleTab() {
                       ${slot.note ? `<div class="slot-meta" style="font-style:italic;">${escapeHtml(slot.note)}</div>` : ''}
                     </div>
                     <div class="row" style="gap:4px;flex-shrink:0;">
+                      <button
+                        type="button"
+                        class="btn ${slot.alarmEnabled === false ? 'btn-outline' : 'btn-alarm-on'} btn-xs"
+                        onclick="toggleSlotAlarm('${slot.id}')"
+                        title="${slot.alarmEnabled === false ? 'Alarm sesi ini mati — klik untuk aktifkan' : `Alarm aktif pukul ${escapeHtml(slot.startTime)} — klik untuk matikan`}"
+                      >${slot.alarmEnabled === false ? icon('bellOff') : icon('bell')}</button>
                       <button class="btn btn-outline btn-xs" onclick="openScheduleModal('${slot.id}')" title="Edit">${icon('edit')}</button>
                       <button class="btn btn-danger-soft btn-xs" onclick="deleteScheduleSlot('${slot.id}')" title="Hapus">${icon('trash')}</button>
                     </div>
@@ -123,6 +131,12 @@ function openScheduleModal(slotId = null, defaultDay = 'Senin') {
           <label class="form-label" for="sch-note">Catatan / Topik Singkat</label>
           <input id="sch-note" class="input" value="${escapeHtml(s.note)}" placeholder="Misal: Praktikum, Ulangan, Remedial" />
         </div>
+        <div class="form-group full">
+          <label class="alarm-check-toggle">
+            <input id="sch-alarm-enabled" type="checkbox" ${s.alarmEnabled === false ? '' : 'checked'} />
+            <span>Bunyikan alarm otomatis di perangkat sesuai waktu mulai mengajar</span>
+          </label>
+        </div>
       </form>
     `,
     footerHtml: `
@@ -142,7 +156,8 @@ function saveScheduleModal(e, slotId) {
     className: document.getElementById('sch-class').value.trim(),
     subject: document.getElementById('sch-subject').value.trim(),
     room: document.getElementById('sch-room').value.trim(),
-    note: document.getElementById('sch-note').value.trim()
+    note: document.getElementById('sch-note').value.trim(),
+    alarmEnabled: document.getElementById('sch-alarm-enabled') ? document.getElementById('sch-alarm-enabled').checked : true
   };
 
   if (slotId) {

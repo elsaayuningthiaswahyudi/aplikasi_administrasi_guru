@@ -860,6 +860,7 @@ function enterAppWithAccount(account) {
 
   hydrateStaticIcons();
   if (typeof updateSaveStatusUI === 'function') updateSaveStatusUI();
+  if (typeof startScheduleAlarmWatcher === 'function') startScheduleAlarmWatcher();
   const dateChip = document.getElementById('topbar-date');
   if (dateChip) dateChip.textContent = formatDateID(getTodayISO());
   navigateTo('dashboard');
@@ -871,6 +872,7 @@ function logoutToPortal() {
     'Keluar ke Portal Halaman Depan',
     'Anda akan keluar dari sesi guru saat ini dan kembali ke Portal Halaman Depan. Seluruh data administrasi Anda tetap tersimpan aman.',
     () => {
+      if (typeof stopScheduleAlarmWatcher === 'function') stopScheduleAlarmWatcher();
       setActiveSessionAccount(null);
       activeAccount = null;
       showToast('Anda telah keluar dari aplikasi.', 'info');

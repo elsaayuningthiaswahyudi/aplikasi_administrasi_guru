@@ -6623,6 +6623,175 @@ table.report-table th {
   }
 }
 
+/* ============================================================================
+   ALARM JADWAL MENGAJAR DI PERANGKAT GURU
+   ============================================================================ */
+.alarm-control-card {
+  border-color: rgba(15, 118, 110, 0.25);
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.05) 0%, rgba(20, 184, 166, 0.02) 100%);
+}
+
+.alarm-control-card.is-off {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.alarm-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.alarm-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.alarm-icon-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-light);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.alarm-icon-badge.active {
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.25);
+}
+
+.alarm-icon-badge svg {
+  width: 20px;
+  height: 20px;
+}
+
+.alarm-next-line {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.alarm-settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.alarm-setting-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.alarm-check-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.alarm-check-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.btn-alarm-on {
+  background: var(--primary-tint);
+  color: var(--primary);
+  border: 1px solid rgba(15, 118, 110, 0.28);
+}
+
+.btn-alarm-on:hover {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.alarm-ring-modal {
+  text-align: center;
+  padding: 10px 6px 6px;
+}
+
+.alarm-ring-bell-wrap {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 10px rgba(20, 184, 166, 0.18);
+  animation: alarmBellRing 1.1s ease-in-out infinite;
+}
+
+.alarm-ring-bell-wrap svg {
+  width: 32px;
+  height: 32px;
+}
+
+@keyframes alarmBellRing {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(14deg) scale(1.06); }
+  40% { transform: rotate(-14deg) scale(1.06); }
+  60% { transform: rotate(10deg) scale(1.04); }
+  80% { transform: rotate(-8deg) scale(1.02); }
+}
+
+.alarm-ring-time {
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--primary);
+  letter-spacing: -0.02em;
+}
+
+.alarm-ring-subject {
+  margin: 6px 0 10px;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.alarm-ring-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.alarm-ring-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 @media (max-width: 720px) {
   .ai-gemini-shell {
     padding: 12px;

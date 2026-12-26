@@ -246,6 +246,56 @@ button, input, select, textarea {
   margin-top: 4px;
 }
 
+.spc-license-pill {
+  margin-top: 9px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spc-license-pill.active {
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+  border: 1px solid rgba(45, 212, 191, 0.25);
+}
+
+.spc-license-pill.warning {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  cursor: pointer;
+}
+
+.spc-license-pill.demo {
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.license-expiry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  border-radius: 13px;
+  background: var(--warning-soft);
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+[data-theme="dark"] .license-expiry-banner {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
 .sidebar-nav {
   flex: 1;
   overflow-y: auto;

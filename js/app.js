@@ -62,6 +62,24 @@ function updateSidebarSummary() {
   const card = document.getElementById('sidebar-profile-card');
   if (card) {
     const initials = typeof getTeacherInitials === 'function' ? getTeacherInitials(p.teacherName) : 'GR';
+    const subInfo = typeof getAccountSubscriptionStatus === 'function' && activeAccount
+      ? getAccountSubscriptionStatus(activeAccount)
+      : null;
+
+    let licensePillHtml = '';
+    if (subInfo) {
+      if (subInfo.isDemo) {
+        licensePillHtml = `<div class="spc-license-pill demo">Mode Demo • Tidak tersimpan</div>`;
+      } else if (subInfo.isActive && subInfo.expiresDateISO) {
+        const expText = typeof formatShortDateID === 'function' ? formatShortDateID(subInfo.expiresDateISO) : subInfo.expiresDateISO;
+        if (subInfo.isExpiringSoon) {
+          licensePillHtml = `<div class="spc-license-pill warning" onclick="event.stopPropagation(); renewAccountViaWa('${escapeHtml(activeAccount.orderCode || '')}')" title="Klik untuk perpanjang paket via WA Admin">Sisa ${subInfo.remainingDays} hari (s/d ${escapeHtml(expText)}) • Perpanjang</div>`;
+        } else {
+          licensePillHtml = `<div class="spc-license-pill active" title="${escapeHtml(subInfo.packageName || 'Paket Aktif')}">${escapeHtml(subInfo.packageName || 'Paket Aktif')} • s/d ${escapeHtml(expText)}</div>`;
+        }
+      }
+    }
+
     card.innerHTML = `
       <div class="spc-row">
         <div class="spc-avatar">
@@ -73,6 +91,7 @@ function updateSidebarSummary() {
           <div class="spc-meta">TA ${escapeHtml(p.academicYear || '-')} • Sem. ${escapeHtml(p.semester || '-')}</div>
         </div>
       </div>
+      ${licensePillHtml}
     `;
   }
   const badge = document.getElementById('badge-students');

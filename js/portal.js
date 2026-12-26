@@ -495,6 +495,252 @@ function setSchoolBillingCycle(cycle) {
   }
 }
 
+/* ============================================================================
+   SISTEM MASA AKTIF PAKET & PENONAKTIFAN OTOMATIS AKUN GURU
+   Menghitung masa aktif sesuai paket yang dibeli (1 Bulan, 6 Bulan, 12 Bulan,
+   Uji Coba 7 Hari, atau durasi kustom) & menonaktifkan akun otomatis saat habis.
+   ============================================================================ */
+const EXPIRED_ACCOUNT_STATUS = 'Nonaktif (Masa Aktif Habis)';
+
+function getPackageDurationSpec(account) {
+  if (!account) return { months: 1, days: 0, label: '1 Bulan' };
+  const packages = typeof getPackagesList === 'function' ? getPackagesList() : DEFAULT_PACKAGES_LIST;
+  const pkg = packages.find(p =>
+    (account.packageId && p.id === account.packageId) ||
+    (account.packageName && p.name && p.name.toLowerCase() === String(account.packageName).toLowerCase())
+  );
+
+  if (Number(account.durationDays) > 0) {
+    const d = Number(account.durationDays);
+    return { months: 0, days: d, label: `${d} Hari` };
+  }
+  if (Number(account.durationMonths) > 0) {
+    const m = Number(account.durationMonths);
+    return { months: m, days: 0, label: `${m} Bulan` };
+  }
+
+  const combined = `${pkg?.duration || ''} ${account.durationLabel || ''} ${account.packageName || ''} ${account.packageId || ''}`.toLowerCase();
+
+  const hariMatch = combined.match(/(\d+)\s*hari/);
+  if (hariMatch && Number(hariMatch[1]) > 0) {
+    const d = Number(hariMatch[1]);
+    return { months: 0, days: d, label: `${d} Hari` };
+  }
+  if (/trial|coba\s*gratis|uji\s*coba/.test(combined)) {
+    return { months: 0, days: 7, label: '7 Hari (Uji Coba)' };
+  }
+  const bulanMatch = combined.match(/(\d+)\s*bulan/);
+  if (bulanMatch && Number(bulanMatch[1]) > 0) {
+    const m = Number(bulanMatch[1]);
+    return { months: m, days: 0, label: `${m} Bulan` };
+  }
+  const tahunMatch = combined.match(/(\d+)\s*tahun/);
+  if (tahunMatch && Number(tahunMatch[1]) > 0) {
+    const m = Number(tahunMatch[1]) * 12;
+    return { months: m, days: 0, label: `${m} Bulan (${tahunMatch[1]} Tahun)` };
+  }
+  if (/tahunan|per\s*tahun|\btahun\b/.test(combined)) {
+    return { months: 12, days: 0, label: '12 Bulan (1 Tahun)' };
+  }
+  if (/semester/.test(combined)) {
+    return { months: 6, days: 0, label: '6 Bulan (1 Semester)' };
+  }
+  if (/bulanan|bulan/.test(combined)) {
+    return { months: 1, days: 0, label: '1 Bulan' };
+  }
+  return { months: 1, days: 0, label: '1 Bulan' };
+}
+
+function parseFlexibleDate(val) {
+  if (!val) return null;
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [y, m, d] = str.split('-').map(Number);
+    return new Date(y, m - 1, d, 23, 59, 59, 999);
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function toLocalDateISO(dateObj) {
+  if (!dateObj || Number.isNaN(dateObj.getTime())) return '';
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function calculateExpirationIso(startInput, spec) {
+  const base = parseFlexibleDate(startInput) || new Date();
+  const exp = new Date(base.getTime());
+  if (spec && spec.days > 0) {
+    exp.setDate(exp.getDate() + spec.days);
+  } else {
+    const addMonths = (spec && spec.months > 0) ? spec.months : 1;
+    const origDay = exp.getDate();
+    exp.setMonth(exp.getMonth() + addMonths);
+    if (exp.getDate() < origDay) {
+      exp.setDate(0);
+    }
+  }
+  // Beri akses penuh hingga akhir hari (23:59:59) tanggal berakhir
+  exp.setHours(23, 59, 59, 999);
+  return exp.toISOString();
+}
+
+function getAccountSubscriptionStatus(account, nowMs = Date.now()) {
+  if (!account) {
+    return { isDemo: false, isActive: false, isExpired: false, isPending: false, isDeactivated: true, remainingDays: 0 };
+  }
+  if (typeof isDemoMode === 'function' && isDemoMode(account)) {
+    return {
+      isDemo: true,
+      isActive: true,
+      isExpired: false,
+      isPending: false,
+      isDeactivated: false,
+      isExpiringSoon: false,
+      remainingDays: Infinity,
+      packageName: 'Akun Demo',
+      durationSpec: { months: 0, days: 0, label: 'Demo' },
+      expiresAt: '',
+      expiresDateISO: ''
+    };
+  }
+
+  const spec = getPackageDurationSpec(account);
+  const pkgName = account.packageName || 'Paket Guru';
+  const rawStatus = String(account.status || '').trim();
+
+  if (rawStatus === 'Menunggu Aktivasi') {
+    return {
+      isDemo: false,
+      isActive: false,
+      isExpired: false,
+      isPending: true,
+      isDeactivated: false,
+      isExpiringSoon: false,
+      remainingDays: 0,
+      packageName: pkgName,
+      durationSpec: spec,
+      activatedAt: '',
+      expiresAt: '',
+      expiresDateISO: ''
+    };
+  }
+
+  const activatedAt = account.activatedAt || account.updatedAt || account.createdAt || new Date().toISOString();
+  const expiresAt = account.expiresAt || calculateExpirationIso(activatedAt, spec);
+  const expDate = parseFlexibleDate(expiresAt);
+  const expMs = expDate ? expDate.getTime() : 0;
+  const remainingMs = expMs - nowMs;
+  const remainingDays = expMs ? Math.max(0, Math.ceil(remainingMs / 86400000)) : 0;
+
+  const isStatusExpired = /habis|expired|kadaluarsa/i.test(rawStatus);
+  const isTimeExpired = Boolean(expMs && remainingMs <= 0);
+  const isExpired = isStatusExpired || (rawStatus === 'Aktif' && isTimeExpired);
+  const isDeactivated = !isExpired && rawStatus !== 'Aktif';
+  const isActive = rawStatus === 'Aktif' && !isExpired;
+  const isExpiringSoon = isActive && remainingDays <= 7;
+
+  return {
+    isDemo: false,
+    isActive,
+    isExpired,
+    isPending: false,
+    isDeactivated,
+    isExpiringSoon,
+    activatedAt,
+    expiresAt,
+    expiresDateISO: expDate ? toLocalDateISO(expDate) : '',
+    remainingDays,
+    remainingMs,
+    durationSpec: spec,
+    packageName: pkgName
+  };
+}
+
+/* Cek & nonaktifkan otomatis akun yang masa aktif paketnya sudah habis (lokal + sinkron Cloud) */
+function enforceAllAccountExpirations(syncCloud = false) {
+  if (!portalDb || !Array.isArray(portalDb.accounts)) return [];
+  const nowMs = Date.now();
+  let dbMutated = false;
+  const expiredAccounts = [];
+  const cloudUpdates = [];
+
+  portalDb.accounts.forEach(acc => {
+    if (!acc || (typeof isDemoMode === 'function' && isDemoMode(acc))) return;
+    if (acc.status !== 'Aktif') return;
+
+    const spec = getPackageDurationSpec(acc);
+
+    // Deteksi perpanjangan dari Panel Admin: jika status Aktif & updatedAt lebih baru dari expiresAt lama, hitung ulang masa aktif baru!
+    if (acc.expiresAt && acc.updatedAt) {
+      const oldExp = parseFlexibleDate(acc.expiresAt);
+      const upd = parseFlexibleDate(acc.updatedAt);
+      const oldAct = parseFlexibleDate(acc.activatedAt);
+      if (oldExp && upd && upd.getTime() > oldExp.getTime() && (!oldAct || upd.getTime() > oldAct.getTime() + 60000)) {
+        acc.activatedAt = acc.updatedAt;
+        acc.expiresAt = calculateExpirationIso(acc.activatedAt, spec);
+        dbMutated = true;
+        cloudUpdates.push(acc);
+      }
+    }
+
+    // Jika akun baru saja diaktifkan Admin namun belum punya activatedAt / expiresAt, otomatis tetapkan sesuai durasi paket yang dibeli!
+    if (!acc.activatedAt || !acc.expiresAt) {
+      acc.activatedAt = acc.activatedAt || acc.updatedAt || acc.createdAt || new Date().toISOString();
+      acc.expiresAt = acc.expiresAt || calculateExpirationIso(acc.activatedAt, spec);
+      dbMutated = true;
+      cloudUpdates.push(acc);
+    }
+
+    const sub = getAccountSubscriptionStatus(acc, nowMs);
+    if (sub.isExpired) {
+      acc.status = EXPIRED_ACCOUNT_STATUS;
+      acc.updatedAt = new Date().toISOString();
+      dbMutated = true;
+      expiredAccounts.push(acc);
+      cloudUpdates.push(acc);
+
+      const ord = (portalDb.orders || []).find(o => o.orderCode === acc.orderCode);
+      if (ord) ord.status = EXPIRED_ACCOUNT_STATUS;
+    }
+  });
+
+  if (dbMutated) {
+    savePortalDb(false);
+    if (syncCloud && isPortalCloudConfigured() && cloudUpdates.length > 0) {
+      const uniqueIds = new Set();
+      cloudUpdates.forEach(acc => {
+        if (uniqueIds.has(acc.id)) return;
+        uniqueIds.add(acc.id);
+        window.SiAdminCloud.upsertAccount(acc).catch(err => {
+          console.warn('Gagal sinkron status masa aktif akun ke Cloud:', err);
+        });
+      });
+    }
+  }
+  return expiredAccounts;
+}
+
+function renewAccountViaWa(orderCode = '') {
+  loadPortalDb();
+  loadPortalConfig();
+  const acc = (orderCode && (portalDb.accounts || []).find(a => a.orderCode === orderCode))
+    || activeAccount
+    || null;
+  const sub = acc ? getAccountSubscriptionStatus(acc) : null;
+  const expStr = sub && sub.expiresDateISO ? formatShortDateID(sub.expiresDateISO) : '-';
+
+  const msg = acc
+    ? `Halo Admin Aplikasi Administrasi Guru,\n\nSaya ingin *memperpanjang masa aktif akun* Aplikasi Administrasi Guru:\n• Kode Pesanan: *${acc.orderCode || '-'}*\n• Nama Guru: *${acc.teacherName || '-'}*\n• Sekolah: *${acc.schoolName || '-'}*\n• Email: ${acc.email || '-'}\n• Paket Sebelumnya: *${acc.packageName || '-'}* (${sub?.durationSpec?.label || '-'})\n• Berakhir pada: ${expStr}\n\nMohon informasi pembayarannya agar akun dapat segera diaktifkan kembali. Terima kasih.`
+    : 'Halo Admin Aplikasi Administrasi Guru,\n\nSaya ingin memperpanjang masa aktif akun Aplikasi Administrasi Guru saya. Mohon informasinya. Terima kasih.';
+
+  window.open(buildWaLink(getPortalAdminWa(), msg), '_blank', 'noopener,noreferrer');
+  showToast('Membuka WhatsApp Admin untuk perpanjangan paket...', 'success');
+}
+
 function loadPortalDb() {
   try {
     const raw = localStorage.getItem(PORTAL_STORAGE_KEY);
@@ -503,6 +749,7 @@ function loadPortalDb() {
       if (parsed && Array.isArray(parsed.accounts) && parsed.accounts.length > 0) {
         portalDb = parsed;
         lastKnownPortalAccRaw = raw;
+        enforceAllAccountExpirations(false);
         return portalDb;
       }
     }
@@ -572,6 +819,32 @@ function showPortalView(section = 'beranda', packageId = null) {
 }
 
 function enterAppWithAccount(account) {
+  if (!account) {
+    showPortalView('masuk');
+    return false;
+  }
+
+  // Cek otomatis masa aktif paket sebelum mengizinkan masuk aplikasi
+  if (typeof isDemoMode === 'function' && !isDemoMode(account)) {
+    if (!portalDb) loadPortalDb();
+    enforceAllAccountExpirations(true);
+    const latest = (portalDb.accounts || []).find(a => a.id === account.id) || account;
+    const sub = getAccountSubscriptionStatus(latest);
+
+    if (!sub.isActive) {
+      setActiveSessionAccount(null);
+      activeAccount = null;
+      if (sub.isExpired) {
+        showToast(`Masa aktif paket "${sub.packageName}" Anda telah habis pada ${formatShortDateID(sub.expiresDateISO)}. Akun otomatis dinonaktifkan.`, 'error');
+      } else {
+        showToast('Akun Anda saat ini tidak aktif. Silakan hubungi Admin.', 'error');
+      }
+      showPortalView('masuk');
+      return false;
+    }
+    account = latest;
+  }
+
   setActiveSessionAccount(account);
   loadState(account);
 
@@ -590,6 +863,7 @@ function enterAppWithAccount(account) {
   const dateChip = document.getElementById('topbar-date');
   if (dateChip) dateChip.textContent = formatDateID(getTodayISO());
   navigateTo('dashboard');
+  return true;
 }
 
 function logoutToPortal() {
@@ -1483,9 +1757,12 @@ async function submitPortalOrder(e) {
     packageId: pkg.id,
     packageName: pkg.name,
     packagePrice: pkg.price,
+    durationLabel: pkg.duration || getPackageDurationSpec({ packageId: pkg.id, packageName: pkg.name }).label,
     paymentMethod,
     notes,
     status: 'Menunggu Aktivasi',
+    activatedAt: '',
+    expiresAt: '',
     includeDemoData,
     createdAt: getTodayISO(),
     updatedAt: nowIso
@@ -1564,12 +1841,18 @@ async function loginByOrderCode(orderCode) {
     await syncPortalFromCloud(true);
   }
   loadPortalDb();
+  enforceAllAccountExpirations(true);
   const acc = portalDb.accounts.find(a => a.orderCode === orderCode);
   if (!acc) {
     showToast('Akun tidak ditemukan.', 'error');
     return;
   }
-  if (acc.status !== 'Aktif') {
+  const sub = getAccountSubscriptionStatus(acc);
+  if (sub.isExpired) {
+    showToast(`Masa aktif paket "${sub.packageName}" berakhir pada ${formatShortDateID(sub.expiresDateISO)}. Akun otomatis nonaktif.`, 'error');
+    return;
+  }
+  if (!sub.isActive) {
     showToast('Akun ini belum aktif. Mohon tunggu aktivasi oleh Admin.', 'error');
     return;
   }
@@ -1662,6 +1945,7 @@ async function submitPortalLogin(e) {
     await syncPortalFromCloud(true);
   }
   loadPortalDb();
+  enforceAllAccountExpirations(true);
   const rawId = document.getElementById('login-identifier').value.trim();
   const password = document.getElementById('login-password').value;
   const errBox = document.getElementById('login-error-box');
@@ -1688,7 +1972,25 @@ async function submitPortalLogin(e) {
     return;
   }
 
-  if (matched.status !== 'Aktif') {
+  const sub = getAccountSubscriptionStatus(matched);
+  if (sub.isExpired) {
+    if (errBox) {
+      errBox.style.display = 'flex';
+      errBox.style.flexDirection = 'column';
+      errBox.style.gap = '8px';
+      errBox.style.background = 'var(--danger-soft)';
+      errBox.style.color = '#991b1b';
+      errBox.style.borderColor = '#fecaca';
+      errBox.innerHTML = `
+        <div><strong>Akun Otomatis Nonaktif (Masa Aktif Habis):</strong> Masa aktif paket <strong>${escapeHtml(sub.packageName)}</strong> (${escapeHtml(sub.durationSpec.label)}) untuk akun <code class="code-pill">${escapeHtml(matched.orderCode)}</code> telah berakhir pada <strong>${formatDateID(sub.expiresDateISO)}</strong>.</div>
+        <div><button type="button" class="btn btn-wa btn-xs" onclick="renewAccountViaWa('${escapeHtml(matched.orderCode)}')">${icon('wa')} Perpanjang Paket via WA Admin</button></div>
+      `;
+    }
+    showToast('Masa aktif paket Anda telah habis. Akun otomatis dinonaktifkan.', 'error');
+    return;
+  }
+
+  if (sub.isPending) {
     if (errBox) {
       errBox.style.display = 'flex';
       errBox.style.flexDirection = 'column';
@@ -1702,6 +2004,23 @@ async function submitPortalLogin(e) {
       `;
     }
     showToast('Akun Anda masih menunggu aktivasi oleh Admin.', 'error');
+    return;
+  }
+
+  if (!sub.isActive) {
+    if (errBox) {
+      errBox.style.display = 'flex';
+      errBox.style.flexDirection = 'column';
+      errBox.style.gap = '8px';
+      errBox.style.background = 'var(--danger-soft)';
+      errBox.style.color = '#991b1b';
+      errBox.style.borderColor = '#fecaca';
+      errBox.innerHTML = `
+        <div><strong>Akun Nonaktif:</strong> Akun Anda (<code class="code-pill">${escapeHtml(matched.orderCode)}</code>) saat ini berstatus <strong>${escapeHtml(matched.status)}</strong>. Silakan hubungi Admin untuk mengaktifkan kembali.</div>
+        <div><button type="button" class="btn btn-wa btn-xs" onclick="renewAccountViaWa('${escapeHtml(matched.orderCode)}')">${icon('wa')} Hubungi Admin via WA</button></div>
+      `;
+    }
+    showToast('Akun Anda sedang dinonaktifkan.', 'error');
     return;
   }
 
@@ -1749,21 +2068,27 @@ function syncTeacherProfileToAdmin(profile) {
   }
 }
 
-/* Terapkan perbaikan dari Panel Admin (profil guru / status nonaktif) ke sesi guru yang sedang aktif */
+/* Terapkan perbaikan dari Panel Admin (profil guru / status nonaktif / masa aktif habis) ke sesi guru yang sedang aktif */
 function applyAdminAccountUpdatesToActiveSession() {
   if (!activeAccount || !portalDb || !Array.isArray(portalDb.accounts)) return;
+  enforceAllAccountExpirations(true);
   const latestAcc = portalDb.accounts.find(a => a.id === activeAccount.id);
   if (!latestAcc) return;
 
   const appShell = document.getElementById('app-shell');
   const isInDashboard = appShell && !appShell.classList.contains('hidden');
+  const sub = getAccountSubscriptionStatus(latestAcc);
 
-  // Jika Admin menonaktifkan akun ini (selain akun demo)
-  if (latestAcc.id !== 'acc_demo' && latestAcc.status !== 'Aktif') {
+  // Jika masa aktif paket sudah habis atau Admin menonaktifkan akun ini (selain akun demo)
+  if (!sub.isDemo && !sub.isActive) {
     setActiveSessionAccount(null);
     activeAccount = null;
     if (isInDashboard) {
-      showToast('Akun Anda sedang dinonaktifkan oleh Admin. Silakan hubungi Admin.', 'error');
+      if (sub.isExpired) {
+        showToast(`Masa aktif paket "${sub.packageName}" Anda telah habis (${formatShortDateID(sub.expiresDateISO)}). Akun otomatis dinonaktifkan.`, 'error');
+      } else {
+        showToast('Akun Anda sedang dinonaktifkan oleh Admin. Silakan hubungi Admin.', 'error');
+      }
       showPortalView('masuk');
     }
     return;
@@ -1905,6 +2230,7 @@ async function syncPortalFromCloud(silent = true) {
         lastKnownPortalAccRaw = nextRaw;
         accChanged = true;
       }
+      enforceAllAccountExpirations(true);
     }
 
     if (cloudConfig && Array.isArray(cloudConfig.packages) && cloudConfig.packages.length > 0) {
@@ -1979,7 +2305,7 @@ window.addEventListener('focus', () => {
   if (isPortalCloudConfigured()) syncPortalFromCloud(true);
 });
 
-// Polling ringan setiap 2 detik lokal & setiap 5 detik Cloud saat tab terlihat
+// Polling ringan setiap 2 detik lokal, 5 detik Cloud, & cek masa aktif otomatis setiap 15 detik
 setInterval(() => {
   if (!document.hidden) {
     checkPortalSyncUpdates();
@@ -1991,3 +2317,9 @@ setInterval(() => {
     syncPortalFromCloud(true);
   }
 }, 5000);
+
+setInterval(() => {
+  if (!document.hidden && activeAccount && typeof isDemoMode === 'function' && !isDemoMode(activeAccount)) {
+    applyAdminAccountUpdatesToActiveSession();
+  }
+}, 15000);

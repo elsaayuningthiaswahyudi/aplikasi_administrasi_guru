@@ -21,9 +21,15 @@ create table if not exists public.siadmin_accounts (
   notes text default '',
   status text not null default 'Menunggu Aktivasi',
   include_demo_data boolean default true,
+  activated_at text default '',
+  expires_at text default '',
   created_at text default '',
   updated_at timestamptz not null default now()
 );
+
+-- Tambah kolom masa aktif secara aman jika tabel sudah pernah dibuat sebelumnya
+alter table public.siadmin_accounts add column if not exists activated_at text default '';
+alter table public.siadmin_accounts add column if not exists expires_at text default '';
 
 create index if not exists idx_siadmin_accounts_email on public.siadmin_accounts (lower(email));
 create index if not exists idx_siadmin_accounts_order_code on public.siadmin_accounts (order_code);

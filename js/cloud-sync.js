@@ -31,9 +31,14 @@ create table if not exists public.siadmin_accounts (
   notes text default '',
   status text not null default 'Menunggu Aktivasi',
   include_demo_data boolean default true,
+  activated_at text default '',
+  expires_at text default '',
   created_at text default '',
   updated_at timestamptz not null default now()
 );
+
+alter table public.siadmin_accounts add column if not exists activated_at text default '';
+alter table public.siadmin_accounts add column if not exists expires_at text default '';
 
 create table if not exists public.siadmin_config (
   id text primary key,
@@ -109,8 +114,29 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return headers;
   }
 
-  function toDbRow(acc) {
+  const LICENSE_META_REGEX = /\s*\[LISENSI:([^|\]]*)\|([^\]]*)\]\s*/;
+
+  function parseLicenseMetaFromNotes(rawNotes) {
+    const str = String(rawNotes || '');
+    const m = str.match(LICENSE_META_REGEX);
+    if (!m) return { cleanNotes: str, activatedAt: '', expiresAt: '' };
     return {
+      cleanNotes: str.replace(LICENSE_META_REGEX, '').trim(),
+      activatedAt: (m[1] || '').trim(),
+      expiresAt: (m[2] || '').trim()
+    };
+  }
+
+  function embedLicenseMetaInNotes(notes, activatedAt, expiresAt) {
+    const clean = parseLicenseMetaFromNotes(notes).cleanNotes;
+    if (!activatedAt && !expiresAt) return clean;
+    const tag = `[LISENSI:${activatedAt || ''}|${expiresAt || ''}]`;
+    return clean ? `${clean}\n${tag}` : tag;
+  }
+
+  function toDbRow(acc, includeExpiryCols = true) {
+    const cleanNotes = parseLicenseMetaFromNotes(acc.notes).cleanNotes;
+    const row = {
       id: acc.id,
       order_code: acc.orderCode || '',
       teacher_name: acc.teacherName || '',
@@ -124,15 +150,21 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
       package_name: acc.packageName || 'Paket Guru Individu',
       package_price: acc.packagePrice || '',
       payment_method: acc.paymentMethod || '',
-      notes: acc.notes || '',
+      notes: includeExpiryCols ? cleanNotes : embedLicenseMetaInNotes(cleanNotes, acc.activatedAt || '', acc.expiresAt || ''),
       status: acc.status || 'Menunggu Aktivasi',
       include_demo_data: acc.includeDemoData !== false,
       created_at: acc.createdAt || '',
       updated_at: acc.updatedAt || new Date().toISOString()
     };
+    if (includeExpiryCols) {
+      row.activated_at = acc.activatedAt || '';
+      row.expires_at = acc.expiresAt || '';
+    }
+    return row;
   }
 
   function fromDbRow(row) {
+    const parsedMeta = parseLicenseMetaFromNotes(row.notes);
     return {
       id: row.id,
       orderCode: row.order_code,
@@ -147,9 +179,11 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
       packageName: row.package_name || 'Paket Guru Individu',
       packagePrice: row.package_price || '',
       paymentMethod: row.payment_method || '',
-      notes: row.notes || '',
+      notes: parsedMeta.cleanNotes,
       status: row.status || 'Menunggu Aktivasi',
       includeDemoData: row.include_demo_data !== false,
+      activatedAt: row.activated_at || parsedMeta.activatedAt || '',
+      expiresAt: row.expires_at || parsedMeta.expiresAt || '',
       createdAt: row.created_at || '',
       updatedAt: row.updated_at || ''
     };
@@ -181,25 +215,56 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return Array.isArray(rows) ? rows.map(fromDbRow) : [];
   }
 
+  let cloudSupportsExpiryCols = true;
+
   async function upsertAccount(acc) {
-    const row = toDbRow({ ...acc, updatedAt: new Date().toISOString() });
-    const res = await request('siadmin_accounts?on_conflict=id', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-      body: JSON.stringify(row)
-    });
-    return Array.isArray(res) && res[0] ? fromDbRow(res[0]) : acc;
+    const payloadAcc = { ...acc, updatedAt: new Date().toISOString() };
+    try {
+      const row = toDbRow(payloadAcc, cloudSupportsExpiryCols);
+      const res = await request('siadmin_accounts?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(row)
+      });
+      return Array.isArray(res) && res[0] ? fromDbRow(res[0]) : payloadAcc;
+    } catch (err) {
+      if (cloudSupportsExpiryCols && /activated_at|expires_at|schema cache|column/i.test(String(err?.message || ''))) {
+        cloudSupportsExpiryCols = false;
+        const fallbackRow = toDbRow(payloadAcc, false);
+        const res = await request('siadmin_accounts?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(fallbackRow)
+        });
+        return Array.isArray(res) && res[0] ? fromDbRow(res[0]) : payloadAcc;
+      }
+      throw err;
+    }
   }
 
   async function upsertAccountsBatch(accounts) {
     if (!Array.isArray(accounts) || accounts.length === 0) return [];
-    const rows = accounts.map(a => toDbRow({ ...a, updatedAt: a.updatedAt || new Date().toISOString() }));
-    const res = await request('siadmin_accounts?on_conflict=id', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-      body: JSON.stringify(rows)
-    });
-    return Array.isArray(res) ? res.map(fromDbRow) : accounts;
+    try {
+      const rows = accounts.map(a => toDbRow({ ...a, updatedAt: a.updatedAt || new Date().toISOString() }, cloudSupportsExpiryCols));
+      const res = await request('siadmin_accounts?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(rows)
+      });
+      return Array.isArray(res) ? res.map(fromDbRow) : accounts;
+    } catch (err) {
+      if (cloudSupportsExpiryCols && /activated_at|expires_at|schema cache|column/i.test(String(err?.message || ''))) {
+        cloudSupportsExpiryCols = false;
+        const rows = accounts.map(a => toDbRow({ ...a, updatedAt: a.updatedAt || new Date().toISOString() }, false));
+        const res = await request('siadmin_accounts?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(rows)
+        });
+        return Array.isArray(res) ? res.map(fromDbRow) : accounts;
+      }
+      throw err;
+    }
   }
 
   async function deleteAccount(accId) {

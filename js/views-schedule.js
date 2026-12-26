@@ -167,6 +167,7 @@ function saveScheduleModal(e, slotId) {
     appState.schedule.push({ id: generateId('sch'), ...payload });
   }
   saveState();
+  if (typeof syncScheduleToServiceWorker === 'function') syncScheduleToServiceWorker();
   closeModal();
   showToast('Jadwal mengajar berhasil disimpan.', 'success');
   renderCurrentView();
@@ -176,6 +177,7 @@ function deleteScheduleSlot(slotId) {
   confirmAction('Hapus Jadwal', 'Hapus sesi jadwal mengajar ini?', () => {
     appState.schedule = appState.schedule.filter(s => s.id !== slotId);
     saveState();
+    if (typeof syncScheduleToServiceWorker === 'function') syncScheduleToServiceWorker();
     showToast('Jadwal dihapus.', 'info');
     renderCurrentView();
   }, 'Hapus');
@@ -338,6 +340,7 @@ function saveJournalModal(e, journalId) {
     appState.journals.push({ id: generateId('jrn'), ...payload });
   }
   saveState();
+  if (typeof syncScheduleToServiceWorker === 'function') syncScheduleToServiceWorker();
   closeModal();
   showToast('Jurnal mengajar tersimpan.', 'success');
   renderCurrentView();

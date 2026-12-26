@@ -20,8 +20,64 @@ let alarmCheckInterval = null;
 let alarmRingRepeatTimer = null;
 let alarmAutoStopTimer = null;
 let activeRingingAlarm = null; // { slot, isTest, isSnooze }
+let alarmSwRegistration = null;
+let deferredPwaInstallPrompt = null;
 const firedAlarmKeys = new Set();
 const snoozedAlarms = []; // [{ id, triggerMs, slot }]
+
+/* ============================================================================
+   SERVICE WORKER (PWA) & SINKRONISASI ALARM LATAR BELAKANG
+   ============================================================================ */
+async function registerScheduleAlarmServiceWorker() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  if (!window.location || !/^https?:$/i.test(window.location.protocol || '')) return null;
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js');
+    alarmSwRegistration = reg;
+    syncScheduleToServiceWorker();
+    // Daftarkan Periodic Background Sync jika didukung browser (Chrome Android / Desktop PWA)
+    if ('periodicSync' in reg && navigator.permissions && navigator.permissions.query) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'periodic-background-sync' });
+        if (perm.state === 'granted') {
+          await reg.periodicSync.register('siadmin-schedule-alarm-check', { minInterval: 15 * 60 * 1000 });
+        }
+      } catch (e) {}
+    }
+    return reg;
+  } catch (err) {
+    console.warn('Registrasi Service Worker alarm dilewati:', err);
+    return null;
+  }
+}
+
+function syncScheduleToServiceWorker() {
+  try {
+    const ctrl = navigator?.serviceWorker?.controller || alarmSwRegistration?.active;
+    if (!ctrl || !appState) return;
+    ctrl.postMessage({
+      type: 'SYNC_SCHEDULE_ALARMS',
+      schedule: Array.isArray(appState.schedule) ? appState.schedule : [],
+      config: getAlarmSettings()
+    });
+  } catch (e) {}
+}
+
+async function installTeacherPwaApp() {
+  if (!deferredPwaInstallPrompt) {
+    showToast('Untuk memasang di HP: ketuk menu browser (⋮ di Chrome Android atau tombol Bagikan di Safari iPhone) lalu pilih "Tambahkan ke Layar Utama".', 'info');
+    return;
+  }
+  try {
+    deferredPwaInstallPrompt.prompt();
+    const choice = await deferredPwaInstallPrompt.userChoice;
+    deferredPwaInstallPrompt = null;
+    if (choice && choice.outcome === 'accepted') {
+      showToast('Aplikasi Administrasi Guru berhasil dipasang ke perangkat Anda!', 'success');
+    }
+    if (typeof renderCurrentView === 'function') renderCurrentView();
+  } catch (e) {}
+}
 
 function getAlarmSettings() {
   if (typeof isDemoMode === 'function' && isDemoMode()) {
@@ -247,23 +303,35 @@ function triggerTeachingAlarm(slot, opts = {}) {
     }
   } catch (e) {}
 
-  // 3. Notifikasi Native Browser / OS (tampil meski guru membuka tab lain)
+  // 3. Notifikasi Native Browser / Service Worker (tampil meski guru membuka tab lain / layar terkunci)
   if (!opts.isTest && cfg.useBrowserNotif && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try {
-      const notifTitle = lead > 0
-        ? `⏰ ${lead} Menit Lagi Mengajar: ${slot.subject}`
-        : `🔔 Waktunya Mengajar: ${slot.subject}`;
-      const notifBody = `Kelas ${slot.className || '-'} • Jam ${slot.startTime}–${slot.endTime}${slot.room ? ` • ${slot.room}` : ''}${slot.note ? `\n${slot.note}` : ''}`;
-      const notif = new Notification(notifTitle, {
-        body: notifBody,
-        icon: 'assets/logo-tut-wuri.png',
-        tag: `siadmin_alarm_${slot.id}`
-      });
-      notif.onclick = () => {
-        try { window.focus(); } catch (e) {}
-        notif.close();
-      };
-    } catch (e) {}
+    const swTarget = navigator?.serviceWorker?.controller || alarmSwRegistration?.active;
+    if (swTarget) {
+      try {
+        swTarget.postMessage({
+          type: 'SHOW_ALARM_NOTIFICATION',
+          slot,
+          leadMinutes: lead,
+          isSnooze: Boolean(opts.isSnooze)
+        });
+      } catch (e) {}
+    } else {
+      try {
+        const notifTitle = lead > 0
+          ? `⏰ ${lead} Menit Lagi Mengajar: ${slot.subject}`
+          : `🔔 Waktunya Mengajar: ${slot.subject}`;
+        const notifBody = `Kelas ${slot.className || '-'} • Jam ${slot.startTime}–${slot.endTime}${slot.room ? ` • ${slot.room}` : ''}${slot.note ? `\n${slot.note}` : ''}`;
+        const notif = new Notification(notifTitle, {
+          body: notifBody,
+          icon: 'assets/logo-tut-wuri.png',
+          tag: `siadmin_alarm_${slot.id}`
+        });
+        notif.onclick = () => {
+          try { window.focus(); } catch (e) {}
+          notif.close();
+        };
+      } catch (e) {}
+    }
   }
 
   // 4. Tampilkan Modal Alarm Mencolok di Layar Aplikasi
@@ -342,6 +410,8 @@ function showTeachingAlarmModal(slot, opts = {}) {
 }
 
 function startScheduleAlarmWatcher() {
+  registerScheduleAlarmServiceWorker();
+  syncScheduleToServiceWorker();
   if (alarmCheckInterval) clearInterval(alarmCheckInterval);
   alarmCheckInterval = setInterval(() => {
     checkScheduleAlarmsNow(new Date());
@@ -387,6 +457,7 @@ function updateScheduleAlarmSetting(field, value) {
   else if (field === 'useVoice') next.useVoice = Boolean(value);
   else if (field === 'useBrowserNotif') next.useBrowserNotif = Boolean(value);
   saveAlarmSettings(next);
+  syncScheduleToServiceWorker();
 
   if (field === 'soundType') {
     playAlarmSoundOnce(next.soundType);
@@ -419,6 +490,7 @@ function toggleSlotAlarm(slotId) {
   if (!slot) return;
   slot.alarmEnabled = slot.alarmEnabled === false ? true : false;
   saveState();
+  syncScheduleToServiceWorker();
   showToast(
     slot.alarmEnabled
       ? `Alarm untuk ${slot.subject} (${slot.day} ${slot.startTime}) diaktifkan.`
@@ -426,6 +498,113 @@ function toggleSlotAlarm(slotId) {
     'info'
   );
   if (typeof renderCurrentView === 'function') renderCurrentView();
+}
+
+function buildGoogleCalendarRecurringUrl(slot) {
+  const dayToByDay = { Senin: 'MO', Selasa: 'TU', Rabu: 'WE', Kamis: 'TH', Jumat: 'FR', Sabtu: 'SA' };
+  const dayToJs = { Minggu: 0, Senin: 1, Selasa: 2, Rabu: 3, Kamis: 4, Jumat: 5, Sabtu: 6 };
+  const pad2 = n => String(n).padStart(2, '0');
+  const fmt = d => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+
+  const now = new Date();
+  const targetDow = dayToJs[slot.day] ?? 1;
+  const diffDays = (targetDow - now.getDay() + 7) % 7;
+  const startMin = parseTimeToMinutes(slot.startTime) || 450;
+  const endMin = parseTimeToMinutes(slot.endTime) || (startMin + 80);
+
+  const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffDays, Math.floor(startMin / 60), startMin % 60, 0);
+  const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffDays, Math.floor(endMin / 60), endMin % 60, 0);
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `Mengajar: ${slot.subject} (${slot.className || '-'})`,
+    dates: `${fmt(startDate)}/${fmt(endDate)}`,
+    recur: `RRULE:FREQ=WEEKLY;BYDAY=${dayToByDay[slot.day] || 'MO'}`,
+    location: slot.room || appState?.profile?.schoolName || 'Sekolah',
+    details: `${slot.period ? slot.period + ' • ' : ''}${slot.note || 'Alarm jadwal mengajar dari Aplikasi Administrasi Guru'}`
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function openBackgroundAlarmSetupModal() {
+  const activeSlots = (appState.schedule || []).filter(s => s.alarmEnabled !== false && parseTimeToMinutes(s.startTime) !== null);
+  const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+
+  openModal({
+    title: 'Aktifkan Alarm Tetap Hidup Walau Web Ditutup',
+    wide: true,
+    bodyHtml: `
+      <div class="stack" style="gap:14px;">
+        <div class="alert alert-info" style="font-size:12.5px;">
+          <div>
+            <strong>Agar alarm berbunyi keras di HP/Laptop meski web aplikasi sudah ditutup atau layar mati:</strong>
+            pasang jadwal mengajar Anda ke <strong>Alarm Kalender Perangkat (.ics)</strong> sekali saja — sistem kalender bawaan HP (Android / iPhone / Mac / Windows) akan otomatis membunyikan alarm rutin setiap minggu sesuai jam mulai mengajar Anda!
+          </div>
+        </div>
+
+        <!-- Langkah 1: Pasang Semua Jadwal Sekaligus via .ICS -->
+        <div class="bg-alarm-option-card primary">
+          <div class="bg-alarm-option-head">
+            <div>
+              <span class="badge badge-teal" style="margin-bottom:5px;">Paling Direkomendasikan • 100% Bunyi Walau Web Ditutup &amp; Offline</span>
+              <h4 style="margin:0;font-size:15px;">1. Pasang Semua Jadwal ke Alarm Kalender HP / Laptop (.ics)</h4>
+              <p class="text-muted" style="margin:4px 0 0;font-size:12.5px;">
+                Sekali unduh &amp; buka file <code>.ics</code>, seluruh <strong>${activeSlots.length} sesi jadwal mengajar mingguan</strong> Anda otomatis masuk ke Kalender bawaan HP (Google Calendar / Apple Calendar) lengkap dengan alarm rutin setiap minggu.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="exportScheduleToCalendarIcs()">
+              ${icon('calendar')} Unduh &amp; Pasang Semua (${activeSlots.length} Jadwal)
+            </button>
+          </div>
+        </div>
+
+        <!-- Langkah 2: Install Aplikasi PWA & Notifikasi Latar Belakang -->
+        <div class="bg-alarm-option-card">
+          <div class="bg-alarm-option-head">
+            <div>
+              <h4 style="margin:0;font-size:14.5px;">2. Pasang Aplikasi ke Layar Utama HP (PWA) &amp; Izin Notifikasi</h4>
+              <p class="text-muted" style="margin:4px 0 0;font-size:12.5px;">
+                Memasang aplikasi ke layar utama HP dan mengizinkan notifikasi memungkinkan Service Worker menampilkan pengingat sistem beserta tombol <em>Buka Absensi</em> &amp; <em>Tunda 5 Menit</em>.
+              </p>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              ${notifPerm !== 'granted' && notifPerm !== 'unsupported' ? `
+                <button type="button" class="btn btn-outline btn-sm" onclick="Notification.requestPermission().then(()=>{ syncScheduleToServiceWorker(); openBackgroundAlarmSetupModal(); })">
+                  ${icon('bell')} Izinkan Notifikasi
+                </button>
+              ` : `<span class="badge badge-success">Notifikasi Aktif ✓</span>`}
+              <button type="button" class="btn btn-outline btn-sm" onclick="installTeacherPwaApp()">
+                ${icon('download')} Pasang Aplikasi ke HP
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Langkah 3: Tambah Langsung ke Google Calendar Per Sesi -->
+        ${activeSlots.length > 0 ? `
+          <div class="bg-alarm-option-card">
+            <h4 style="margin:0 0 8px;font-size:14.5px;">3. Atau Klik Langsung ke Google Calendar Per Jadwal</h4>
+            <div class="bg-alarm-gcal-list">
+              ${activeSlots.map(slot => `
+                <div class="bg-alarm-gcal-row">
+                  <div>
+                    <strong>${escapeHtml(slot.day)}, ${escapeHtml(slot.startTime)}–${escapeHtml(slot.endTime)}</strong>
+                    <span> • ${escapeHtml(slot.subject)} (Kelas ${escapeHtml(slot.className || '-')}${slot.room ? `, ${escapeHtml(slot.room)}` : ''})</span>
+                  </div>
+                  <a href="${escapeHtml(buildGoogleCalendarRecurringUrl(slot))}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">
+                    + Google Calendar
+                  </a>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-primary" onclick="closeModal()">Selesai</button>
+    `
+  });
 }
 
 /* Ekspor Jadwal Mingguan ke File Kalender HP (.ics) dengan Alarm Rutin Bawaan Perangkat */
@@ -474,6 +653,13 @@ function exportScheduleToCalendarIcs() {
       'ACTION:DISPLAY',
       `DESCRIPTION:Waktunya mengajar ${slot.subject} di kelas ${slot.className || '-'}`,
       'END:VALARM',
+      ...(lead > 0 ? [
+        'BEGIN:VALARM',
+        'TRIGGER:-PT0M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:Bel masuk! Mulai mengajar ${slot.subject} di kelas ${slot.className || '-'} sekarang`,
+        'END:VALARM'
+      ] : []),
       'END:VEVENT'
     ].join('\r\n');
   });
@@ -537,8 +723,8 @@ function renderScheduleAlarmPanel() {
             <button type="button" class="btn btn-outline btn-sm" onclick="testScheduleAlarmNow()">
               ${icon('volume')} Tes Bunyi
             </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="exportScheduleToCalendarIcs()" title="Pasang ke Google Calendar / Apple Calendar HP agar alarm berbunyi meski browser ditutup">
-              ${icon('calendar')} Pasang ke Kalender HP (.ics)
+            <button type="button" class="btn btn-primary btn-sm" onclick="openBackgroundAlarmSetupModal()">
+              ${icon('calendar')} Alarm Walau Web Ditutup
             </button>
           </div>
         </div>
@@ -581,9 +767,31 @@ function renderScheduleAlarmPanel() {
   `;
 }
 
-// Buka kunci audio otomatis pada interaksi klik pertama guru di perangkat
+// Buka kunci audio otomatis pada interaksi klik pertama guru + dengarkan event PWA & Service Worker
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pointerdown', () => {
     if (getAlarmSettings().enabled) unlockAlarmAudioContext();
   }, { once: true });
+
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPwaInstallPrompt = e;
+  });
+
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === 'function') {
+    navigator.serviceWorker.addEventListener('message', ev => {
+      const msg = ev.data || {};
+      if (msg.type === 'SW_SNOOZE_ALARM' && msg.slot) {
+        snoozedAlarms.push({
+          id: `sw_snooze_${Date.now()}`,
+          triggerMs: Date.now() + (Number(msg.minutes) || 5) * 60000,
+          slot: msg.slot
+        });
+        showToast(`Alarm "${msg.slot.subject}" ditunda ${msg.minutes || 5} menit.`, 'info');
+      } else if (msg.type === 'SW_OPEN_ATTENDANCE' && typeof navigateTo === 'function') {
+        stopTeachingAlarm(true);
+        navigateTo('attendance');
+      }
+    });
+  }
 }

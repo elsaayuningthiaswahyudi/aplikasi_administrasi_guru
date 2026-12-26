@@ -1,0 +1,19 @@
+{
+  "name": "Aplikasi Administrasi Guru",
+  "short_name": "Admin Guru",
+  "description": "Aplikasi Administrasi Guru, Absensi Kelas, Perangkat Ajar AI, Rekap Nilai, Rapor A4 & Alarm Jadwal Mengajar.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "assets/logo-tut-wuri.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -6792,6 +6792,53 @@ table.report-table th {
   font-style: italic;
 }
 
+.bg-alarm-option-card {
+  padding: 14px 16px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.bg-alarm-option-card.primary {
+  border-color: rgba(15, 118, 110, 0.35);
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.08), rgba(20, 184, 166, 0.03));
+}
+
+.bg-alarm-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.bg-alarm-option-head > div:first-child {
+  flex: 1;
+  min-width: 240px;
+}
+
+.bg-alarm-gcal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.bg-alarm-gcal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
 @media (max-width: 720px) {
   .ai-gemini-shell {
     padding: 12px;

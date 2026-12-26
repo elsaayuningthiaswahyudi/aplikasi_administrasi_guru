@@ -139,7 +139,8 @@ function createEmptyState() {
     attendance: {}, // { 'YYYY-MM-DD': { studentId: { status: 'H'|'S'|'I'|'A'|'T', note: '' } } }
     schedule: [],   // [{ id, day, period, startTime, endTime, className, subject, room, note }]
     journals: [],   // [{ id, date, className, subject, topic, activity, notes }]
-    grades: {},     // { `${subject}__${studentId}`: { nh1, nh2, nh3, nh4, uts, uas, praktik, note } }
+    grades: {},     // { `${subject}__${studentId}`: { nh1..nhN, uts, uas, praktik, ...customKeys, note } }
+    gradeConfigs: {}, // { [subject]: { dailyCount, dailyWeight, components: [{ id, key, label, weight }] } }
     extracurriculars: [], // [{ id, studentId, name, semester, predicate, description }]
     studentNotes: [],     // [{ id, date, studentId, category, title, content, followUp }]
     reportNotes: {},      // { studentId: { homeroomNote, recommendation } }
@@ -305,6 +306,7 @@ function createDemoState() {
     schedule,
     journals,
     grades,
+    gradeConfigs: {},
     extracurriculars,
     studentNotes,
     reportNotes,
@@ -504,35 +506,171 @@ function getGradingRule(subject = '', className = '') {
   };
 }
 
-/* Kalkulasi Nilai Siswa untuk 1 Mapel & Kelas */
+/* Bangun Konfigurasi Kolom & Bobot Nilai per Mata Pelajaran (Sinkron dengan Profil & Kustomisasi Guru) */
+function buildDefaultSubjectGradeConfig(subject = '', className = '') {
+  const rule = getGradingRule(subject, className);
+  const stdComps = getStandardComponents();
+  const findRuleVal = (comp, fallback) => {
+    const p = appState?.profile || {};
+    const rules = Array.isArray(p.gradingRules) ? p.gradingRules : [];
+    const normSubj = String(subject || '').trim().toLowerCase();
+    const normCls = String(className || '').trim().toLowerCase();
+    const isAllCls = !normCls || normCls === 'all' || normCls === 'semua kelas';
+    const matched = rules.find(r =>
+      String(r.subject || '').trim().toLowerCase() === normSubj &&
+      ((!isAllCls && String(r.className || '').trim().toLowerCase() === normCls) ||
+        !r.className || /^semua/i.test(String(r.className).trim()))
+    );
+    if (matched && matched.values && matched.values[comp.id] !== undefined) {
+      return Number(matched.values[comp.id]) || 0;
+    }
+    return Number(fallback) || 0;
+  };
+
+  const dailyStd = stdComps.find(c => c.key === 'daily');
+  const dailyWeight = dailyStd ? findRuleVal(dailyStd, rule.weightDaily) : rule.weightDaily;
+  const components = [];
+  let hasPraktik = false;
+
+  stdComps.forEach(c => {
+    if (c.type !== 'weight' || c.key === 'daily') return;
+    let fieldKey = c.key || '';
+    if (!fieldKey) {
+      if (/praktik/i.test(c.label)) {
+        fieldKey = 'praktik';
+        hasPraktik = true;
+      } else {
+        fieldKey = `comp_${c.id}`;
+      }
+    }
+    const w = c.key === 'uts'
+      ? findRuleVal(c, rule.weightUts)
+      : c.key === 'uas'
+        ? findRuleVal(c, rule.weightUas)
+        : findRuleVal(c, c.value);
+    components.push({
+      id: c.id,
+      key: fieldKey,
+      label: c.label,
+      weight: w
+    });
+  });
+
+  if (!hasPraktik && !components.some(c => c.key === 'praktik')) {
+    components.push({
+      id: 'comp_praktik',
+      key: 'praktik',
+      label: 'Praktik',
+      weight: 0
+    });
+  }
+
+  return {
+    dailyCount: 4,
+    dailyWeight,
+    kkm: rule.kkm,
+    isCustomRule: rule.isCustom,
+    components
+  };
+}
+
+function getSubjectGradeConfig(subject = '', className = '') {
+  if (!appState.gradeConfigs || typeof appState.gradeConfigs !== 'object') {
+    appState.gradeConfigs = {};
+  }
+  const rule = getGradingRule(subject, className);
+  const saved = subject ? appState.gradeConfigs[subject] : null;
+  if (saved && Array.isArray(saved.components)) {
+    return {
+      dailyCount: Math.max(0, Number(saved.dailyCount ?? 4)),
+      dailyWeight: Math.max(0, Number(saved.dailyWeight ?? rule.weightDaily)),
+      kkm: rule.kkm,
+      isCustomRule: rule.isCustom,
+      isCustomColumns: true,
+      components: saved.components.map(c => ({
+        id: c.id,
+        key: c.key,
+        label: c.label,
+        weight: Math.max(0, Number(c.weight) || 0)
+      }))
+    };
+  }
+  return buildDefaultSubjectGradeConfig(subject, className);
+}
+
+function ensureSubjectGradeConfig(subject, className = '') {
+  if (!appState.gradeConfigs || typeof appState.gradeConfigs !== 'object') {
+    appState.gradeConfigs = {};
+  }
+  if (!appState.gradeConfigs[subject]) {
+    const def = buildDefaultSubjectGradeConfig(subject, className);
+    appState.gradeConfigs[subject] = {
+      dailyCount: def.dailyCount,
+      dailyWeight: def.dailyWeight,
+      components: def.components.map(c => ({ ...c }))
+    };
+  }
+  return appState.gradeConfigs[subject];
+}
+
+function getGradeConfigTotalWeight(cfg) {
+  if (!cfg) return 0;
+  const dailyW = cfg.dailyCount > 0 ? (Number(cfg.dailyWeight) || 0) : 0;
+  const compsW = (cfg.components || []).reduce((acc, c) => acc + (Number(c.weight) || 0), 0);
+  return dailyW + compsW;
+}
+
+/* Kalkulasi Nilai Siswa Otomatis untuk 1 Mapel & Kelas (Mendukung NH dinamis + multi bobot komponen) */
 function calculateGradeSummary(gradeRec, subject = '', className = '') {
   const g = gradeRec || {};
-  const nhValues = [g.nh1, g.nh2, g.nh3, g.nh4]
-    .map(v => (v === '' || v === null || v === undefined ? null : Number(v)))
-    .filter(v => v !== null && !Number.isNaN(v));
+  const cfg = getSubjectGradeConfig(subject, className);
+
+  const nhValues = [];
+  for (let i = 1; i <= cfg.dailyCount; i++) {
+    const raw = g[`nh${i}`];
+    if (raw !== '' && raw !== null && raw !== undefined && !Number.isNaN(Number(raw))) {
+      nhValues.push(Number(raw));
+    }
+  }
 
   const avgDaily = nhValues.length > 0
     ? nhValues.reduce((a, b) => a + b, 0) / nhValues.length
     : null;
 
-  const uts = (g.uts === '' || g.uts === null || g.uts === undefined || Number.isNaN(Number(g.uts))) ? null : Number(g.uts);
-  const uas = (g.uas === '' || g.uas === null || g.uas === undefined || Number.isNaN(Number(g.uas))) ? null : Number(g.uas);
-  const praktik = (g.praktik === '' || g.praktik === null || g.praktik === undefined || Number.isNaN(Number(g.praktik))) ? null : Number(g.praktik);
-
-  const rule = getGradingRule(subject, className);
-  const wD = rule.weightDaily;
-  const wUts = rule.weightUts;
-  const wUas = rule.weightUas;
-
+  const parseScore = v => (v === '' || v === null || v === undefined || Number.isNaN(Number(v))) ? null : Number(v);
+  const componentValues = {};
   let weightedSum = 0;
   let totalWeight = 0;
-  if (avgDaily !== null) { weightedSum += avgDaily * wD; totalWeight += wD; }
-  if (uts !== null) { weightedSum += uts * wUts; totalWeight += wUts; }
-  if (uas !== null) { weightedSum += uas * wUas; totalWeight += wUas; }
+  const fallbackFilled = [];
 
-  const finalScore = totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 10) / 10 : null;
-  const kkm = rule.kkm;
+  if (cfg.dailyCount > 0 && avgDaily !== null) {
+    fallbackFilled.push(avgDaily);
+    if (cfg.dailyWeight > 0) {
+      weightedSum += avgDaily * cfg.dailyWeight;
+      totalWeight += cfg.dailyWeight;
+    }
+  }
 
+  (cfg.components || []).forEach(comp => {
+    const val = parseScore(g[comp.key]);
+    componentValues[comp.key] = val;
+    if (val !== null) {
+      fallbackFilled.push(val);
+      if (comp.weight > 0) {
+        weightedSum += val * comp.weight;
+        totalWeight += comp.weight;
+      }
+    }
+  });
+
+  let finalScore = null;
+  if (totalWeight > 0) {
+    finalScore = Math.round((weightedSum / totalWeight) * 10) / 10;
+  } else if (fallbackFilled.length > 0) {
+    finalScore = Math.round((fallbackFilled.reduce((a, b) => a + b, 0) / fallbackFilled.length) * 10) / 10;
+  }
+
+  const kkm = cfg.kkm;
   let predicate = '-';
   let status = 'Belum Dinilai';
   let statusBadge = 'badge-neutral';
@@ -552,19 +690,27 @@ function calculateGradeSummary(gradeRec, subject = '', className = '') {
     }
   }
 
+  const uts = parseScore(g.uts);
+  const uas = parseScore(g.uas);
+  const praktik = parseScore(g.praktik);
+  const utsComp = (cfg.components || []).find(c => c.key === 'uts');
+  const uasComp = (cfg.components || []).find(c => c.key === 'uas');
+
   return {
     avgDaily: avgDaily !== null ? Math.round(avgDaily * 10) / 10 : null,
     uts,
     uas,
     praktik,
+    componentValues,
     finalScore,
     predicate,
     status,
     statusBadge,
     kkm,
-    weightDaily: wD,
-    weightUts: wUts,
-    weightUas: wUas
+    weightDaily: cfg.dailyWeight,
+    weightUts: utsComp ? utsComp.weight : 0,
+    weightUas: uasComp ? uasComp.weight : 0,
+    config: cfg
   };
 }
 
@@ -630,10 +776,19 @@ function generateAttendanceWaMessage(student, dateIso, statusCode, note) {
 function generateGradeWaMessage(student, subject, gradeRec) {
   const p = appState.profile;
   const sum = calculateGradeSummary(gradeRec, subject, student.className);
+  const cfg = sum.config || getSubjectGradeConfig(subject, student.className);
   const parentName = student.parentName || 'Bapak/Ibu Orang Tua/Wali';
   const noteLine = gradeRec?.note ? `\nCatatan Guru: ${gradeRec.note}` : '';
+  const detailLines = [];
+  if (cfg.dailyCount > 0) {
+    detailLines.push(`• Rata-rata Nilai Harian (${cfg.dailyWeight}%): ${sum.avgDaily ?? '-'}`);
+  }
+  (cfg.components || []).forEach(comp => {
+    const val = sum.componentValues?.[comp.key];
+    detailLines.push(`• ${comp.label}${comp.weight > 0 ? ` (${comp.weight}%)` : ''}: ${val ?? '-'}`);
+  });
 
-  return `Assalamu'alaikum / Selamat pagi ${parentName},\n\nSaya *${p.teacherName || 'Guru'}* (${p.schoolName || 'Sekolah'}) menyampaikan ringkasan nilai ananda *${student.name}* (Kelas ${student.className || '-'}) untuk mata pelajaran *${subject}*:\n\n• Rata-rata Nilai Harian: ${sum.avgDaily ?? '-'}\n• Nilai UTS: ${sum.uts ?? '-'}\n• Nilai UAS: ${sum.uas ?? '-'}\n• Nilai Praktik/Sikap: ${sum.praktik ?? '-'}\n• *Nilai Akhir: ${sum.finalScore ?? '-'} (Predikat ${sum.predicate} — ${sum.status})*${noteLine}\n\nMohon dukungan dan bimbingan di rumah. Terima kasih.`;
+  return `Assalamu'alaikum / Selamat pagi ${parentName},\n\nSaya *${p.teacherName || 'Guru'}* (${p.schoolName || 'Sekolah'}) menyampaikan ringkasan nilai ananda *${student.name}* (Kelas ${student.className || '-'}) untuk mata pelajaran *${subject}*:\n\n${detailLines.join('\n')}\n• *Nilai Akhir: ${sum.finalScore ?? '-'} (Predikat ${sum.predicate} — ${sum.status})*${noteLine}\n\nMohon dukungan dan bimbingan di rumah. Terima kasih.`;
 }
 
 function generateFullReportWaMessage(student) {

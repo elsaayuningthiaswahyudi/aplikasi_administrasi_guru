@@ -132,10 +132,25 @@ function buildScheduleAoa() {
 
 function buildGradesAoa(filterSubject = null) {
   const subjects = filterSubject ? [filterSubject] : appState.subjects;
+  const maxNh = Math.max(
+    4,
+    ...subjects.map(subj => (typeof getSubjectGradeConfig === 'function' ? getSubjectGradeConfig(subj).dailyCount : 4))
+  );
+  const nhCols = Array.from({ length: maxNh }, (_, i) => `NH ${i + 1}`);
+  const extraCompMap = new Map();
+  subjects.forEach(subj => {
+    const cfg = typeof getSubjectGradeConfig === 'function' ? getSubjectGradeConfig(subj) : null;
+    (cfg?.components || []).forEach(c => {
+      if (!extraCompMap.has(c.key)) extraCompMap.set(c.key, c.label);
+    });
+  });
+  const extraKeys = Array.from(extraCompMap.keys());
+  const extraLabels = Array.from(extraCompMap.values());
+
   const header = [
     'No', 'Mata Pelajaran', 'NIS', 'Nama Siswa', 'Kelas',
-    'NH 1', 'NH 2', 'NH 3', 'NH 4', 'Rata-rata Harian',
-    'UTS', 'UAS', 'Praktik/Sikap', 'Nilai Akhir', 'Predikat', 'Status KKM', 'Catatan'
+    ...nhCols, 'Rata-rata Harian',
+    ...extraLabels, 'Nilai Akhir', 'Predikat', 'Status KKM', 'Catatan'
   ];
   const rows = [];
   let no = 1;
@@ -145,15 +160,16 @@ function buildGradesAoa(filterSubject = null) {
       const sum = calculateGradeSummary(rec, subj, s.className);
       rows.push([
         no++, subj, s.nis || '', s.name, s.className,
-        rec.nh1 ?? '', rec.nh2 ?? '', rec.nh3 ?? '', rec.nh4 ?? '',
-        sum.avgDaily ?? '', sum.uts ?? '', sum.uas ?? '', sum.praktik ?? '',
+        ...Array.from({ length: maxNh }, (_, i) => rec[`nh${i + 1}`] ?? ''),
+        sum.avgDaily ?? '',
+        ...extraKeys.map(k => rec[k] ?? ''),
         sum.finalScore ?? '', sum.predicate, sum.status, rec.note || ''
       ]);
     });
   });
   return [
     [`REKAP NILAI SISWA — ${appState.profile.schoolName || 'SEKOLAH'}`],
-    [`Guru: ${appState.profile.teacherName || '-'} | KKM: ${appState.profile.kkm} | Bobot: Harian ${appState.profile.weightDaily}%, UTS ${appState.profile.weightUts}%, UAS ${appState.profile.weightUas}%`],
+    [`Guru: ${appState.profile.teacherName || '-'} | KKM Default: ${appState.profile.kkm}`],
     [],
     header,
     ...rows

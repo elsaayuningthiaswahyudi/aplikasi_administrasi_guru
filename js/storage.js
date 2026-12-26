@@ -424,6 +424,7 @@ function loadState(account = null) {
   if (isDemoMode(activeAccount)) {
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     appState = createDemoState();
+    sortStudentsAlphabetically(appState.students);
     updateSaveStatusUI();
     return appState;
   }
@@ -439,6 +440,7 @@ function loadState(account = null) {
         ...parsed,
         profile: { ...base.profile, ...(parsed.profile || {}) }
       };
+      sortStudentsAlphabetically(appState.students);
       // Terapkan perbaikan profil guru dari Panel Admin jika ada perubahan lebih baru
       if (activeAccount && activeAccount.updatedAt && activeAccount.updatedAt !== appState._lastAccountSyncAt) {
         if (activeAccount.teacherName) appState.profile.teacherName = activeAccount.teacherName;
@@ -470,7 +472,19 @@ function loadState(account = null) {
   return appState;
 }
 
+function sortStudentsAlphabetically(list = appState?.students) {
+  if (!Array.isArray(list)) return list;
+  return list.sort((a, b) => {
+    const na = String(a?.name || '').trim();
+    const nb = String(b?.name || '').trim();
+    return na.localeCompare(nb, 'id', { sensitivity: 'base', numeric: true });
+  });
+}
+
 function saveState(showIndicator = true) {
+  if (appState && Array.isArray(appState.students)) {
+    sortStudentsAlphabetically(appState.students);
+  }
   // Mode Demo: pengguna bisa mencoba fitur di sesi berjalan, namun data tidak disimpan permanen
   if (isDemoMode()) {
     updateSaveStatusUI();

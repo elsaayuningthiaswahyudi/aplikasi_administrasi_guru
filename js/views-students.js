@@ -30,7 +30,7 @@ function renderStudentsView() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  });
+  }).sort((a, b) => String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
 
   const waConnectedCount = appState.students.filter(s => normalizeWaNumber(s.parentWa)).length;
 
@@ -341,6 +341,7 @@ function saveStudentModal(e, studentId) {
     appState.students.push({ id: generateId('stu'), ...payload });
     showToast(`Siswa ${payload.name} berhasil ditambahkan.`, 'success');
   }
+  if (typeof sortStudentsAlphabetically === 'function') sortStudentsAlphabetically(appState.students);
   saveState();
   closeModal();
   renderCurrentView();

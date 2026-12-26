@@ -818,7 +818,7 @@ function getSchoolAggregatedStudents(account = activeAccount) {
     });
   });
 
-  return rows;
+  return rows.sort((a, b) => String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
 }
 
 /* Agregasi data administrasi seluruh guru di sekolah (untuk dilihat oleh Kepala Sekolah & Admin Sekolah) */
@@ -1878,7 +1878,10 @@ async function persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, student
     ? 'Admin Sekolah'
     : (teacherAcc?.mainSubject || hub.teacherStudentsByTeacherId?.[ownerId]?.teacherSubject || 'Umum');
 
-  const cleanList = (studentsList || []).map(sanitizeStudentForSchoolSync).filter(Boolean);
+  const cleanList = (studentsList || [])
+    .map(sanitizeStudentForSchoolSync)
+    .filter(Boolean)
+    .sort((a, b) => String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
   const prevSnap = hub.teacherStudentsByTeacherId?.[ownerId] || {};
   const snapshot = {
     schoolCode,
@@ -3403,7 +3406,7 @@ function getSchoolAggregatedReports(account = activeAccount) {
     });
   });
 
-  return entries;
+  return entries.sort((a, b) => String(a?.student?.name || '').trim().localeCompare(String(b?.student?.name || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
 }
 
 function buildSchoolAdminStudentReportHtml(entry) {

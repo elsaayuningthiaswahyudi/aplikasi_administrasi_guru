@@ -4779,6 +4779,81 @@ table.report-table th {
   color: #ffffff;
 }
 
+.material-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 999px;
+  overflow: hidden;
+  transition: all 0.15s ease;
+}
+
+.material-cat-chip:hover {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+}
+
+.material-cat-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.material-cat-chip-label {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 5px 8px 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.material-cat-chip-del {
+  border: none;
+  background: transparent;
+  color: var(--text-light);
+  padding: 4px 9px 4px 4px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.material-cat-chip-del:hover {
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.material-cat-chip.active .material-cat-chip-del {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.material-cat-chip.active .material-cat-chip-del:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.material-cat-add-btn {
+  border-style: dashed !important;
+  border-color: var(--primary) !important;
+  color: var(--primary) !important;
+  background: var(--primary-tint) !important;
+  font-weight: 600;
+}
+
+.material-cat-add-btn:hover {
+  background: var(--primary) !important;
+  color: #ffffff !important;
+}
+
 .materials-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));

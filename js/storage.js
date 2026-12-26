@@ -145,6 +145,17 @@ function createEmptyState() {
     studentNotes: [],     // [{ id, date, studentId, category, title, content, followUp }]
     reportNotes: {},      // { studentId: { homeroomNote, recommendation } }
     adminChecklist: [],   // [{ id, title, deadline, done }]
+    materialCategories: [
+      'Modul Ajar',
+      'RPP',
+      'ATP / Silabus',
+      'CP (Capaian Pembelajaran)',
+      'Prota & Promes',
+      'LKPD / Bahan Ajar',
+      'Kisi-Kisi & Soal',
+      'Media / Presentasi',
+      'Lainnya'
+    ],
     teachingMaterials: [] // [{ id, title, category, subject, className, semester, academicYear, status, summary, linkUrl, fileName, fileSize, fileType, createdAt, updatedAt }]
   };
 }
@@ -312,6 +323,17 @@ function createDemoState() {
     studentNotes,
     reportNotes,
     adminChecklist,
+    materialCategories: [
+      'Modul Ajar',
+      'RPP',
+      'ATP / Silabus',
+      'CP (Capaian Pembelajaran)',
+      'Prota & Promes',
+      'LKPD / Bahan Ajar',
+      'Kisi-Kisi & Soal',
+      'Media / Presentasi',
+      'Lainnya'
+    ],
     teachingMaterials: [
       {
         id: 'mat_demo_1',

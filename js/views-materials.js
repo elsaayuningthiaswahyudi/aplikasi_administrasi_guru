@@ -108,6 +108,93 @@ function formatFileSize(bytes) {
   return `${(b / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function getMaterialCategories() {
+  if (!Array.isArray(appState.materialCategories)) {
+    appState.materialCategories = [...MATERIAL_CATEGORIES];
+  }
+  return appState.materialCategories;
+}
+
+function selectMaterialCategory(idx) {
+  const cats = getMaterialCategories();
+  const cat = cats[idx];
+  window.materialsViewState.category = cat !== undefined ? cat : 'ALL';
+  renderCurrentView();
+}
+
+function openAddMaterialCategoryModal() {
+  openModal({
+    title: 'Tambah Kategori Perangkat Ajar',
+    bodyHtml: `
+      <form id="add-material-cat-form" class="form-grid" onsubmit="saveNewMaterialCategory(event)">
+        <div class="form-group full">
+          <label class="form-label" for="new-material-cat-name">Nama Kategori Baru *</label>
+          <input id="new-material-cat-name" class="input" required maxlength="60" placeholder="Contoh: Modul P5, Rubrik Penilaian, Bank Soal, Bahan Tayang..." />
+          <div class="form-hint" style="margin-top:6px;">Kategori baru akan muncul di daftar tab filter dan di pilihan Jenis Perangkat Ajar.</div>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="add-material-cat-form" class="btn btn-primary">${icon('plus')} Tambah Kategori</button>
+    `
+  });
+  setTimeout(() => {
+    const inp = document.getElementById('new-material-cat-name');
+    if (inp) inp.focus();
+  }, 50);
+}
+
+function saveNewMaterialCategory(e) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const input = document.getElementById('new-material-cat-name');
+  const rawName = (input?.value || '').trim();
+  if (!rawName) {
+    showToast('Nama kategori tidak boleh kosong.', 'warning');
+    return;
+  }
+  const cats = getMaterialCategories();
+  const exists = cats.some(c => c.toLowerCase() === rawName.toLowerCase());
+  if (exists) {
+    showToast(`Kategori "${rawName}" sudah ada di daftar.`, 'warning');
+    return;
+  }
+  cats.push(rawName);
+  window.materialsViewState.category = rawName;
+  saveState();
+  closeModal();
+  showToast(`Kategori "${rawName}" berhasil ditambahkan.`, 'success');
+  renderCurrentView();
+}
+
+function deleteMaterialCategory(event, idx) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const cats = getMaterialCategories();
+  const catName = cats[idx];
+  if (!catName) return;
+
+  const docsInCat = (appState.teachingMaterials || []).filter(m => m.category === catName).length;
+  const noteText = docsInCat > 0
+    ? `Saat ini ada ${docsInCat} dokumen di kategori "${catName}". Dokumen Anda tetap aman (tidak ikut terhapus) dan tetap dapat diakses lewat tab "Semua".`
+    : `Kategori "${catName}" akan dihapus dari daftar filter dan pilihan jenis perangkat ajar.`;
+
+  confirmAction(
+    'Hapus Kategori Perangkat Ajar',
+    `Yakin ingin menghapus kategori "${catName}"?\n\n${noteText}`,
+    () => {
+      appState.materialCategories = getMaterialCategories().filter((_, i) => i !== idx);
+      if (window.materialsViewState.category === catName) {
+        window.materialsViewState.category = 'ALL';
+      }
+      saveState();
+      showToast(`Kategori "${catName}" dihapus.`, 'info');
+      renderCurrentView();
+    },
+    'Ya, Hapus Kategori',
+    true
+  );
+}
+
 function getMaterialCategoryBadgeClass(cat) {
   const map = {
     'Modul Ajar': 'badge-teal',
@@ -213,19 +300,26 @@ function renderMaterialsView() {
         </div>
 
         <div class="card-body">
-          <!-- Pill Filter Kategori Cepat -->
+          <!-- Pill Filter Kategori Cepat (Dapat Dihapus & Ditambah Bebas oleh Guru) -->
           <div class="material-cat-pills">
             <button type="button" class="quick-fill-chip ${st.category === 'ALL' ? 'active' : ''}" onclick="window.materialsViewState.category='ALL'; renderCurrentView();">
               Semua (${all.length})
             </button>
-            ${MATERIAL_CATEGORIES.map(cat => {
+            ${getMaterialCategories().map((cat, idx) => {
               const cnt = all.filter(m => m.category === cat).length;
+              const isActive = st.category === cat;
               return `
-                <button type="button" class="quick-fill-chip ${st.category === cat ? 'active' : ''}" onclick="window.materialsViewState.category='${escapeHtml(cat)}'; renderCurrentView();">
-                  ${escapeHtml(cat)}${cnt > 0 ? ` (${cnt})` : ''}
-                </button>
+                <span class="material-cat-chip ${isActive ? 'active' : ''}">
+                  <button type="button" class="material-cat-chip-label" onclick="selectMaterialCategory(${idx})">
+                    ${escapeHtml(cat)}${cnt > 0 ? ` (${cnt})` : ''}
+                  </button>
+                  <button type="button" class="material-cat-chip-del" onclick="deleteMaterialCategory(event, ${idx})" title="Hapus kategori ${escapeHtml(cat)}" aria-label="Hapus kategori ${escapeHtml(cat)}">&times;</button>
+                </span>
               `;
             }).join('')}
+            <button type="button" class="quick-fill-chip material-cat-add-btn" onclick="openAddMaterialCategoryModal()">
+              + Tambah Kategori
+            </button>
           </div>
 
           <!-- Toolbar Pencarian & Filter -->
@@ -317,9 +411,14 @@ function openMaterialModal(materialId = null) {
   if (!Array.isArray(appState.teachingMaterials)) appState.teachingMaterials = [];
   const existing = materialId ? appState.teachingMaterials.find(m => m.id === materialId) : null;
   const p = appState.profile;
+  const cats = getMaterialCategories();
+  const activeCat = window.materialsViewState?.category;
+  const defaultCat = (activeCat && activeCat !== 'ALL' && cats.includes(activeCat))
+    ? activeCat
+    : (cats[0] || 'Lainnya');
   const item = existing || {
     title: '',
-    category: 'Modul Ajar',
+    category: defaultCat,
     subject: p.mainSubject || (appState.subjects?.[0] || 'Matematika'),
     className: getUniqueClasses()[0] || '',
     semester: p.semester || 'Ganjil',
@@ -331,6 +430,11 @@ function openMaterialModal(materialId = null) {
     fileSize: 0,
     fileType: ''
   };
+  const modalCategories = Array.from(new Set([
+    ...cats,
+    ...(item.category ? [item.category] : [])
+  ]));
+  if (modalCategories.length === 0) modalCategories.push('Lainnya');
   pendingMaterialUpload = null;
 
   openModal({
@@ -346,7 +450,7 @@ function openMaterialModal(materialId = null) {
         <div class="form-group">
           <label class="form-label" for="mat-category">Jenis Perangkat Ajar *</label>
           <select id="mat-category" class="select">
-            ${MATERIAL_CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            ${modalCategories.map(c => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
           </select>
         </div>
 

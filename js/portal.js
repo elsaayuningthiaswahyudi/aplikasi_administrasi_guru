@@ -1163,11 +1163,13 @@ function renderPortal() {
             <strong>Aplikasi Administrasi Guru</strong>
             <div class="portal-footer-desc">Administrasi kelas, absensi, nilai, rapor PDF, WhatsApp wali murid &amp; Excel dalam satu tempat.</div>
           </div>
-          <div class="portal-footer-actions">
-            <button class="btn btn-wa-soft btn-sm" onclick="contactAdminViaWa()">${icon('wa')} Hubungi Admin</button>
-            <button class="btn btn-outline btn-sm" onclick="showPortalView('pesan')">Pesan Aplikasi</button>
-            <button class="btn btn-primary btn-sm" onclick="showPortalView('masuk')">Masuk Guru</button>
-          </div>
+          ${isDedicatedTeacherLogin ? '' : `
+            <div class="portal-footer-actions">
+              <button class="btn btn-wa-soft btn-sm" onclick="contactAdminViaWa()">${icon('wa')} Hubungi Admin</button>
+              <button class="btn btn-outline btn-sm" onclick="showPortalView('pesan')">Pesan Aplikasi</button>
+              <button class="btn btn-primary btn-sm" onclick="showPortalView('masuk')">Masuk Guru</button>
+            </div>
+          `}
         </div>
         <div class="portal-footer-bottom">
           <div class="portal-container">

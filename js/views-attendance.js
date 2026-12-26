@@ -6,13 +6,24 @@ window.attendanceViewState = {
   tab: 'daily',
   date: getTodayISO(),
   className: 'ALL',
-  month: getTodayISO().slice(0, 7), // YYYY-MM
+  month: '',
+  exactDate: '',
   startDate: '',
   endDate: ''
 };
 
 function getRecapFilterInfo() {
   const st = window.attendanceViewState;
+  const exactDate = st.exactDate || '';
+  if (exactDate) {
+    return {
+      month: '',
+      exactDate,
+      startDate: exactDate,
+      endDate: exactDate,
+      label: formatDateID(exactDate)
+    };
+  }
   let startDate = st.startDate || '';
   let endDate = st.endDate || '';
   if (startDate && endDate && startDate > endDate) {
@@ -23,7 +34,9 @@ function getRecapFilterInfo() {
   const month = (startDate || endDate) ? '' : (st.month || '');
   let label = 'Seluruh Semester';
   if (startDate && endDate) {
-    label = `${formatShortDateID(startDate)} s/d ${formatShortDateID(endDate)}`;
+    label = startDate === endDate
+      ? formatDateID(startDate)
+      : `${formatShortDateID(startDate)} s/d ${formatShortDateID(endDate)}`;
   } else if (startDate) {
     label = `Mulai ${formatShortDateID(startDate)}`;
   } else if (endDate) {
@@ -31,27 +44,30 @@ function getRecapFilterInfo() {
   } else if (month) {
     label = `Bulan ${month}`;
   }
-  return { month, startDate, endDate, label };
+  return { month, exactDate: '', startDate, endDate, label };
 }
 
 function setRecapDateRange(field, val) {
   window.attendanceViewState[field] = val || '';
   if (val) {
+    window.attendanceViewState.exactDate = '';
     window.attendanceViewState.month = '';
   }
   renderCurrentView();
 }
 
-function setRecapMonth(val) {
-  window.attendanceViewState.month = val || '';
+function setRecapExactDate(val) {
+  window.attendanceViewState.exactDate = val || '';
   if (val) {
     window.attendanceViewState.startDate = '';
     window.attendanceViewState.endDate = '';
+    window.attendanceViewState.month = '';
   }
   renderCurrentView();
 }
 
 function clearRecapDateFilters() {
+  window.attendanceViewState.exactDate = '';
   window.attendanceViewState.month = '';
   window.attendanceViewState.startDate = '';
   window.attendanceViewState.endDate = '';
@@ -253,8 +269,8 @@ function renderRecapAttendanceTab(classes) {
             <label class="form-label">s/d:</label>
             <input type="date" class="input input-sm" style="width:auto;" value="${escapeHtml(st.endDate)}" title="Tanggal akhir rekap" onchange="setRecapDateRange('endDate', this.value)" />
             <span class="text-muted" style="font-size:12px;">|</span>
-            <label class="form-label">Bulan:</label>
-            <input type="month" class="input input-sm" style="width:auto;" value="${escapeHtml(st.month)}" onchange="setRecapMonth(this.value)" />
+            <label class="form-label">Lihat pada tanggal:</label>
+            <input type="date" class="input input-sm" style="width:auto;" value="${escapeHtml(st.exactDate)}" title="Pilih tanggal, bulan, dan tahun tertentu" onchange="setRecapExactDate(this.value)" />
             <button type="button" class="btn btn-outline btn-xs" onclick="clearRecapDateFilters()">Semua Periode</button>
             <select class="select select-sm" style="width:auto;" onchange="window.attendanceViewState.className=this.value; renderCurrentView();">
               <option value="ALL" ${st.className === 'ALL' ? 'selected' : ''}>Semua Kelas</option>

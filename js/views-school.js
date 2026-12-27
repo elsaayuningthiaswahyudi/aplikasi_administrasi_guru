@@ -1668,32 +1668,13 @@ function openKepsekInspectTeacher(teacherId) {
 }
 
 function renderKepsekTeacherDetailView(teacher) {
-  const tab = window.schoolPortalState.teacherDetailTab || 'overview';
+  const allowedTabs = ['overview', 'materials', 'schedule', 'supervision'];
+  const rawTab = window.schoolPortalState.teacherDetailTab || 'overview';
+  const tab = allowedTabs.includes(rawTab) ? rawTab : 'overview';
   const score = getTeacherCompletenessScore(teacher);
-  const att = teacher.attendanceToday || { hadir: 0, sakit: 0, izin: 0, alfa: 0, total: 0 };
 
   let tabContent = '';
-  if (tab === 'students') {
-    tabContent = `
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Orang Tua / Wali</th><th>WA Ortu</th></tr></thead>
-          <tbody>
-            ${(teacher.students || []).length === 0 ? '<tr><td colspan="6" class="text-center text-muted">Belum ada data siswa</td></tr>' : teacher.students.map((s, i) => `
-              <tr>
-                <td>${i + 1}</td>
-                <td>${escapeHtml(s.nis || '-')}</td>
-                <td class="font-bold">${escapeHtml(s.name)}</td>
-                <td><span class="badge badge-teal">${escapeHtml(s.className || '-')}</span></td>
-                <td>${escapeHtml(s.parentName || '-')}</td>
-                <td>${escapeHtml(s.parentWa || '-')}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } else if (tab === 'materials') {
+  if (tab === 'materials') {
     tabContent = (teacher.teachingMaterials || []).length === 0
       ? '<div class="empty-state"><h4>Belum ada perangkat ajar</h4><p>Guru ini belum menginput Modul Ajar, RPP, atau LKPD.</p></div>'
       : `
@@ -1773,27 +1754,6 @@ function renderKepsekTeacherDetailView(teacher) {
         </div>
       </div>
     `;
-  } else if (tab === 'grades') {
-    tabContent = (teacher.gradeSummary || []).length === 0
-      ? '<div class="empty-state"><h4>Belum ada rekap nilai</h4><p>Guru ini belum menginput data nilai siswa.</p></div>'
-      : `
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Mata Pelajaran</th><th class="text-center">Siswa Dinilai</th><th class="text-center">Rata-rata Kelas</th><th class="text-center">Tuntas KKM</th><th class="text-center">Perlu Remedial</th></tr></thead>
-            <tbody>
-              ${teacher.gradeSummary.map(g => `
-                <tr>
-                  <td class="font-bold">${escapeHtml(g.subject)}</td>
-                  <td class="text-center">${g.total}</td>
-                  <td class="text-center font-bold">${g.avg}</td>
-                  <td class="text-center"><span class="badge badge-success">${g.tuntas}</span></td>
-                  <td class="text-center"><span class="badge ${g.remedial > 0 ? 'badge-danger' : 'badge-neutral'}">${g.remedial}</span></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      `;
   } else if (tab === 'supervision') {
     tabContent = `
       <div class="stack" style="gap:14px;">
@@ -1830,9 +1790,7 @@ function renderKepsekTeacherDetailView(teacher) {
     `;
   } else {
     tabContent = `
-      <div class="grid-4">
-        <div class="stat-card"><div><div class="stat-label">Data Siswa</div><div class="stat-value">${(teacher.students || []).length}</div><div class="stat-desc">Kelas: ${(teacher.classes || []).join(', ') || '-'}</div></div><div class="stat-icon teal">${ICONS.users}</div></div>
-        <div class="stat-card"><div><div class="stat-label">Kehadiran Hari Ini</div><div class="stat-value">${att.hadir}/${att.total}</div><div class="stat-desc">S:${att.sakit} • I:${att.izin} • A:${att.alfa}</div></div><div class="stat-icon green">${ICONS.checkSquare}</div></div>
+      <div class="grid-2">
         <div class="stat-card"><div><div class="stat-label">Perangkat Ajar</div><div class="stat-value">${(teacher.teachingMaterials || []).length}</div><div class="stat-desc">Modul, RPP, LKPD</div></div><div class="stat-icon indigo">${ICONS.bookOpen}</div></div>
         <div class="stat-card"><div><div class="stat-label">Kelengkapan Admin</div><div class="stat-value" style="color:var(--success);">${score}%</div><div class="stat-desc">${(teacher.journals || []).length} jurnal mengajar</div></div><div class="stat-icon amber">${ICONS.award}</div></div>
       </div>
@@ -1859,10 +1817,8 @@ function renderKepsekTeacherDetailView(teacher) {
           <div class="tabs" style="margin-bottom:16px;">
             ${[
               ['overview', 'Ringkasan'],
-              ['students', `Data Siswa (${(teacher.students || []).length})`],
               ['materials', `Perangkat Ajar (${(teacher.teachingMaterials || []).length})`],
               ['schedule', `Jadwal & Jurnal (${(teacher.journals || []).length})`],
-              ['grades', 'Rekap Nilai'],
               ['supervision', `Catatan Supervisi (${(teacher.supervisionNotes || []).length})`]
             ].map(([key, lbl]) => `
               <button type="button" class="tab-btn ${tab === key ? 'active' : ''}" onclick="window.schoolPortalState.teacherDetailTab='${key}'; renderCurrentView();">${lbl}</button>

@@ -685,6 +685,7 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   };
 
   appState._lastScheduleSyncAt = nowIso;
+  appState._lastSchoolSyncAt = nowIso;
 
   const hub = loadSchoolHub(schoolCode);
   hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
@@ -700,6 +701,7 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
       sample.schedule = scheduleList;
       sample.teachingMaterials = materialsList;
       sample.journals = journalsList;
+      sample.customAdminSubmissions = customSubList;
       sample.classes = Array.from(new Set([...studentsList.map(s => s.className), ...scheduleList.map(s => s.className)].filter(Boolean))).sort();
     }
     saveSchoolHub(hub, schoolCode);
@@ -709,26 +711,28 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   saveSchoolHub(hub, schoolCode);
 
   const pushToCloud = () => {
-    if (schoolCode === 'SEKOLAH-DEMO-2026') return;
-    if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return;
+    if (schoolCode === 'SEKOLAH-DEMO-2026') return Promise.resolve(false);
+    if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return Promise.resolve(false);
+    const jobs = [];
     if (window.SiAdminCloud?.saveSchoolTeacherStudents) {
-      window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, teacherId, studentSnapshot).catch(err => {
-        console.warn('Gagal sinkron data siswa & laporan guru ke Cloud sekolah:', err);
-      });
+      jobs.push(window.SiAdminCloud.saveSchoolTeacherStudents(schoolCode, teacherId, studentSnapshot).catch(err => {
+        console.warn('Gagal sinkron data siswa & administrasi guru ke Cloud sekolah:', err);
+      }));
     }
     if (window.SiAdminCloud?.saveSchoolTeacherSchedule) {
-      window.SiAdminCloud.saveSchoolTeacherSchedule(schoolCode, teacherId, scheduleSnapshot).catch(err => {
+      jobs.push(window.SiAdminCloud.saveSchoolTeacherSchedule(schoolCode, teacherId, scheduleSnapshot).catch(err => {
         console.warn('Gagal sinkron jadwal guru ke Cloud sekolah:', err);
-      });
+      }));
     }
+    return Promise.all(jobs).then(() => true);
   };
 
   if (pushCloudNow) {
     if (_schoolStudentSyncTimer) clearTimeout(_schoolStudentSyncTimer);
-    pushToCloud();
+    return pushToCloud();
   } else {
     if (_schoolStudentSyncTimer) clearTimeout(_schoolStudentSyncTimer);
-    _schoolStudentSyncTimer = setTimeout(pushToCloud, 600);
+    _schoolStudentSyncTimer = setTimeout(() => { pushToCloud(); }, 450);
   }
   return true;
 }
@@ -748,10 +752,8 @@ async function syncAllSchoolStudentsFromCloud(schoolCode = getSchoolCodeForAccou
     hub.teacherStudentsByTeacherId = hub.teacherStudentsByTeacherId || {};
     (snapshots || []).forEach(snap => {
       if (!snap || !snap.teacherId) return;
-      const existing = hub.teacherStudentsByTeacherId[snap.teacherId];
-      if (!existing || !existing.updatedAt || !snap.updatedAt || snap.updatedAt >= existing.updatedAt) {
-        hub.teacherStudentsByTeacherId[snap.teacherId] = snap;
-      }
+      // Selalu terima snapshot terbaru dari Cloud sebagai sumber kebenaran lintas perangkat
+      hub.teacherStudentsByTeacherId[snap.teacherId] = snap;
     });
     saveSchoolHub(hub, code);
     return hub;
@@ -772,10 +774,7 @@ async function syncAllSchoolSchedulesFromCloud(schoolCode = getSchoolCodeForAcco
     hub.teacherSchedulesByTeacherId = hub.teacherSchedulesByTeacherId || {};
     (snapshots || []).forEach(snap => {
       if (!snap || !snap.teacherId) return;
-      const existing = hub.teacherSchedulesByTeacherId[snap.teacherId];
-      if (!existing || !existing.updatedAt || !snap.updatedAt || snap.updatedAt >= existing.updatedAt) {
-        hub.teacherSchedulesByTeacherId[snap.teacherId] = snap;
-      }
+      hub.teacherSchedulesByTeacherId[snap.teacherId] = snap;
     });
     saveSchoolHub(hub, code);
     return hub;
@@ -901,12 +900,27 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
     }
   }
 
-  // 1. Cek data siswa dari Admin Sekolah (jika perangkat baru masih kosong)
+  // 1. Cek data siswa & administrasi dari Cloud (jika perangkat baru masih kosong agar tidak menimpa Cloud)
   const remoteStuSnap = hub?.teacherStudentsByTeacherId?.[tid];
   const remoteStudents = Array.isArray(remoteStuSnap?.students) ? remoteStuSnap.students : [];
   const localStudents = Array.isArray(appState.students) ? appState.students : [];
   if (remoteStudents.length > 0 && localStudents.length === 0) {
     appState.students = remoteStudents.map(s => ({ ...s }));
+    stateUpdated = true;
+  }
+  const remoteMaterials = Array.isArray(remoteStuSnap?.teachingMaterials) ? remoteStuSnap.teachingMaterials : [];
+  if (remoteMaterials.length > 0 && (!Array.isArray(appState.teachingMaterials) || appState.teachingMaterials.length === 0)) {
+    appState.teachingMaterials = remoteMaterials.map(m => ({ ...m }));
+    stateUpdated = true;
+  }
+  const remoteJournals = Array.isArray(remoteStuSnap?.journals) ? remoteStuSnap.journals : [];
+  if (remoteJournals.length > 0 && (!Array.isArray(appState.journals) || appState.journals.length === 0)) {
+    appState.journals = remoteJournals.map(j => ({ ...j }));
+    stateUpdated = true;
+  }
+  const remoteCustomSubs = Array.isArray(remoteStuSnap?.customAdminSubmissions) ? remoteStuSnap.customAdminSubmissions : [];
+  if (remoteCustomSubs.length > 0 && (!Array.isArray(appState.customAdminSubmissions) || appState.customAdminSubmissions.length === 0)) {
+    appState.customAdminSubmissions = remoteCustomSubs.map(c => ({ ...c }));
     stateUpdated = true;
   }
 
@@ -1056,34 +1070,32 @@ function getSchoolTeachersDirectory(account = activeAccount) {
     } catch (e) {}
 
     const syncedSnap = hub.teacherStudentsByTeacherId?.[acc.id];
+    const localUpdatedAt = st?._lastSchoolSyncAt || '';
+    const cloudUpdatedAt = syncedSnap?.updatedAt || '';
+    const preferLocal = Boolean(st && localUpdatedAt && (!cloudUpdatedAt || localUpdatedAt > cloudUpdatedAt));
+
     const localStudents = Array.isArray(st?.students) ? st.students : [];
-    const cloudStudents = Array.isArray(syncedSnap?.students) ? syncedSnap.students : [];
-    const students = cloudStudents.length > 0 && (localStudents.length === 0 || syncedSnap?.updatedAt)
-      ? cloudStudents
-      : localStudents;
+    const cloudStudents = Array.isArray(syncedSnap?.students) ? syncedSnap.students : null;
+    const students = preferLocal ? localStudents : (cloudStudents !== null ? cloudStudents : localStudents);
+
     const syncedSch = hub.teacherSchedulesByTeacherId?.[acc.id];
     const localSchedule = Array.isArray(st?.schedule) ? st.schedule : [];
-    const cloudSchedule = Array.isArray(syncedSch?.schedule) ? syncedSch.schedule : [];
-    const schedule = cloudSchedule.length > 0 && (localSchedule.length === 0 || syncedSch?.updatedAt)
-      ? cloudSchedule
-      : localSchedule;
+    const cloudSchedule = Array.isArray(syncedSch?.schedule) ? syncedSch.schedule : null;
+    const schedule = (st?._lastScheduleSyncAt && syncedSch?.updatedAt && st._lastScheduleSyncAt > syncedSch.updatedAt)
+      ? localSchedule
+      : (cloudSchedule !== null ? cloudSchedule : localSchedule);
+
     const localJournals = Array.isArray(st?.journals) ? st.journals : [];
-    const cloudJournals = Array.isArray(syncedSnap?.journals) ? syncedSnap.journals : [];
-    const journals = cloudJournals.length > 0 && (localJournals.length === 0 || syncedSnap?.updatedAt)
-      ? cloudJournals
-      : localJournals;
+    const cloudJournals = Array.isArray(syncedSnap?.journals) ? syncedSnap.journals : null;
+    const journals = preferLocal ? localJournals : (cloudJournals !== null ? cloudJournals : localJournals);
 
     const localMaterials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
-    const cloudMaterials = Array.isArray(syncedSnap?.teachingMaterials) ? syncedSnap.teachingMaterials : [];
-    const materials = cloudMaterials.length > 0 && (localMaterials.length === 0 || syncedSnap?.updatedAt)
-      ? cloudMaterials
-      : localMaterials;
+    const cloudMaterials = Array.isArray(syncedSnap?.teachingMaterials) ? syncedSnap.teachingMaterials : null;
+    const materials = preferLocal ? localMaterials : (cloudMaterials !== null ? cloudMaterials : localMaterials);
 
     const localCustomSubs = Array.isArray(st?.customAdminSubmissions) ? st.customAdminSubmissions : [];
-    const cloudCustomSubs = Array.isArray(syncedSnap?.customAdminSubmissions) ? syncedSnap.customAdminSubmissions : [];
-    const customAdminSubmissions = cloudCustomSubs.length > 0 && (localCustomSubs.length === 0 || syncedSnap?.updatedAt)
-      ? cloudCustomSubs
-      : localCustomSubs;
+    const cloudCustomSubs = Array.isArray(syncedSnap?.customAdminSubmissions) ? syncedSnap.customAdminSubmissions : null;
+    const customAdminSubmissions = preferLocal ? localCustomSubs : (cloudCustomSubs !== null ? cloudCustomSubs : localCustomSubs);
     const attTodayMap = st?.attendance?.[today] || {};
     const attVals = Object.values(attTodayMap);
     const hadir = attVals.filter(r => r.status === 'H' || r.status === 'T').length;
@@ -1301,6 +1313,7 @@ function renderKepsekTeacherTableHtml(teachers) {
             <th class="text-center">Siswa</th>
             <th class="text-center">Perangkat Ajar</th>
             <th class="text-center">Jurnal</th>
+            <th class="text-center">Admin Lain</th>
             <th>Kelengkapan</th>
             <th class="text-right">Supervisi</th>
           </tr>
@@ -1311,6 +1324,7 @@ function renderKepsekTeacherTableHtml(teachers) {
             const badgeCls = score >= 80 ? 'badge-success' : (score >= 50 ? 'badge-warning' : 'badge-danger');
             const matCount = (t.teachingMaterials || []).length;
             const jurCount = (t.journals || []).length;
+            const customCount = (t.customAdminSubmissions || []).length;
             return `
               <tr>
                 <td>
@@ -1326,6 +1340,10 @@ function renderKepsekTeacherTableHtml(teachers) {
                 <td class="text-center">
                   <div class="font-bold">${jurCount}</div>
                   <span class="badge ${jurCount > 0 ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">${jurCount > 0 ? '✓ Sudah' : 'Belum'}</span>
+                </td>
+                <td class="text-center">
+                  <div class="font-bold">${customCount}</div>
+                  <span class="badge ${customCount > 0 ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">${customCount > 0 ? '✓ Terisi' : 'Belum'}</span>
                 </td>
                 <td>
                   <div class="row" style="gap:8px;">
@@ -1720,7 +1738,14 @@ function openKepsekInspectTeacher(teacherId) {
 }
 
 function renderKepsekTeacherDetailView(teacher) {
-  const allowedTabs = ['overview', 'materials', 'schedule', 'supervision'];
+  const hub = loadSchoolHub();
+  const customItems = (hub.customAdminItems || []).filter(item =>
+    item && item.active !== false &&
+    (!item.targetTeacherId || item.targetTeacherId === 'ALL' || item.targetTeacherId === teacher.id)
+  );
+  const customSubs = Array.isArray(teacher.customAdminSubmissions) ? teacher.customAdminSubmissions : [];
+  const customTabKeys = customItems.map(i => `custom:${i.id}`);
+  const allowedTabs = ['overview', 'materials', 'schedule', ...customTabKeys, 'supervision'];
   const rawTab = window.schoolPortalState.teacherDetailTab || 'overview';
   const tab = allowedTabs.includes(rawTab) ? rawTab : 'overview';
   const score = getTeacherCompletenessScore(teacher);
@@ -1806,6 +1831,64 @@ function renderKepsekTeacherDetailView(teacher) {
         </div>
       </div>
     `;
+  } else if (tab.startsWith('custom:')) {
+    const cid = tab.slice(7);
+    const cItem = customItems.find(i => i.id === cid);
+    const subsForItem = customSubs
+      .filter(s => s.adminItemId === cid)
+      .sort((a, b) => String(b.updatedAt || b.date || '').localeCompare(String(a.updatedAt || a.date || '')));
+    tabContent = `
+      <div class="stack" style="gap:12px;">
+        <div class="alert alert-info" style="margin:0;">
+          <div>
+            <strong>${escapeHtml(cItem?.title || 'Administrasi Tambahan')}</strong>
+            ${cItem?.category ? `<span class="badge badge-teal" style="margin-left:6px;">${escapeHtml(cItem.category)}</span>` : ''}
+            ${cItem?.deadline ? `<span class="badge badge-warning" style="margin-left:6px;">Batas: ${formatShortDateID(cItem.deadline)}</span>` : ''}
+            ${cItem?.description ? `<div style="font-size:12.5px;margin-top:4px;">${escapeHtml(cItem.description)}</div>` : ''}
+          </div>
+        </div>
+        ${subsForItem.length === 0 ? `
+          <div class="empty-state">
+            <h4>Guru belum mengisi "${escapeHtml(cItem?.title || 'Administrasi ini')}"</h4>
+            <p>Isian guru dari Portal Guru (menu Administrasi) otomatis tampil di sini setelah disimpan.</p>
+          </div>
+        ` : `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Tanggal</th><th>Judul / Keterangan</th><th>Kelas / Mapel</th><th>Lampiran</th><th class="text-right">Aksi</th></tr>
+              </thead>
+              <tbody>
+                ${subsForItem.map(sub => {
+                  const safeLink = sub.linkUrl ? (/^https?:\/\//i.test(sub.linkUrl) ? sub.linkUrl : `https://${sub.linkUrl}`) : '';
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;">${formatShortDateID(sub.date || sub.updatedAt || getTodayISO())}</td>
+                      <td>
+                        <div class="font-bold">${escapeHtml(sub.title || '-')}</div>
+                        ${sub.notes ? `<div class="text-muted" style="font-size:12px;white-space:pre-wrap;margin-top:3px;">${escapeHtml(sub.notes)}</div>` : ''}
+                      </td>
+                      <td>${[sub.className ? `Kelas ${escapeHtml(sub.className)}` : '', escapeHtml(sub.subject || '')].filter(Boolean).join(' • ') || '-'}</td>
+                      <td>
+                        ${sub.fileName ? `<div style="font-size:11.5px;color:var(--primary);">📎 ${escapeHtml(sub.fileName)}${sub.fileSize && typeof formatFileSize === 'function' ? ` (${formatFileSize(sub.fileSize)})` : ''}</div>` : ''}
+                        ${!sub.fileName && !safeLink ? '<span class="text-muted">-</span>' : ''}
+                      </td>
+                      <td class="text-right" style="white-space:nowrap;">
+                        <div class="row" style="justify-content:flex-end;gap:5px;">
+                          <button type="button" class="btn btn-outline btn-xs" onclick="openCustomSubmissionDetailModal('${escapeHtml(teacher.id)}', '${escapeHtml(sub.id)}')">${icon('fileText')} Buka</button>
+                          ${sub.fileName ? `<button type="button" class="btn btn-primary btn-xs" onclick="downloadCustomSubmissionFile('${escapeHtml(sub.id)}')">${icon('download')} Unduh</button>` : ''}
+                          ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Link ↗</a>` : ''}
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
   } else if (tab === 'supervision') {
     tabContent = `
       <div class="stack" style="gap:14px;">
@@ -1842,9 +1925,29 @@ function renderKepsekTeacherDetailView(teacher) {
     `;
   } else {
     tabContent = `
-      <div class="grid-2">
-        <div class="stat-card"><div><div class="stat-label">Perangkat Ajar</div><div class="stat-value">${(teacher.teachingMaterials || []).length}</div><div class="stat-desc">Modul, RPP, LKPD</div></div><div class="stat-icon indigo">${ICONS.bookOpen}</div></div>
-        <div class="stat-card"><div><div class="stat-label">Kelengkapan Admin</div><div class="stat-value" style="color:var(--success);">${score}%</div><div class="stat-desc">${(teacher.journals || []).length} jurnal mengajar</div></div><div class="stat-icon amber">${ICONS.award}</div></div>
+      <div class="stack" style="gap:14px;">
+        <div class="${customItems.length > 0 || customSubs.length > 0 ? 'grid-3' : 'grid-2'}">
+          <div class="stat-card"><div><div class="stat-label">Perangkat Ajar</div><div class="stat-value">${(teacher.teachingMaterials || []).length}</div><div class="stat-desc">Modul, RPP, LKPD</div></div><div class="stat-icon indigo">${ICONS.bookOpen}</div></div>
+          ${customItems.length > 0 || customSubs.length > 0 ? `
+            <div class="stat-card"><div><div class="stat-label">Administrasi Tambahan</div><div class="stat-value">${customSubs.length}</div><div class="stat-desc">Dari ${customItems.length} jenis administrasi sekolah</div></div><div class="stat-icon teal">${ICONS.clipboard}</div></div>
+          ` : ''}
+          <div class="stat-card"><div><div class="stat-label">Kelengkapan Admin</div><div class="stat-value" style="color:var(--success);">${score}%</div><div class="stat-desc">${(teacher.journals || []).length} jurnal mengajar</div></div><div class="stat-icon amber">${ICONS.award}</div></div>
+        </div>
+        ${customItems.length > 0 ? `
+          <div style="padding:12px 14px;border-radius:11px;border:1px solid var(--border);background:var(--surface-alt);">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:8px;">Status Pengisian Administrasi Tambahan dari Admin Sekolah (Klik untuk Membuka)</div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              ${customItems.map(it => {
+                const cnt = customSubs.filter(s => s.adminItemId === it.id).length;
+                return `
+                  <button type="button" class="btn btn-outline btn-xs" onclick="window.schoolPortalState.teacherDetailTab='custom:${escapeHtml(it.id)}'; renderCurrentView();">
+                    ${escapeHtml(it.title)} <span class="badge ${cnt > 0 ? 'badge-success' : 'badge-neutral'}" style="margin-left:4px;">${cnt > 0 ? `✓ ${cnt} isian` : 'Belum diisi'}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -1876,14 +1979,15 @@ function renderKepsekTeacherDetailView(teacher) {
         </div>
 
         <div class="card-body">
-          <div class="tabs" style="margin-bottom:16px;">
+          <div class="tabs" style="margin-bottom:16px;flex-wrap:wrap;gap:4px;">
             ${[
               ['overview', 'Ringkasan'],
               ['materials', `Perangkat Ajar (${(teacher.teachingMaterials || []).length})`],
               ['schedule', `Jadwal & Jurnal (${(teacher.journals || []).length})`],
+              ...customItems.map(it => [`custom:${it.id}`, `${it.title} (${customSubs.filter(s => s.adminItemId === it.id).length})`]),
               ['supervision', `Catatan Supervisi (${(teacher.supervisionNotes || []).length})`]
             ].map(([key, lbl]) => `
-              <button type="button" class="tab-btn ${tab === key ? 'active' : ''}" onclick="window.schoolPortalState.teacherDetailTab='${key}'; renderCurrentView();">${lbl}</button>
+              <button type="button" class="tab-btn ${tab === key ? 'active' : ''}" onclick="window.schoolPortalState.teacherDetailTab='${escapeHtml(key)}'; renderCurrentView();">${escapeHtml(lbl)}</button>
             `).join('')}
           </div>
           ${tabContent}
@@ -1960,6 +2064,21 @@ function buildSchoolSupervisionSingleDetailHtml(teacher, isWord = false) {
     `).join('')
     : '<tr><td colspan="5" class="text-center">Belum ada catatan supervisi Kepala Sekolah</td></tr>';
 
+  const customSubs = teacher.customAdminSubmissions || [];
+  const customItemMap = new Map((loadSchoolHub().customAdminItems || []).map(i => [i.id, i.title]));
+  const customRows = customSubs.length > 0
+    ? customSubs.map((sub, i) => `
+      <tr>
+        <td class="text-center">${i + 1}</td>
+        <td>${formatShortDateID(sub.date || sub.updatedAt || getTodayISO())}</td>
+        <td>${escapeHtml(customItemMap.get(sub.adminItemId) || 'Administrasi Tambahan')}</td>
+        <td><strong>${escapeHtml(sub.title || '-')}</strong></td>
+        <td>${escapeHtml(sub.notes || '-')}</td>
+        <td>${escapeHtml(sub.fileName || (sub.linkUrl ? 'Tautan Online' : '-'))}</td>
+      </tr>
+    `).join('')
+    : '';
+
   return `
     <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">A. Daftar Perangkat Ajar Guru (${materials.length} Dokumen)</div>
     <table class="${tblClass}">
@@ -1973,7 +2092,15 @@ function buildSchoolSupervisionSingleDetailHtml(teacher, isWord = false) {
       <tbody>${journalRows}</tbody>
     </table>
 
-    <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">C. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)</div>
+    ${customSubs.length > 0 ? `
+      <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">C. Administrasi Tambahan Sekolah (${customSubs.length} Isian)</div>
+      <table class="${tblClass}">
+        <thead><tr><th>No</th><th>Tanggal</th><th>Jenis Administrasi</th><th>Judul</th><th>Uraian / Catatan</th><th>Lampiran</th></tr></thead>
+        <tbody>${customRows}</tbody>
+      </table>
+    ` : ''}
+
+    <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">${customSubs.length > 0 ? 'D' : 'C'}. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)</div>
     <table class="${tblClass}">
       <thead><tr><th>No</th><th>Tanggal</th><th>Hasil</th><th>Penilai</th><th>Catatan / Arahan Supervisi</th></tr></thead>
       <tbody>${noteRows}</tbody>
@@ -2103,6 +2230,22 @@ function downloadSchoolSupervisionReportExcel(singleTeacherId = null) {
       : [{ Info: 'Belum ada catatan supervisi' }]
     );
     XLSX.utils.book_append_sheet(wb, supSheet, 'Catatan Supervisi');
+
+    const cItemMap = new Map((hub.customAdminItems || []).map(i => [i.id, i.title]));
+    const customSubsList = single.customAdminSubmissions || [];
+    if (customSubsList.length > 0) {
+      const customSheet = XLSX.utils.json_to_sheet(customSubsList.map((sub, i) => ({
+        No: i + 1,
+        Tanggal: sub.date || '-',
+        'Jenis Administrasi': cItemMap.get(sub.adminItemId) || 'Administrasi Tambahan',
+        Judul: sub.title || '-',
+        Kelas: sub.className || '-',
+        Mapel: sub.subject || '-',
+        'Uraian / Catatan': sub.notes || '-',
+        Lampiran: sub.fileName || sub.linkUrl || '-'
+      })));
+      XLSX.utils.book_append_sheet(wb, customSheet, 'Administrasi Tambahan');
+    }
   }
 
   const safeName = (single ? single.teacherName : (sp.schoolName || 'Sekolah')).replace(/[^a-zA-Z0-9]+/g, '_');
@@ -2457,7 +2600,31 @@ function downloadSchoolSupervisionReportPdf(singleTeacherId = null) {
         ])
       );
 
-      doc.drawSectionTitle(`C. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)`);
+      const customSubsPdf = single.customAdminSubmissions || [];
+      const customItemMapPdf = new Map((hub.customAdminItems || []).map(i => [i.id, i.title]));
+      if (customSubsPdf.length > 0) {
+        doc.drawSectionTitle(`C. Administrasi Tambahan Sekolah (${customSubsPdf.length} Isian)`);
+        doc.drawTable(
+          [
+            { label: 'No', w: 0.5, align: 'center' },
+            { label: 'Tanggal', w: 1.15 },
+            { label: 'Jenis Administrasi', w: 1.75 },
+            { label: 'Judul', w: 1.8 },
+            { label: 'Uraian / Catatan', w: 2.1 },
+            { label: 'Lampiran', w: 1.3 }
+          ],
+          customSubsPdf.map((sub, i) => [
+            String(i + 1),
+            formatShortDateID(sub.date || sub.updatedAt || getTodayISO()),
+            customItemMapPdf.get(sub.adminItemId) || 'Administrasi Tambahan',
+            sub.title || '-',
+            sub.notes || '-',
+            sub.fileName || (sub.linkUrl ? 'Tautan Online' : '-')
+          ])
+        );
+      }
+
+      doc.drawSectionTitle(`${customSubsPdf.length > 0 ? 'D' : 'C'}. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)`);
       doc.drawTable(
         [
           { label: 'No', w: 0.5, align: 'center' },
@@ -7173,9 +7340,10 @@ async function saveGuruCustomSubmissionModal(e, itemId, editSubId = '') {
 
   _pendingCustomSubFile = null;
   saveState(true);
+  await syncCurrentTeacherStudentsToSchoolHub(true);
   closeModal();
   renderGuruCustomAdminSidebarGroup(activeAccount);
-  showToast('Data administrasi disimpan & otomatis tersinkron ke Portal Admin Sekolah!', 'success');
+  showToast('Data administrasi disimpan & otomatis tersinkron ke Portal Admin & Kepsek!', 'success');
   renderCurrentView();
 }
 
@@ -7186,6 +7354,7 @@ function deleteGuruCustomSubmission(subId) {
       await deleteMaterialFileBlob(`csub_${subId}`).catch(() => {});
     }
     saveState(true);
+    await syncCurrentTeacherStudentsToSchoolHub(true);
     renderGuruCustomAdminSidebarGroup(activeAccount);
     showToast('Isian administrasi dihapus.', 'info');
     renderCurrentView();
@@ -7250,4 +7419,92 @@ async function downloadCustomSubmissionFile(subId) {
   a.remove();
   showToast(`Mengunduh "${rec.fileName}"...`, 'success');
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 15000);
+}
+
+/* ============================================================================
+   SINKRONISASI REAL-TIME OTOMATIS (LINTAS TAB & LINTAS PERANGKAT)
+   Portal Guru <-> Portal Kepala Sekolah <-> Portal Admin Sekolah
+   ============================================================================ */
+let _schoolLiveSyncRunning = false;
+let _lastSchoolSyncFingerprint = '';
+
+function isSafeToAutoRefreshSchoolView() {
+  const modalOverlay = document.getElementById('modal-overlay');
+  if (modalOverlay && !modalOverlay.classList.contains('hidden')) return false;
+  const activeEl = document.activeElement;
+  if (activeEl && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName)) return false;
+  return true;
+}
+
+function getSchoolHubSyncFingerprint(code) {
+  const hub = loadSchoolHub(code);
+  return JSON.stringify({
+    ci: (hub.customAdminItems || []).map(i => `${i.id}:${i.active}:${i.updatedAt || ''}`),
+    ts: Object.entries(hub.teacherStudentsByTeacherId || {}).map(([k, v]) => `${k}:${v?.updatedAt || ''}:${(v?.teachingMaterials || []).length}:${(v?.journals || []).length}:${(v?.customAdminSubmissions || []).length}`),
+    sc: Object.entries(hub.teacherSchedulesByTeacherId || {}).map(([k, v]) => `${k}:${v?.updatedAt || ''}:${(v?.schedule || []).length}`)
+  });
+}
+
+async function runSchoolLiveBackgroundSync(forceRender = false) {
+  if (_schoolLiveSyncRunning) return;
+  if (!activeAccount || typeof isSchoolLicenseAccount !== 'function' || !isSchoolLicenseAccount(activeAccount)) return;
+  if (typeof isDemoMode === 'function' && isDemoMode(activeAccount)) return;
+  const role = getAccountPortalRole(activeAccount);
+  const view = typeof currentView !== 'undefined' ? currentView : '';
+  const watchedViews = ['kepsek-dashboard', 'kepsek-supervision', 'sadmin-schedule', 'sadmin-students', 'sadmin-reports', 'materials', 'schedule', 'dashboard'];
+  if (!watchedViews.includes(view)) return;
+
+  const code = getSchoolCodeForAccount(activeAccount);
+  if (!code || code === 'SEKOLAH-DEMO-2026') return;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return;
+
+  _schoolLiveSyncRunning = true;
+  try {
+    const beforeFp = _lastSchoolSyncFingerprint || getSchoolHubSyncFingerprint(code);
+    await Promise.all([
+      syncSchoolRosterFromCloud(code),
+      syncAllSchoolStudentsFromCloud(code),
+      syncAllSchoolSchedulesFromCloud(code)
+    ]);
+    const afterFp = getSchoolHubSyncFingerprint(code);
+    _lastSchoolSyncFingerprint = afterFp;
+    if ((forceRender || afterFp !== beforeFp) && isSafeToAutoRefreshSchoolView() && typeof renderCurrentView === 'function') {
+      if (role === 'kepsek' || role === 'admin_sekolah' || view === 'materials') {
+        renderCurrentView();
+      }
+    }
+  } catch (e) {
+  } finally {
+    _schoolLiveSyncRunning = false;
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  // 1. Sinkron instan lintas tab di browser yang sama
+  window.addEventListener('storage', (e) => {
+    if (!e || !e.key) return;
+    if (e.key.startsWith(SCHOOL_HUB_PREFIX) || e.key.startsWith('siadmin_guru_data_v1')) {
+      if (isSafeToAutoRefreshSchoolView() && activeAccount && isSchoolLicenseAccount(activeAccount) && typeof renderCurrentView === 'function') {
+        renderCurrentView();
+      }
+    }
+  });
+
+  // 2. Sinkron otomatis begitu tab browser kembali aktif / fokus
+  window.addEventListener('focus', () => {
+    runSchoolLiveBackgroundSync(false).catch(() => {});
+  });
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        runSchoolLiveBackgroundSync(false).catch(() => {});
+      }
+    });
+  }
+
+  // 3. Sinkron otomatis berkala di latar belakang setiap 8 detik untuk Portal Kepsek / Admin / Guru Sekolah
+  setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    runSchoolLiveBackgroundSync(false).catch(() => {});
+  }, 8000);
 }

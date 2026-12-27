@@ -787,6 +787,9 @@ async function saveMaterialModal(e, materialId) {
 
   pendingMaterialUpload = null;
   saveState();
+  if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+    await syncCurrentTeacherStudentsToSchoolHub(true);
+  }
   closeModal();
   renderCurrentView();
 }
@@ -888,6 +891,9 @@ function deleteMaterialItem(materialId) {
       appState.teachingMaterials = appState.teachingMaterials.filter(m => m.id !== materialId);
       await deleteMaterialFileBlob(materialId);
       saveState();
+      if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+        await syncCurrentTeacherStudentsToSchoolHub(true);
+      }
       showToast(`Perangkat ajar "${item.title}" dihapus.`, 'info');
       renderCurrentView();
     },

@@ -498,6 +498,9 @@ function saveState(showIndicator = true) {
 
   const key = getStorageKeyForAccount(activeAccount);
   try {
+    if (showIndicator && appState) {
+      appState._lastSchoolSyncAt = new Date().toISOString();
+    }
     localStorage.setItem(key, JSON.stringify(appState));
     if (showIndicator) {
       const now = new Date();

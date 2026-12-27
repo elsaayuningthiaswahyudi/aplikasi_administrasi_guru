@@ -362,6 +362,9 @@ function saveJournalModal(e, journalId) {
     appState.journals.push({ id: generateId('jrn'), ...payload });
   }
   saveState();
+  if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+    syncCurrentTeacherStudentsToSchoolHub(true);
+  }
   if (typeof syncScheduleToServiceWorker === 'function') syncScheduleToServiceWorker();
   closeModal();
   showToast('Jurnal mengajar tersimpan.', 'success');
@@ -372,6 +375,9 @@ function deleteJournal(journalId) {
   confirmAction('Hapus Jurnal', 'Hapus catatan jurnal mengajar ini?', () => {
     appState.journals = appState.journals.filter(j => j.id !== journalId);
     saveState();
+    if (typeof syncCurrentTeacherStudentsToSchoolHub === 'function') {
+      syncCurrentTeacherStudentsToSchoolHub(true);
+    }
     showToast('Jurnal dihapus.', 'info');
     renderCurrentView();
   }, 'Hapus');

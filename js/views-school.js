@@ -544,6 +544,40 @@ function buildTeacherStudentReportSnapshotsFromState(st) {
   return reportsByStudentId;
 }
 
+function sanitizeTeachingMaterialForSchoolSync(m) {
+  if (!m || typeof m !== 'object') return null;
+  return {
+    id: m.id || '',
+    title: m.title || '',
+    category: m.category || 'Perangkat Ajar',
+    subject: m.subject || '',
+    className: m.className || '',
+    semester: m.semester || '',
+    academicYear: m.academicYear || '',
+    status: m.status || 'Final',
+    summary: m.summary || '',
+    linkUrl: m.linkUrl || '',
+    fileName: m.fileName || '',
+    fileSize: m.fileSize || 0,
+    fileType: m.fileType || '',
+    createdAt: m.createdAt || '',
+    updatedAt: m.updatedAt || ''
+  };
+}
+
+function sanitizeJournalForSchoolSync(j) {
+  if (!j || typeof j !== 'object') return null;
+  return {
+    id: j.id || '',
+    date: j.date || '',
+    className: j.className || '',
+    subject: j.subject || '',
+    topic: j.topic || '',
+    activity: j.activity || '',
+    notes: j.notes || ''
+  };
+}
+
 function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   if (!activeAccount || !appState) return false;
   if (!isSchoolLicenseAccount(activeAccount)) return false;
@@ -559,6 +593,12 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
     .filter(Boolean);
   const scheduleList = (Array.isArray(appState.schedule) ? appState.schedule : [])
     .map(sanitizeScheduleSlotForSchoolSync)
+    .filter(Boolean);
+  const materialsList = (Array.isArray(appState.teachingMaterials) ? appState.teachingMaterials : [])
+    .map(sanitizeTeachingMaterialForSchoolSync)
+    .filter(Boolean);
+  const journalsList = (Array.isArray(appState.journals) ? appState.journals : [])
+    .map(sanitizeJournalForSchoolSync)
     .filter(Boolean);
   const reportsByStudentId = buildTeacherStudentReportSnapshotsFromState(appState);
 
@@ -586,6 +626,8 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
     students: studentsList,
     reportsByStudentId,
     competencyTargets: appState.competencyTargets || {},
+    teachingMaterials: materialsList,
+    journals: journalsList,
     updatedAt: nowIso
   };
 
@@ -613,6 +655,8 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
     if (sample) {
       sample.students = studentsList;
       sample.schedule = scheduleList;
+      sample.teachingMaterials = materialsList;
+      sample.journals = journalsList;
       sample.classes = Array.from(new Set([...studentsList.map(s => s.className), ...scheduleList.map(s => s.className)].filter(Boolean))).sort();
     }
     saveSchoolHub(hub, schoolCode);
@@ -853,7 +897,9 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
     return;
   }
 
-  if (localStudents.length > 0 || localSchedule.length > 0) {
+  const localMaterials = Array.isArray(appState.teachingMaterials) ? appState.teachingMaterials : [];
+  const localJournals = Array.isArray(appState.journals) ? appState.journals : [];
+  if (localStudents.length > 0 || localSchedule.length > 0 || localMaterials.length > 0 || localJournals.length > 0) {
     syncCurrentTeacherStudentsToSchoolHub(true);
   }
 }
@@ -971,8 +1017,17 @@ function getSchoolTeachersDirectory(account = activeAccount) {
     const schedule = cloudSchedule.length > 0 && (localSchedule.length === 0 || syncedSch?.updatedAt)
       ? cloudSchedule
       : localSchedule;
-    const journals = Array.isArray(st?.journals) ? st.journals : [];
-    const materials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
+    const localJournals = Array.isArray(st?.journals) ? st.journals : [];
+    const cloudJournals = Array.isArray(syncedSnap?.journals) ? syncedSnap.journals : [];
+    const journals = cloudJournals.length > 0 && (localJournals.length === 0 || syncedSnap?.updatedAt)
+      ? cloudJournals
+      : localJournals;
+
+    const localMaterials = Array.isArray(st?.teachingMaterials) ? st.teachingMaterials : [];
+    const cloudMaterials = Array.isArray(syncedSnap?.teachingMaterials) ? syncedSnap.teachingMaterials : [];
+    const materials = cloudMaterials.length > 0 && (localMaterials.length === 0 || syncedSnap?.updatedAt)
+      ? cloudMaterials
+      : localMaterials;
     const attTodayMap = st?.attendance?.[today] || {};
     const attVals = Object.values(attTodayMap);
     const hadir = attVals.filter(r => r.status === 'H' || r.status === 'T').length;
@@ -982,30 +1037,54 @@ function getSchoolTeachersDirectory(account = activeAccount) {
 
     const classes = Array.from(new Set([
       ...students.map(s => s.className).filter(Boolean),
-      ...schedule.map(s => s.className).filter(Boolean)
+      ...schedule.map(s => s.className).filter(Boolean),
+      ...materials.map(m => m.className).filter(Boolean),
+      ...journals.map(j => j.className).filter(Boolean)
     ])).sort();
 
-    // Hitung ringkasan nilai per mapel guru tsb
+    // Hitung ringkasan nilai per mapel guru tsb (lokal + sinkron Cloud reportsByStudentId)
     const gradeSummary = [];
-    const subjects = Array.isArray(st?.subjects) ? st.subjects : [acc.mainSubject || 'Umum'];
     const kkm = Number(st?.profile?.kkm) || Number(hub.schoolProfile?.defaultKkm) || 75;
-    subjects.forEach(subj => {
-      let count = 0, sum = 0, tuntas = 0, remedial = 0;
-      students.forEach(stu => {
-        const rec = st?.grades?.[`${subj}__${stu.id}`];
-        if (!rec) return;
-        const nums = [rec.nh1, rec.nh2, rec.nh3, rec.nh4, rec.uts, rec.uas].map(Number).filter(n => !Number.isNaN(n) && n > 0);
-        if (nums.length === 0) return;
-        const avgScore = nums.reduce((a, b) => a + b, 0) / nums.length;
-        count++;
-        sum += avgScore;
-        if (avgScore >= kkm) tuntas++;
-        else remedial++;
+    if (st && st.grades && Object.keys(st.grades).length > 0) {
+      const subjects = Array.isArray(st?.subjects) ? st.subjects : [acc.mainSubject || 'Umum'];
+      subjects.forEach(subj => {
+        let count = 0, sum = 0, tuntas = 0, remedial = 0;
+        students.forEach(stu => {
+          const rec = st?.grades?.[`${subj}__${stu.id}`];
+          if (!rec) return;
+          const nums = [rec.nh1, rec.nh2, rec.nh3, rec.nh4, rec.uts, rec.uas].map(Number).filter(n => !Number.isNaN(n) && n > 0);
+          if (nums.length === 0) return;
+          const avgScore = nums.reduce((a, b) => a + b, 0) / nums.length;
+          count++;
+          sum += avgScore;
+          if (avgScore >= kkm) tuntas++;
+          else remedial++;
+        });
+        if (count > 0) {
+          gradeSummary.push({ subject: subj, avg: Number((sum / count).toFixed(1)), tuntas, remedial, total: count });
+        }
       });
-      if (count > 0) {
-        gradeSummary.push({ subject: subj, avg: Number((sum / count).toFixed(1)), tuntas, remedial, total: count });
-      }
-    });
+    } else if (syncedSnap?.reportsByStudentId) {
+      const bySubj = new Map();
+      Object.values(syncedSnap.reportsByStudentId).forEach(rep => {
+        (rep?.grades || []).forEach(g => {
+          if (!g || !g.subject || g.finalScore === null || g.finalScore === undefined || g.finalScore === '') return;
+          const scoreVal = Number(g.finalScore);
+          if (Number.isNaN(scoreVal)) return;
+          if (!bySubj.has(g.subject)) bySubj.set(g.subject, { sum: 0, count: 0, tuntas: 0, remedial: 0 });
+          const cur = bySubj.get(g.subject);
+          cur.sum += scoreVal;
+          cur.count++;
+          if (scoreVal >= (Number(g.kkm) || kkm)) cur.tuntas++;
+          else cur.remedial++;
+        });
+      });
+      bySubj.forEach((v, subj) => {
+        if (v.count > 0) {
+          gradeSummary.push({ subject: subj, avg: Number((v.sum / v.count).toFixed(1)), tuntas: v.tuntas, remedial: v.remedial, total: v.count });
+        }
+      });
+    }
 
     return {
       id: acc.id,
@@ -1119,9 +1198,12 @@ function renderKepsekDashboardView() {
         <div class="card-header">
           <div>
             <h3 class="card-title">Ringkasan Administrasi Guru Sekolah</h3>
-            <p class="card-subtitle">Klik "Lihat Isi Administrasi" pada salah satu guru untuk memeriksa siswa, absensi, perangkat ajar, jurnal, dan rekap nilainya</p>
+            <p class="card-subtitle">Status Perangkat Ajar &amp; Jurnal tersinkron otomatis dari Portal Guru — klik "Lihat Isi Administrasi" untuk memeriksa detailnya</p>
           </div>
-          <button class="btn btn-outline btn-sm" onclick="navigateTo('kepsek-supervision')">Lihat Semua Guru →</button>
+          <div class="row" style="gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="refreshKepsekTeachersFromCloud()">↻ Segarkan Data Guru</button>
+            <button class="btn btn-outline btn-sm" onclick="navigateTo('kepsek-supervision')">Lihat Semua Guru →</button>
+          </div>
         </div>
         <div class="card-body">
           ${renderKepsekTeacherTableHtml(teachers)}
@@ -1129,6 +1211,18 @@ function renderKepsekDashboardView() {
       </div>
     </div>
   `;
+}
+
+async function refreshKepsekTeachersFromCloud() {
+  const code = getSchoolCodeForAccount();
+  showToast('Menyegarkan Perangkat Ajar, Jurnal & Administrasi Guru dari Cloud...', 'info');
+  await Promise.all([
+    syncSchoolRosterFromCloud(code),
+    syncAllSchoolStudentsFromCloud(code),
+    syncAllSchoolSchedulesFromCloud(code)
+  ]);
+  renderCurrentView();
+  showToast('Data administrasi guru berhasil disegarkan!', 'success');
 }
 
 function renderKepsekTeacherTableHtml(teachers) {
@@ -1158,6 +1252,8 @@ function renderKepsekTeacherTableHtml(teachers) {
           ${teachers.map(t => {
             const score = getTeacherCompletenessScore(t);
             const badgeCls = score >= 80 ? 'badge-success' : (score >= 50 ? 'badge-warning' : 'badge-danger');
+            const matCount = (t.teachingMaterials || []).length;
+            const jurCount = (t.journals || []).length;
             return `
               <tr>
                 <td>
@@ -1166,8 +1262,14 @@ function renderKepsekTeacherTableHtml(teachers) {
                 </td>
                 <td>${(t.classes || []).map(c => `<span class="badge badge-teal" style="margin-right:4px;">${escapeHtml(c)}</span>`).join('') || '-'}</td>
                 <td class="text-center font-bold">${(t.students || []).length}</td>
-                <td class="text-center font-bold">${(t.teachingMaterials || []).length}</td>
-                <td class="text-center font-bold">${(t.journals || []).length}</td>
+                <td class="text-center">
+                  <div class="font-bold">${matCount}</div>
+                  <span class="badge ${matCount > 0 ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">${matCount > 0 ? '✓ Sudah' : 'Belum'}</span>
+                </td>
+                <td class="text-center">
+                  <div class="font-bold">${jurCount}</div>
+                  <span class="badge ${jurCount > 0 ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">${jurCount > 0 ? '✓ Sudah' : 'Belum'}</span>
+                </td>
                 <td>
                   <div class="row" style="gap:8px;">
                     <span class="badge ${badgeCls}">${score}%</span>
@@ -1540,8 +1642,9 @@ function renderKepsekSupervisionView() {
             <h3 class="card-title">Monitoring &amp; Supervisi Administrasi Guru</h3>
             <p class="card-subtitle">Kepala Sekolah dapat membuka dan memeriksa seluruh isi administrasi masing-masing guru secara detail</p>
           </div>
-          <div class="row" style="gap:8px;">
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
             <input type="text" class="input input-sm" style="width:240px;" placeholder="Cari nama guru / mapel / kelas..." value="${escapeHtml(st.supervisionSearch)}" oninput="window.schoolPortalState.supervisionSearch=this.value; renderCurrentView();" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="refreshKepsekTeachersFromCloud()">↻ Segarkan</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport()">${icon('printer')} Cetak Rekap A4</button>
           </div>
         </div>
@@ -1597,8 +1700,13 @@ function renderKepsekTeacherDetailView(teacher) {
                 <span class="badge ${m.status === 'Final' ? 'badge-success' : 'badge-warning'}">${escapeHtml(m.status || 'Final')}</span>
               </div>
               <h4 class="material-card-title">${escapeHtml(m.title)}</h4>
-              <div class="material-card-meta">${escapeHtml(m.subject || '-')} • Kelas ${escapeHtml(m.className || '-')}</div>
+              <div class="material-card-meta">${escapeHtml(m.subject || '-')} • Kelas ${escapeHtml(m.className || '-')}${m.updatedAt ? ` • ${formatShortDateID(String(m.updatedAt).slice(0, 10))}` : ''}</div>
               ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary.replace(/[#*|>`]/g, '').slice(0, 220))}</p>` : ''}
+              <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-xs" onclick="openKepsekMaterialDetailModal('${escapeHtml(teacher.id)}', '${escapeHtml(m.id)}')">${icon('fileText')} Lihat Detail</button>
+                ${m.linkUrl ? `<a href="${escapeHtml(m.linkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">Buka Tautan</a>` : ''}
+                ${m.fileName ? `<span class="badge badge-neutral" style="font-size:10.5px;">📎 ${escapeHtml(m.fileName)}</span>` : ''}
+              </div>
             </div>
           `).join('')}
         </div>
@@ -2230,6 +2338,8 @@ async function persistSchoolAdminStudentBucket(schoolCode, hub, ownerId, student
     students: cleanList,
     reportsByStudentId: prevSnap.reportsByStudentId || {},
     competencyTargets: prevSnap.competencyTargets || {},
+    teachingMaterials: prevSnap.teachingMaterials || [],
+    journals: prevSnap.journals || [],
     updatedAt: new Date().toISOString()
   };
 
@@ -5106,6 +5216,30 @@ async function saveWaliKelasReportMetaForm(e, studentKey) {
   await pushSchoolHomeroomDataToCloud(code, hub);
   showToast('Catatan Wali Kelas & ketidakhadiran disimpan & tersinkron ke Portal Admin!', 'success');
   renderCurrentView();
+}
+
+function openKepsekMaterialDetailModal(teacherId, materialId) {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  const mat = (teacher?.teachingMaterials || []).find(m => m.id === materialId);
+  if (!mat) return;
+  openModal({
+    title: `${mat.category || 'Perangkat Ajar'} — ${mat.title}`,
+    wide: true,
+    bodyHtml: `
+      <div class="stack" style="gap:12px;">
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <span class="badge badge-teal">${escapeHtml(mat.category || 'Perangkat Ajar')}</span>
+          <span class="badge ${mat.status === 'Final' ? 'badge-success' : 'badge-warning'}">${escapeHtml(mat.status || 'Final')}</span>
+          <span class="badge badge-indigo">Guru: ${escapeHtml(teacher.teacherName)}</span>
+          <span class="badge badge-neutral">${escapeHtml(mat.subject || '-')} • Kelas ${escapeHtml(mat.className || '-')}</span>
+        </div>
+        ${mat.linkUrl ? `<div><strong>Tautan Dokumen:</strong> <a href="${escapeHtml(mat.linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);word-break:break-all;">${escapeHtml(mat.linkUrl)}</a></div>` : ''}
+        ${mat.fileName ? `<div><strong>Lampiran File:</strong> <code class="code-pill">${escapeHtml(mat.fileName)}</code></div>` : ''}
+        <div style="padding:14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);white-space:pre-wrap;font-size:13px;line-height:1.6;max-height:420px;overflow-y:auto;">${escapeHtml(mat.summary || 'Tidak ada ringkasan isi dokumen.')}</div>
+      </div>
+    `,
+    footerHtml: `<button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>`
+  });
 }
 
 function printWaliKelasBatchReports() {

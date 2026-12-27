@@ -118,16 +118,17 @@ function navigateTo(viewName) {
 
   // Segarkan otomatis data terbaru dari Cloud saat Admin/Kepsek/Guru membuka menu sinkron
   if (typeof isDemoMode === 'function' && !isDemoMode()) {
-    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-supervision' || viewName === 'walikelas-grades' || viewName === 'walikelas-reports') &&
+    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-dashboard' || viewName === 'kepsek-supervision' || viewName === 'walikelas-grades' || viewName === 'walikelas-reports') &&
         typeof syncAllSchoolStudentsFromCloud === 'function') {
       Promise.all([
+        typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud() : Promise.resolve(),
         syncAllSchoolStudentsFromCloud(),
         typeof syncSchoolHomeroomDataFromCloud === 'function' ? syncSchoolHomeroomDataFromCloud() : Promise.resolve()
       ]).then(() => {
         if (currentView === viewName) renderCurrentView();
       }).catch(() => {});
     }
-    if ((viewName === 'sadmin-schedule' || viewName === 'kepsek-supervision') &&
+    if ((viewName === 'sadmin-schedule' || viewName === 'kepsek-dashboard' || viewName === 'kepsek-supervision') &&
         typeof syncAllSchoolSchedulesFromCloud === 'function') {
       syncAllSchoolSchedulesFromCloud().then(hub => {
         if (hub && currentView === viewName) renderCurrentView();

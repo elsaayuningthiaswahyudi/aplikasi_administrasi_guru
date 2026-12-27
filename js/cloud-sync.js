@@ -380,6 +380,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
         students: Array.isArray(snapshot?.students) ? snapshot.students : [],
         reportsByStudentId: snapshot?.reportsByStudentId || {},
         competencyTargets: snapshot?.competencyTargets || {},
+        teachingMaterials: Array.isArray(snapshot?.teachingMaterials) ? snapshot.teachingMaterials : [],
+        journals: Array.isArray(snapshot?.journals) ? snapshot.journals : [],
         updatedAt: now
       },
       updated_at: now

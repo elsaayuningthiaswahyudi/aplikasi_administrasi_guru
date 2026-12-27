@@ -455,6 +455,49 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
       }));
   }
 
+  /* Data Nilai Gabungan & Catatan Wali Kelas per Sekolah via siadmin_config
+     (id = school_homeroom_<schoolCode>) — sinkron 2 arah Wali Kelas <-> Portal Admin Sekolah,
+     TIDAK masuk ke siadmin_accounts milik Owner */
+  function getSchoolHomeroomConfigId(schoolCode) {
+    const safeSchool = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `school_homeroom_${safeSchool || 'default'}`;
+  }
+
+  async function fetchSchoolHomeroomData(schoolCode) {
+    if (!schoolCode || !isConfigured()) return null;
+    const id = getSchoolHomeroomConfigId(schoolCode);
+    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(id)}&select=data,updated_at&limit=1`);
+    if (Array.isArray(rows) && rows[0] && rows[0].data) {
+      return {
+        ...rows[0].data,
+        updatedAt: rows[0].updated_at || rows[0].data.updatedAt || ''
+      };
+    }
+    return null;
+  }
+
+  async function saveSchoolHomeroomData(schoolCode, homeroomData) {
+    if (!schoolCode || !isConfigured()) return null;
+    const now = new Date().toISOString();
+    const id = getSchoolHomeroomConfigId(schoolCode);
+    const payload = {
+      id,
+      data: {
+        schoolCode: String(schoolCode).trim(),
+        gradeOverrides: homeroomData?.gradeOverrides || {},
+        reportMeta: homeroomData?.reportMeta || {},
+        updatedAt: now
+      },
+      updated_at: now
+    };
+    await request('siadmin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(payload)
+    });
+    return payload.data;
+  }
+
   async function testConnection() {
     if (!isConfigured()) {
       return { ok: false, message: 'URL atau Anon Key Supabase belum diisi.' };
@@ -497,6 +540,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     saveSchoolTeacherStudents,
     fetchAllSchoolStudents,
     saveSchoolTeacherSchedule,
-    fetchAllSchoolSchedules
+    fetchAllSchoolSchedules,
+    fetchSchoolHomeroomData,
+    saveSchoolHomeroomData
   };
 })(window);

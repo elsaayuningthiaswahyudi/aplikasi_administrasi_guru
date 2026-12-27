@@ -15,6 +15,8 @@ const VIEW_META = {
   competencies: { title: 'Capaian Kompetensi', subtitle: 'Atur capaian kompetensi per mata pelajaran & jenjang kelas — otomatis masuk Laporan Belajar Siswa & Portal Admin' },
   reports: { title: 'Laporan Belajar Siswa', subtitle: 'Pratinjau rapor ringkas, cetak PDF A4, dan kirim langsung ke WhatsApp wali murid' },
   notes: { title: 'Ekstrakurikuler & Catatan Lain', subtitle: 'Catat ekstrakurikuler, prestasi, bimbingan konseling, dan checklist administrasi' },
+  'walikelas-grades': { title: 'Nilai Semua Mapel — Anak Wali Kelas', subtitle: 'Akses, pantau, dan ubah nilai keseluruhan seluruh mata pelajaran untuk siswa kelas perwalian Anda' },
+  'walikelas-reports': { title: 'Laporan Belajar Anak Wali Kelas', subtitle: 'Pratinjau & cetak Laporan Hasil Belajar 2 lembar untuk seluruh siswa kelas perwalian Anda (sinkron ke Portal Admin)' },
   excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' },
   'kepsek-dashboard': { title: 'Dashboard Kepala Sekolah', subtitle: 'Ringkasan sekolah, kelengkapan administrasi guru, dan monitoring pembelajaran' },
   'kepsek-school': { title: 'Profil & Identitas Sekolah', subtitle: 'Kelola identitas resmi sekolah, kepala sekolah, tahun ajaran, dan visi misi' },
@@ -56,6 +58,20 @@ function applyRoleBasedShellUI(account = activeAccount) {
   if (guruExcelTop) guruExcelTop.classList.toggle('hidden', !isGuru);
   if (kepsekPrintTop) kepsekPrintTop.classList.toggle('hidden', role !== 'kepsek');
   if (sadminAddTop) sadminAddTop.classList.toggle('hidden', role !== 'admin_sekolah');
+
+  // Menu tambahan khusus Guru yang terdaftar sebagai Wali Kelas di Portal Admin Sekolah
+  // (Guru Mapel biasa & Paket Guru Individu tetap sama persis tanpa perubahan)
+  const wkGroup = document.getElementById('sidebar-walikelas-group');
+  const wkLabel = document.getElementById('sidebar-walikelas-class-label');
+  if (wkGroup) {
+    const isWaliKelas = Boolean(
+      isGuru &&
+      typeof isActiveUserSchoolHomeroomTeacher === 'function' &&
+      isActiveUserSchoolHomeroomTeacher(account)
+    );
+    wkGroup.classList.toggle('hidden', !isWaliKelas);
+    if (wkLabel) wkLabel.textContent = isWaliKelas ? (account.homeroomClass || '-') : '-';
+  }
 
   // Switcher khusus 2 Portal di Paket Sekolah (Hanya Kepsek & Admin — Portal Guru dibuka via Link Khusus di Portal Admin)
   const switcher = document.getElementById('sidebar-role-switcher');
@@ -102,10 +118,13 @@ function navigateTo(viewName) {
 
   // Segarkan otomatis data terbaru dari Cloud saat Admin/Kepsek/Guru membuka menu sinkron
   if (typeof isDemoMode === 'function' && !isDemoMode()) {
-    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-supervision') &&
+    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-supervision' || viewName === 'walikelas-grades' || viewName === 'walikelas-reports') &&
         typeof syncAllSchoolStudentsFromCloud === 'function') {
-      syncAllSchoolStudentsFromCloud().then(hub => {
-        if (hub && currentView === viewName) renderCurrentView();
+      Promise.all([
+        syncAllSchoolStudentsFromCloud(),
+        typeof syncSchoolHomeroomDataFromCloud === 'function' ? syncSchoolHomeroomDataFromCloud() : Promise.resolve()
+      ]).then(() => {
+        if (currentView === viewName) renderCurrentView();
       }).catch(() => {});
     }
     if ((viewName === 'sadmin-schedule' || viewName === 'kepsek-supervision') &&
@@ -138,6 +157,8 @@ function renderCurrentView() {
     case 'competencies': html = renderCompetenciesView(); break;
     case 'reports': html = renderReportsView(); break;
     case 'notes': html = renderNotesView(); break;
+    case 'walikelas-grades': html = renderWaliKelasGradesView(); break;
+    case 'walikelas-reports': html = renderWaliKelasReportsView(); break;
     case 'excel': html = renderExcelView(); break;
     case 'kepsek-dashboard': html = renderKepsekDashboardView(); break;
     case 'kepsek-school': html = renderKepsekSchoolProfileView(); break;

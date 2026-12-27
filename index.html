@@ -108,6 +108,19 @@
           <span>Ekskul &amp; Catatan Lain</span>
         </button>
 
+        <!-- Menu Tambahan Khusus Guru yang Terdaftar sebagai Wali Kelas di Portal Admin Sekolah -->
+        <div id="sidebar-walikelas-group" class="hidden">
+          <div class="nav-group-label">Wali Kelas (<span id="sidebar-walikelas-class-label">-</span>)</div>
+          <button class="nav-item" data-view="walikelas-grades" onclick="navigateTo('walikelas-grades')">
+            <span class="nav-icon" data-icon="award"></span>
+            <span>Nilai Semua Mapel Kelas</span>
+          </button>
+          <button class="nav-item" data-view="walikelas-reports" onclick="navigateTo('walikelas-reports')">
+            <span class="nav-icon" data-icon="fileText"></span>
+            <span>Rapor Anak Wali Kelas</span>
+          </button>
+        </div>
+
         <div class="nav-group-label">Integrasi &amp; Data</div>
         <button class="nav-item" data-view="excel" onclick="navigateTo('excel')">
           <span class="nav-icon" data-icon="sheet"></span>
@@ -271,7 +284,7 @@
   <script src="vendor/xlsx.full.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="js/cloud-sync.js?v=20261226u"></script>
+  <script src="js/cloud-sync.js?v=20261227a"></script>
   <script src="js/storage.js?v=20261226u"></script>
   <script src="js/ui-core.js"></script>
   <script src="js/excel.js"></script>
@@ -286,8 +299,8 @@
   <script src="js/views-grades.js?v=20261226v"></script>
   <script src="js/views-reports-notes.js?v=20261226v"></script>
   <script src="js/views-excel.js"></script>
-  <script src="js/views-school.js?v=20261226u"></script>
-  <script src="js/portal.js?v=20261226r"></script>
-  <script src="js/app.js?v=20261226v"></script>
+  <script src="js/views-school.js?v=20261227a"></script>
+  <script src="js/portal.js?v=20261227a"></script>
+  <script src="js/app.js?v=20261227a"></script>
 </body>
 </html>

@@ -27,7 +27,9 @@ window.schoolPortalState = {
   reportTeacherFilter: 'ALL',
   reportClassFilter: 'ALL',
   reportStudentKey: '',
-  settingsTab: 'profile' // 'profile' | 'rombel'
+  settingsTab: 'profile', // 'profile' | 'rombel'
+  waliKelasReportKey: '',
+  waliKelasGradeSearch: ''
 };
 
 let memoryDemoSchoolHub = null;
@@ -241,6 +243,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     }
     if (!memoryDemoSchoolHub.teacherStudentsByTeacherId) memoryDemoSchoolHub.teacherStudentsByTeacherId = {};
     if (!memoryDemoSchoolHub.teacherSchedulesByTeacherId) memoryDemoSchoolHub.teacherSchedulesByTeacherId = {};
+    if (!memoryDemoSchoolHub.homeroomData) memoryDemoSchoolHub.homeroomData = { gradeOverrides: {}, reportMeta: {} };
     return memoryDemoSchoolHub;
   }
   const key = `${SCHOOL_HUB_PREFIX}${code}`;
@@ -256,6 +259,9 @@ function loadSchoolHub(accountOrCode = activeAccount) {
         }
         if (!parsed.teacherSchedulesByTeacherId || typeof parsed.teacherSchedulesByTeacherId !== 'object') {
           parsed.teacherSchedulesByTeacherId = {};
+        }
+        if (!parsed.homeroomData || typeof parsed.homeroomData !== 'object') {
+          parsed.homeroomData = { gradeOverrides: {}, reportMeta: {} };
         }
         return parsed;
       }
@@ -286,7 +292,8 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     sampleTeachers: [],
     managedAccounts: [],
     teacherStudentsByTeacherId: {},
-    teacherSchedulesByTeacherId: {}
+    teacherSchedulesByTeacherId: {},
+    homeroomData: { gradeOverrides: {}, reportMeta: {} }
   };
   saveSchoolHub(init, isCodeStr ? code : account);
   return init;
@@ -691,7 +698,85 @@ async function syncAllSchoolSchedulesFromCloud(schoolCode = getSchoolCodeForAcco
   }
 }
 
-/* Saat Guru Sekolah masuk / membuka Jadwal: tarik perubahan siswa & jadwal dari Admin Sekolah dulu
+/* ============================================================================
+   HELPER WALI KELAS & SINKRONISASI DATA WALI KELAS <-> PORTAL ADMIN SEKOLAH
+   ============================================================================ */
+function normalizeSchoolClassKey(cls) {
+  const raw = String(cls || '').trim().toUpperCase();
+  if (!raw) return '';
+  const lvl = typeof extractGradeLevelFromClass === 'function' ? extractGradeLevelFromClass(raw) : '';
+  if (lvl) {
+    const rest = raw
+      .replace(/^(XII|XI|IX|VIII|VII|VI|IV|III|II|X|V|I|1[0-2]|[1-9])/, '')
+      .replace(/[\s\-_.]+/g, '')
+      .toLowerCase();
+    return `${lvl}__${rest}`;
+  }
+  return raw.replace(/[\s\-_.]+/g, '').toLowerCase();
+}
+
+function isSameSchoolClass(c1, c2) {
+  const k1 = normalizeSchoolClassKey(c1);
+  const k2 = normalizeSchoolClassKey(c2);
+  return Boolean(k1 && k2 && k1 === k2);
+}
+
+function isActiveUserSchoolHomeroomTeacher(account = activeAccount) {
+  if (!account || !isSchoolLicenseAccount(account)) return false;
+  if (getAccountPortalRole(account) !== 'guru') return false;
+  return Boolean(account.isHomeroomTeacher && String(account.homeroomClass || '').trim());
+}
+
+function findRegisteredWaliKelasForClass(className, account = activeAccount) {
+  if (!className) return null;
+  const accounts = getSchoolManagedAccounts(account);
+  return accounts.find(a =>
+    a &&
+    a.status !== 'Nonaktif' &&
+    getAccountPortalRole(a) === 'guru' &&
+    a.isHomeroomTeacher &&
+    isSameSchoolClass(a.homeroomClass, className)
+  ) || null;
+}
+
+async function pushSchoolHomeroomDataToCloud(schoolCode = getSchoolCodeForAccount(), hub = null) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return false;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return false;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.saveSchoolHomeroomData !== 'function') return false;
+  const h = hub || loadSchoolHub(code);
+  try {
+    await window.SiAdminCloud.saveSchoolHomeroomData(code, h.homeroomData || { gradeOverrides: {}, reportMeta: {} });
+    return true;
+  } catch (err) {
+    console.warn('Gagal sinkron data Wali Kelas ke Cloud:', err);
+    return false;
+  }
+}
+
+async function syncSchoolHomeroomDataFromCloud(schoolCode = getSchoolCodeForAccount()) {
+  const code = String(schoolCode || '').trim();
+  if (!code || code === 'SEKOLAH-DEMO-2026') return null;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return null;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.fetchSchoolHomeroomData !== 'function') return null;
+  try {
+    const remote = await window.SiAdminCloud.fetchSchoolHomeroomData(code);
+    if (!remote) return null;
+    const hub = loadSchoolHub(code);
+    hub.homeroomData = {
+      gradeOverrides: remote.gradeOverrides || {},
+      reportMeta: remote.reportMeta || {},
+      updatedAt: remote.updatedAt || ''
+    };
+    saveSchoolHub(hub, code);
+    return hub;
+  } catch (err) {
+    console.warn('Gagal memuat data Wali Kelas dari Cloud:', err);
+    return null;
+  }
+}
+
+/* Saat Guru Sekolah masuk / membuka Jadwal: tarik perubahan siswa, roster wali kelas, & jadwal dari Admin Sekolah dulu
    agar data terbaru dari Admin tidak tertimpa, baru dorong data lokal jika perlu */
 async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   if (!account || !appState || !isSchoolLicenseAccount(account)) return;
@@ -705,10 +790,29 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   await Promise.all([
     syncSchoolRosterFromCloud(code),
     syncAllSchoolStudentsFromCloud(code),
-    syncAllSchoolSchedulesFromCloud(code)
+    syncAllSchoolSchedulesFromCloud(code),
+    syncSchoolHomeroomDataFromCloud(code)
   ]);
   const hub = loadSchoolHub(code);
   let stateUpdated = false;
+
+  // Segarkan status Guru Mapel / Wali Kelas dari roster terbaru Admin Sekolah
+  const freshRosterAcc = (hub.managedAccounts || []).find(a => a.id === tid);
+  if (freshRosterAcc && activeAccount && activeAccount.id === tid) {
+    const roleChanged = (
+      Boolean(activeAccount.isHomeroomTeacher) !== Boolean(freshRosterAcc.isHomeroomTeacher) ||
+      String(activeAccount.homeroomClass || '') !== String(freshRosterAcc.homeroomClass || '') ||
+      String(activeAccount.teacherNip || '') !== String(freshRosterAcc.teacherNip || '')
+    );
+    activeAccount.isSubjectTeacher = freshRosterAcc.isSubjectTeacher !== false;
+    activeAccount.isHomeroomTeacher = Boolean(freshRosterAcc.isHomeroomTeacher);
+    activeAccount.homeroomClass = freshRosterAcc.homeroomClass || '';
+    activeAccount.teacherNip = freshRosterAcc.teacherNip || activeAccount.teacherNip || '';
+    if (typeof setActiveSessionAccount === 'function') setActiveSessionAccount(activeAccount);
+    if (roleChanged && typeof applyRoleBasedShellUI === 'function') {
+      applyRoleBasedShellUI(activeAccount);
+    }
+  }
 
   // 1. Cek data siswa dari Admin Sekolah (jika perangkat baru masih kosong)
   const remoteStuSnap = hub?.teacherStudentsByTeacherId?.[tid];
@@ -2558,7 +2662,12 @@ function renderSchoolAdminAccountsCard(accounts) {
     const r = getAccountPortalRole(acc);
     if (r === 'kepsek') return '<span class="badge badge-indigo">Kepala Sekolah</span>';
     if (r === 'admin_sekolah') return '<span class="badge badge-warning">Admin Sekolah</span>';
-    return '<span class="badge badge-teal">Guru</span>';
+    const badges = [];
+    if (acc.isSubjectTeacher !== false) badges.push('<span class="badge badge-teal">Guru Mapel</span>');
+    if (acc.isHomeroomTeacher && acc.homeroomClass) {
+      badges.push(`<span class="badge badge-indigo">Wali Kelas ${escapeHtml(acc.homeroomClass)}</span>`);
+    }
+    return badges.join(' ');
   };
 
   return `
@@ -2618,18 +2727,35 @@ function renderSchoolAdminAccountsCard(accounts) {
   `;
 }
 
+function toggleSchoolAccModalFields() {
+  const role = document.getElementById('sacc-role')?.value || 'guru';
+  const taskWrap = document.getElementById('sacc-guru-tasks-wrap');
+  const wkCheck = document.getElementById('sacc-is-walikelas');
+  const wkBox = document.getElementById('sacc-walikelas-box');
+  if (taskWrap) taskWrap.classList.toggle('hidden', role !== 'guru');
+  if (wkBox) wkBox.classList.toggle('hidden', role !== 'guru' || !wkCheck?.checked);
+}
+
 function openSchoolCreateAccountModal(defaultRole = 'guru', editAccId = null) {
   if (!portalDb) loadPortalDb();
   const existing = editAccId ? getSchoolManagedAccounts().find(a => a.id === editAccId) : null;
   const roleVal = existing ? getAccountPortalRole(existing) : defaultRole;
+  const isMapelChecked = existing ? existing.isSubjectTeacher !== false : true;
+  const isWaliChecked = Boolean(existing?.isHomeroomTeacher);
+  const homeroomVal = existing?.homeroomClass || '';
+  const rombels = getSchoolConfiguredClassRooms();
+  const rombelOpts = rombels.length > 0
+    ? Array.from(new Set([...(homeroomVal ? [homeroomVal] : []), ...rombels]))
+    : [];
 
   openModal({
     title: existing ? `Edit Akun — ${existing.teacherName}` : 'Tambah Akun Guru / Kepala Sekolah',
+    wide: true,
     bodyHtml: `
       <form id="school-acc-form" class="form-grid" onsubmit="saveSchoolManagedAccount(event, '${escapeHtml(editAccId || '')}')">
         <div class="form-group">
           <label class="form-label" for="sacc-role">Peran / Portal *</label>
-          <select id="sacc-role" class="select">
+          <select id="sacc-role" class="select" onchange="toggleSchoolAccModalFields()">
             <option value="guru" ${roleVal === 'guru' ? 'selected' : ''}>Portal Guru (Login via Link Portal Guru)</option>
             <option value="kepsek" ${roleVal === 'kepsek' ? 'selected' : ''}>Portal Kepala Sekolah (Monitoring &amp; Supervisi)</option>
             <option value="admin_sekolah" ${roleVal === 'admin_sekolah' ? 'selected' : ''}>Portal Admin Sekolah</option>
@@ -2647,6 +2773,43 @@ function openSchoolCreateAccountModal(defaultRole = 'guru', editAccId = null) {
           <label class="form-label" for="sacc-subject">Mata Pelajaran / Jabatan</label>
           <input id="sacc-subject" class="input" value="${escapeHtml(existing?.mainSubject || '')}" placeholder="Matematika / IPA / Kepala Sekolah" />
         </div>
+
+        <!-- Submenu Tugas Guru: Guru Mapel & / atau Guru Wali Kelas -->
+        <div id="sacc-guru-tasks-wrap" class="form-group full ${roleVal === 'guru' ? '' : 'hidden'}">
+          <div style="padding:12px 14px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-alt);">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:8px;">Penugasan Guru di Sekolah (Bisa Pilih Salah Satu atau Keduanya)</div>
+            <div class="row" style="gap:18px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer;">
+                <input id="sacc-is-mapel" type="checkbox" ${isMapelChecked ? 'checked' : ''} />
+                <span>Guru Mata Pelajaran</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer;color:var(--primary);">
+                <input id="sacc-is-walikelas" type="checkbox" ${isWaliChecked ? 'checked' : ''} onchange="toggleSchoolAccModalFields()" />
+                <span>Guru Wali Kelas (Akses Nilai Semua Mapel &amp; Rapor Kelasnya)</span>
+              </label>
+            </div>
+
+            <div id="sacc-walikelas-box" class="form-grid ${roleVal === 'guru' && isWaliChecked ? '' : 'hidden'}" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--border-strong);">
+              <div class="form-group">
+                <label class="form-label" for="sacc-homeroom-class">Kelas Perwalian (Wali Kelas) *</label>
+                ${rombelOpts.length > 0 ? `
+                  <select id="sacc-homeroom-class" class="select">
+                    <option value="">-- Pilih Kelas Perwalian --</option>
+                    ${rombelOpts.map(c => `<option value="${escapeHtml(c)}" ${homeroomVal === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+                  </select>
+                ` : `
+                  <input id="sacc-homeroom-class" class="input" value="${escapeHtml(homeroomVal)}" placeholder="Contoh: VII-A / IX A" />
+                `}
+                <span class="form-hint">Nama guru ini otomatis tampil sebagai Wali Kelas di TTD Laporan Hasil Belajar kelas tsb.</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="sacc-nip">NIP Wali Kelas (Opsional — untuk TTD Rapor)</label>
+                <input id="sacc-nip" class="input" value="${escapeHtml(existing?.teacherNip || '')}" placeholder="19850101 201001 2 001" />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="form-label" for="sacc-phone">No. WhatsApp (Opsional — untuk kirim link)</label>
           <input id="sacc-phone" class="input" value="${escapeHtml(existing?.phone || '')}" placeholder="0812xxxxxxxx" />
@@ -2670,13 +2833,25 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
 
   const role = document.getElementById('sacc-role').value;
   const teacherName = document.getElementById('sacc-name').value.trim();
-  const mainSubject = document.getElementById('sacc-subject').value.trim() || (role === 'kepsek' ? 'Kepala Sekolah' : 'Umum');
+  const isSubjectTeacher = role === 'guru' ? (document.getElementById('sacc-is-mapel') ? document.getElementById('sacc-is-mapel').checked : true) : false;
+  const isHomeroomTeacher = role === 'guru' ? Boolean(document.getElementById('sacc-is-walikelas')?.checked) : false;
+  const homeroomClass = isHomeroomTeacher ? (document.getElementById('sacc-homeroom-class')?.value || '').trim() : '';
+  const teacherNip = (document.getElementById('sacc-nip')?.value || '').trim();
+  const mainSubject = document.getElementById('sacc-subject').value.trim() || (role === 'kepsek' ? 'Kepala Sekolah' : (isHomeroomTeacher && !isSubjectTeacher ? `Wali Kelas ${homeroomClass}` : 'Umum'));
   const phone = document.getElementById('sacc-phone').value.trim();
   const rawEmail = (document.getElementById('sacc-email')?.value || '').trim().toLowerCase();
   const password = document.getElementById('sacc-pass').value;
 
   if (!teacherName || !password) {
     showToast('Nama Guru dan Kata Sandi wajib diisi.', 'error');
+    return;
+  }
+  if (role === 'guru' && !isSubjectTeacher && !isHomeroomTeacher) {
+    showToast('Pilih minimal salah satu tugas: Guru Mata Pelajaran atau Guru Wali Kelas.', 'error');
+    return;
+  }
+  if (isHomeroomTeacher && !homeroomClass) {
+    showToast('Pilih atau isi Kelas Perwalian untuk Guru Wali Kelas.', 'error');
     return;
   }
 
@@ -2695,6 +2870,10 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     existing.portalRole = role;
     existing.teacherName = teacherName;
     existing.mainSubject = mainSubject;
+    existing.isSubjectTeacher = isSubjectTeacher;
+    existing.isHomeroomTeacher = isHomeroomTeacher;
+    existing.homeroomClass = homeroomClass;
+    existing.teacherNip = teacherNip;
     existing.phone = phone;
     if (rawEmail) existing.email = rawEmail;
     existing.password = password;
@@ -2773,6 +2952,10 @@ async function saveSchoolManagedAccount(e, editAccId = '') {
     isSchoolSubAccount: true,
     billingIncludedInSchool: true,
     portalRole: role,
+    isSubjectTeacher,
+    isHomeroomTeacher,
+    homeroomClass,
+    teacherNip,
     teacherQuota: getSchoolQuotaLimit(),
     teacherName,
     schoolName: hub.schoolProfile.schoolName || activeAccount?.schoolName || 'Sekolah',
@@ -3833,16 +4016,85 @@ function getSchoolAggregatedReports(account = activeAccount) {
     });
   }
 
+  // Terapkan perubahan nilai, capaian kompetensi, catatan & kehadiran dari Guru Wali Kelas (hub.homeroomData)
+  const homeroomGradeOverrides = hub.homeroomData?.gradeOverrides || {};
+  const homeroomReportMeta = hub.homeroomData?.reportMeta || {};
+
   // Konversi Map ke array terurut abjad A-Z
   const finalEntries = Array.from(mergedByStudent.values()).map(b => {
+    // 1. Gabungkan override nilai & capaian kompetensi dari Wali Kelas
+    const wkGrades = homeroomGradeOverrides[b.key];
+    if (wkGrades && typeof wkGrades === 'object') {
+      Object.values(wkGrades).forEach(ov => {
+        if (!ov || !ov.subject) return;
+        const sk = String(ov.subject).trim().toLowerCase();
+        const prev = b.gradesBySubject.get(sk) || {};
+        const scoreNum = ov.finalScore !== '' && ov.finalScore !== null && ov.finalScore !== undefined ? Number(ov.finalScore) : prev.finalScore;
+        const kkmVal = Number(ov.kkm || prev.kkm || sp.defaultKkm || 75);
+        let compLines = Array.isArray(ov.competencyLines) && ov.competencyLines.length > 0 ? ov.competencyLines : (prev.competencyLines || []);
+        let compText = ov.competencyText || prev.competencyText || '';
+        if (!compText && typeof buildCompetencyDescription === 'function') {
+          const res = buildCompetencyDescription(ov.subject, b.student.className, scoreNum, kkmVal, '', schoolCompetencyMap);
+          compLines = res.lines || [];
+          compText = res.fullText || '';
+        }
+        b.gradesBySubject.set(sk, {
+          ...prev,
+          subject: String(ov.subject).trim(),
+          kkm: kkmVal,
+          finalScore: scoreNum,
+          predicate: scoreNum === null || scoreNum === undefined || Number.isNaN(scoreNum) ? '-' : (scoreNum >= 90 ? 'A' : scoreNum >= 80 ? 'B' : scoreNum >= kkmVal ? 'C' : 'D'),
+          status: scoreNum === null || scoreNum === undefined || Number.isNaN(scoreNum) ? '-' : (scoreNum >= kkmVal ? 'Tuntas' : 'Perlu Bimbingan'),
+          competencyLines: compLines,
+          competencyText: compText,
+          editedByWaliKelas: true
+        });
+      });
+    }
+
+    // 2. Gabungkan catatan wali kelas, ketidakhadiran & ekstrakurikuler yang diinput oleh Wali Kelas
+    const wkMeta = homeroomReportMeta[b.key] || {};
+    if (wkMeta.attendance && typeof wkMeta.attendance === 'object') {
+      ['S', 'I', 'A'].forEach(k => {
+        if (wkMeta.attendance[k] !== undefined && wkMeta.attendance[k] !== '') {
+          b.attendance[k] = Number(wkMeta.attendance[k]) || 0;
+        }
+      });
+    }
+    if (Array.isArray(wkMeta.extracurriculars) && wkMeta.extracurriculars.length > 0) {
+      wkMeta.extracurriculars.forEach(e => {
+        if (!e || !e.name) return;
+        const ekKey = `${String(e.name).trim().toLowerCase()}__${String(e.predicate || '').trim().toLowerCase()}`;
+        if (!b.ekskulSeen.has(ekKey)) {
+          b.ekskulSeen.add(ekKey);
+          b.extracurriculars.push(e);
+        }
+      });
+    }
+
+    // 3. Tentukan Nama & NIP Wali Kelas di TTD bawah:
+    // Prioritas: override manual Admin di rapor -> Wali Kelas yang didaftarkan Admin untuk kelas tsb -> guru pertama
     const override = adminMetaMap[b.key] || {};
+    const registeredWali = findRegisteredWaliKelasForClass(b.student?.className, account);
     const gradesArr = Array.from(b.gradesBySubject.values());
-    const teacherNameDisplay = override.waliKelasName || b.waliKelasName || b.teacherNames[0] || '-';
-    const teacherNipDisplay = override.waliKelasNip || b.waliKelasNip || '-';
+    const teacherNameDisplay = override.waliKelasName
+      || registeredWali?.teacherName
+      || b.waliKelasName
+      || b.teacherNames[0]
+      || '-';
+    const teacherNipDisplay = override.waliKelasNip
+      || registeredWali?.teacherNip
+      || b.waliKelasNip
+      || '-';
+    const finalHomeroomNote = (override.homeroomNote !== undefined && override.homeroomNote !== '')
+      ? override.homeroomNote
+      : ((wkMeta.homeroomNote !== undefined && wkMeta.homeroomNote !== '') ? wkMeta.homeroomNote : (b.homeroomNote || ''));
+
     return {
       key: b.key,
       teacherIds: Array.from(b.teacherIds),
       teacherNames: b.teacherNames,
+      registeredWaliKelas: registeredWali || null,
       teacherName: teacherNameDisplay,
       teacherNip: teacherNipDisplay,
       student: b.student,
@@ -3851,9 +4103,7 @@ function getSchoolAggregatedReports(account = activeAccount) {
         grades: gradesArr,
         extracurriculars: b.extracurriculars,
         notes: b.notes,
-        homeroomNote: override.homeroomNote !== undefined && override.homeroomNote !== ''
-          ? override.homeroomNote
-          : (b.homeroomNote || ''),
+        homeroomNote: finalHomeroomNote,
         recommendation: b.recommendation || ''
       },
       profile: {
@@ -4226,4 +4476,431 @@ function sendSchoolAdminReportWa(reportKey) {
     .join('\n');
   const msg = `Assalamu'alaikum Bapak/Ibu *${s.parentName || 'Wali Murid'}*,\n\nBerikut *Laporan Hasil Belajar* ananda *${s.name}* (Kelas ${s.className || '-'} / Fase ${p.fase || 'D'}) di *${p.schoolName || 'Sekolah'}* (TA ${p.academicYear || '-'} Sem. ${p.semester || '-'}):\n\n*Nilai & Capaian Kompetensi:*\n${gradesText || '• Belum ada nilai'}\n\n*Ketidakhadiran:* Sakit ${att.S || 0} hari, Izin ${att.I || 0} hari, Tanpa Keterangan ${att.A || 0} hari\n${rep.homeroomNote ? `\n*Catatan Wali Kelas:*\n${rep.homeroomNote}\n` : ''}\nTerima kasih.`;
   window.open(buildWaLink(s.parentWa, msg), '_blank', 'noopener,noreferrer');
+}
+
+/* ============================================================================
+   MENU TAMBAHAN KHUSUS GURU WALI KELAS DI PORTAL GURU
+   1. Nilai Semua Mapel Kelas (lihat & ubah nilai keseluruhan anak kelasnya)
+   2. Laporan Belajar Anak Wali Kelas (rapor 2 lembar siap cetak & sinkron Admin)
+   ============================================================================ */
+function getWaliKelasStudentReports(account = activeAccount) {
+  if (!isActiveUserSchoolHomeroomTeacher(account)) return [];
+  const homeroomClass = account.homeroomClass;
+  return getSchoolAggregatedReports(account).filter(e => isSameSchoolClass(e.student?.className, homeroomClass));
+}
+
+async function refreshWaliKelasDataFromCloud() {
+  const code = getSchoolCodeForAccount();
+  showToast('Menyegarkan nilai & capaian kompetensi dari semua guru mapel...', 'info');
+  await Promise.all([
+    syncSchoolRosterFromCloud(code),
+    syncAllSchoolStudentsFromCloud(code),
+    syncSchoolHomeroomDataFromCloud(code)
+  ]);
+  renderCurrentView();
+  showToast('Data kelas perwalian berhasil disegarkan!', 'success');
+}
+
+function renderWaliKelasGradesView() {
+  if (!isActiveUserSchoolHomeroomTeacher()) {
+    return `<div class="card"><div class="card-body"><div class="empty-state"><h4>Menu Khusus Guru Wali Kelas</h4><p>Akun Anda belum ditetapkan sebagai Wali Kelas di Portal Admin Sekolah.</p></div></div></div>`;
+  }
+  const homeroomClass = activeAccount.homeroomClass;
+  const allClassEntries = getWaliKelasStudentReports();
+  const q = (window.schoolPortalState.waliKelasGradeSearch || '').toLowerCase().trim();
+  const entries = allClassEntries.filter(e => {
+    if (!q) return true;
+    return `${e.student?.name} ${e.student?.nis} ${e.student?.nisn}`.toLowerCase().includes(q);
+  });
+
+  // Kumpulkan daftar seluruh mata pelajaran lintas guru untuk kelas ini
+  const subjectSet = new Map();
+  allClassEntries.forEach(e => {
+    (e.report?.grades || []).forEach(g => {
+      if (g && g.subject) {
+        const k = String(g.subject).trim().toLowerCase();
+        if (!subjectSet.has(k)) subjectSet.set(k, String(g.subject).trim());
+      }
+    });
+  });
+  const subjects = Array.from(subjectSet.values());
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Portal Wali Kelas ${escapeHtml(homeroomClass)}:</strong> Anda dapat melihat, melengkapi, dan mengubah <strong>nilai akhir &amp; capaian kompetensi seluruh mata pelajaran</strong> untuk semua siswa kelas <strong>${escapeHtml(homeroomClass)}</strong>. Perubahan otomatis tersinkron ke Rapor 2 Lembar &amp; Portal Admin Sekolah.
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="refreshWaliKelasDataFromCloud()">↻ Segarkan Nilai Mapel</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="navigateTo('walikelas-reports')">Buka Rapor Kelas →</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Leger &amp; Editor Nilai Semua Mapel — Kelas ${escapeHtml(homeroomClass)}</h3>
+            <p class="card-subtitle">${entries.length} siswa • ${subjects.length} mata pelajaran tergabung dari seluruh guru mapel</p>
+          </div>
+          <div class="row" style="gap:7px;flex-wrap:wrap;">
+            <input type="text" class="input input-sm" style="width:200px;" placeholder="Cari nama / NIS siswa..." value="${escapeHtml(window.schoolPortalState.waliKelasGradeSearch)}" oninput="window.schoolPortalState.waliKelasGradeSearch=this.value; renderCurrentView();" />
+            <button type="button" class="btn btn-primary btn-sm" onclick="openWaliKelasAddSubjectModal()">${icon('plus')} Tambah Mapel</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${entries.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada siswa terdata di Kelas ${escapeHtml(homeroomClass)}</h4>
+              <p>Tambahkan siswa Kelas ${escapeHtml(homeroomClass)} di menu Data Siswa (atau tunggu Admin / guru mapel menginput siswa kelas ini), lalu klik Segarkan.</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('students')">Buka Data Siswa</button>
+            </div>
+          ` : subjects.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada mata pelajaran untuk Kelas ${escapeHtml(homeroomClass)}</h4>
+              <p>Klik "+ Tambah Mapel" atau tunggu guru mapel menginput nilai siswa kelas ini.</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openWaliKelasAddSubjectModal()">${icon('plus')} Tambah Mapel</button>
+            </div>
+          ` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="text-center" style="width:36px;">No</th>
+                    <th style="min-width:170px;">Nama Siswa</th>
+                    ${subjects.map(subj => `<th class="text-center" style="min-width:118px;">${escapeHtml(subj)}</th>`).join('')}
+                    <th class="text-center">Rata-rata</th>
+                    <th class="text-right">Rapor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${entries.map((entry, idx) => {
+                    const gradeMap = new Map((entry.report?.grades || []).map(g => [String(g.subject).trim().toLowerCase(), g]));
+                    const numericScores = subjects
+                      .map(s => gradeMap.get(s.toLowerCase())?.finalScore)
+                      .filter(v => v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v)))
+                      .map(Number);
+                    const avg = numericScores.length ? (numericScores.reduce((a, b) => a + b, 0) / numericScores.length).toFixed(1) : '-';
+
+                    return `
+                      <tr>
+                        <td class="text-center text-muted">${idx + 1}</td>
+                        <td>
+                          <div class="font-bold">${escapeHtml(entry.student.name)}</div>
+                          <div class="text-muted" style="font-size:11px;">NIS ${escapeHtml(entry.student.nis || '-')} • ${escapeHtml(entry.student.className || homeroomClass)}</div>
+                        </td>
+                        ${subjects.map(subj => {
+                          const g = gradeMap.get(subj.toLowerCase());
+                          const val = g && g.finalScore !== null && g.finalScore !== undefined && g.finalScore !== '' ? Math.round(Number(g.finalScore)) : '';
+                          return `
+                            <td class="text-center">
+                              <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">
+                                <input type="number" min="0" max="100" class="grade-input" value="${escapeHtml(String(val))}" onchange="updateWaliKelasSubjectScore('${escapeHtml(entry.key)}', '${escapeHtml(subj)}', this.value)" />
+                                <button type="button" class="btn btn-outline btn-xs" style="font-size:10px;padding:1px 6px;" onclick="openWaliKelasCompetencyEditorModal('${escapeHtml(entry.key)}', '${escapeHtml(subj)}')" title="Ubah Capaian Kompetensi ${escapeHtml(subj)}">Capaian</button>
+                              </div>
+                            </td>
+                          `;
+                        }).join('')}
+                        <td class="text-center font-bold" style="color:var(--primary);">${avg}</td>
+                        <td class="text-right">
+                          <button type="button" class="btn btn-primary btn-xs" onclick="window.schoolPortalState.waliKelasReportKey='${escapeHtml(entry.key)}'; navigateTo('walikelas-reports');">Rapor</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function updateWaliKelasSubjectScore(studentKey, subject, rawVal) {
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.homeroomData = hub.homeroomData || { gradeOverrides: {}, reportMeta: {} };
+  hub.homeroomData.gradeOverrides = hub.homeroomData.gradeOverrides || {};
+  hub.homeroomData.gradeOverrides[studentKey] = hub.homeroomData.gradeOverrides[studentKey] || {};
+
+  const subjKey = String(subject || '').trim().toLowerCase();
+  const prev = hub.homeroomData.gradeOverrides[studentKey][subjKey] || {};
+  const trimmed = String(rawVal ?? '').trim();
+  const numScore = trimmed === '' ? null : Math.min(100, Math.max(0, Number(trimmed)));
+
+  hub.homeroomData.gradeOverrides[studentKey][subjKey] = {
+    ...prev,
+    subject: String(subject).trim(),
+    finalScore: Number.isNaN(numScore) ? null : numScore,
+    updatedBy: activeAccount?.teacherName || 'Wali Kelas',
+    updatedAt: new Date().toISOString()
+  };
+
+  saveSchoolHub(hub, code);
+  await pushSchoolHomeroomDataToCloud(code, hub);
+  showToast(`Nilai ${subject} diperbarui & tersinkron ke Rapor dan Portal Admin!`, 'success');
+  renderCurrentView();
+}
+
+function openWaliKelasAddSubjectModal() {
+  openModal({
+    title: `Tambah Mata Pelajaran — Kelas ${activeAccount?.homeroomClass || ''}`,
+    bodyHtml: `
+      <form id="wk-add-subj-form" class="stack" onsubmit="saveWaliKelasNewSubject(event)">
+        <div class="form-group">
+          <label class="form-label" for="wk-new-subj-name">Nama Mata Pelajaran *</label>
+          <input id="wk-new-subj-name" class="input" required placeholder="Contoh: Pendidikan Pancasila / Bahasa Inggris / PJOK" />
+          <span class="form-hint">Mata pelajaran ini akan ditambahkan ke tabel nilai keseluruhan kelas perwalian Anda.</span>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="wk-add-subj-form" class="btn btn-primary">Tambahkan Mapel</button>
+    `
+  });
+}
+
+async function saveWaliKelasNewSubject(e) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const subj = (document.getElementById('wk-new-subj-name')?.value || '').trim();
+  if (!subj) return;
+  const entries = getWaliKelasStudentReports();
+  if (entries.length === 0) {
+    showToast('Tambahkan minimal 1 siswa di kelas perwalian terlebih dahulu.', 'error');
+    closeModal();
+    return;
+  }
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.homeroomData = hub.homeroomData || { gradeOverrides: {}, reportMeta: {} };
+  hub.homeroomData.gradeOverrides = hub.homeroomData.gradeOverrides || {};
+  const subjKey = subj.toLowerCase();
+  entries.forEach(ent => {
+    hub.homeroomData.gradeOverrides[ent.key] = hub.homeroomData.gradeOverrides[ent.key] || {};
+    if (!hub.homeroomData.gradeOverrides[ent.key][subjKey]) {
+      hub.homeroomData.gradeOverrides[ent.key][subjKey] = {
+        subject: subj,
+        finalScore: null,
+        updatedBy: activeAccount?.teacherName || 'Wali Kelas',
+        updatedAt: new Date().toISOString()
+      };
+    }
+  });
+  saveSchoolHub(hub, code);
+  await pushSchoolHomeroomDataToCloud(code, hub);
+  closeModal();
+  showToast(`Mata pelajaran "${subj}" ditambahkan ke kelas ${activeAccount.homeroomClass}.`, 'success');
+  renderCurrentView();
+}
+
+function openWaliKelasCompetencyEditorModal(studentKey, subject) {
+  const entry = getWaliKelasStudentReports().find(e => e.key === studentKey);
+  if (!entry) return;
+  const grade = (entry.report?.grades || []).find(g => String(g.subject).trim().toLowerCase() === String(subject).trim().toLowerCase()) || {};
+  const currentText = grade.competencyText || (Array.isArray(grade.competencyLines) ? grade.competencyLines.join('\n') : '');
+
+  openModal({
+    title: `Ubah Capaian Kompetensi — ${entry.student.name} (${subject})`,
+    bodyHtml: `
+      <form id="wk-comp-form" class="stack" style="gap:12px;" onsubmit="saveWaliKelasCompetencyOverride(event, '${escapeHtml(studentKey)}', '${escapeHtml(subject)}')">
+        <div class="form-group">
+          <label class="form-label" for="wk-comp-text">Deskripsi Capaian Kompetensi (${escapeHtml(subject)})</label>
+          <textarea id="wk-comp-text" class="textarea" rows="4" placeholder="Contoh:\nBaik dalam hal memahami konsep...\nPerlu penguatan dalam hal...">${escapeHtml(currentText)}</textarea>
+          <span class="form-hint">Pisahkan paragraf dengan Enter (baris baru). Otomatis masuk ke Rapor 2 Lembar &amp; Portal Admin.</span>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="wk-comp-form" class="btn btn-primary">Simpan Capaian</button>
+    `
+  });
+}
+
+async function saveWaliKelasCompetencyOverride(e, studentKey, subject) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const text = (document.getElementById('wk-comp-text')?.value || '').trim();
+  const lines = text ? text.split(/\n+/).map(l => l.trim()).filter(Boolean) : [];
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.homeroomData = hub.homeroomData || { gradeOverrides: {}, reportMeta: {} };
+  hub.homeroomData.gradeOverrides = hub.homeroomData.gradeOverrides || {};
+  hub.homeroomData.gradeOverrides[studentKey] = hub.homeroomData.gradeOverrides[studentKey] || {};
+  const subjKey = String(subject).trim().toLowerCase();
+  const prev = hub.homeroomData.gradeOverrides[studentKey][subjKey] || {};
+  hub.homeroomData.gradeOverrides[studentKey][subjKey] = {
+    ...prev,
+    subject: String(subject).trim(),
+    competencyLines: lines,
+    competencyText: lines.join('\n'),
+    updatedBy: activeAccount?.teacherName || 'Wali Kelas',
+    updatedAt: new Date().toISOString()
+  };
+  saveSchoolHub(hub, code);
+  await pushSchoolHomeroomDataToCloud(code, hub);
+  closeModal();
+  showToast(`Capaian Kompetensi ${subject} diperbarui & disinkronkan!`, 'success');
+  renderCurrentView();
+}
+
+function renderWaliKelasReportsView() {
+  if (!isActiveUserSchoolHomeroomTeacher()) {
+    return `<div class="card"><div class="card-body"><div class="empty-state"><h4>Menu Khusus Guru Wali Kelas</h4><p>Akun Anda belum ditetapkan sebagai Wali Kelas di Portal Admin Sekolah.</p></div></div></div>`;
+  }
+  const homeroomClass = activeAccount.homeroomClass;
+  const entries = getWaliKelasStudentReports();
+
+  if (entries.length === 0) {
+    return `
+      <div class="stack">
+        <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong>Laporan Belajar Anak Wali Kelas ${escapeHtml(homeroomClass)}:</strong> Rapor 2 lembar gabungan seluruh mata pelajaran untuk siswa kelas perwalian Anda.
+          </div>
+          <button type="button" class="btn btn-outline btn-xs" onclick="refreshWaliKelasDataFromCloud()">↻ Segarkan Data</button>
+        </div>
+        <div class="card"><div class="card-body">
+          <div class="empty-state">
+            <h4>Belum ada siswa di Kelas ${escapeHtml(homeroomClass)}</h4>
+            <p>Tambahkan siswa Kelas ${escapeHtml(homeroomClass)} di Data Siswa atau tunggu sinkronisasi dari Admin Sekolah &amp; guru mapel.</p>
+          </div>
+        </div></div>
+      </div>
+    `;
+  }
+
+  let current = entries.find(e => e.key === window.schoolPortalState.waliKelasReportKey) || entries[0];
+  window.schoolPortalState.waliKelasReportKey = current.key;
+  const currentIdx = entries.findIndex(e => e.key === current.key);
+  const waNum = typeof normalizeWaNumber === 'function' ? normalizeWaNumber(current.student?.parentWa) : '';
+  const att = current.report?.attendance || { S: 0, I: 0, A: 0 };
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Rapor Anak Wali Kelas ${escapeHtml(homeroomClass)}:</strong> Menampilkan <strong>${entries.length} siswa</strong> kelas perwalian Anda dengan <strong>${current.report.grades.length} mata pelajaran</strong> tergabung otomatis &amp; sinkron ke Portal Admin Sekolah.
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="refreshWaliKelasDataFromCloud()">↻ Segarkan dari Guru Mapel</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="navigateTo('walikelas-grades')">Ubah Nilai Semua Mapel</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar" style="margin-bottom:0;">
+            <div class="toolbar-group" style="flex-wrap:wrap;">
+              <select class="select select-sm" style="width:auto;min-width:230px;" onchange="window.schoolPortalState.waliKelasReportKey=this.value; renderCurrentView();">
+                ${entries.map(e => `<option value="${escapeHtml(e.key)}" ${e.key === current.key ? 'selected' : ''}>${escapeHtml(e.student.name)} (${escapeHtml(e.student.className || homeroomClass)}) • ${e.report.grades.length} Mapel</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-outline btn-xs" ${currentIdx <= 0 ? 'disabled' : ''} onclick="stepWaliKelasReportStudent(-1)">← Sebelumnya</button>
+              <button type="button" class="btn btn-outline btn-xs" ${currentIdx >= entries.length - 1 ? 'disabled' : ''} onclick="stepWaliKelasReportStudent(1)">Berikutnya →</button>
+            </div>
+            <div class="toolbar-group" style="flex-wrap:wrap;">
+              ${waNum ? `<button type="button" class="btn btn-wa btn-sm" onclick="sendSchoolAdminReportWa('${escapeHtml(current.key)}')">${icon('wa')} Kirim WA Ortu</button>` : ''}
+              <button type="button" class="btn btn-outline btn-sm" onclick="printWaliKelasBatchReports()">${icon('printer')} Cetak Semua Kelas (${entries.length})</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="printSchoolAdminStudentReport('${escapeHtml(current.key)}')">${icon('printer')} Cetak 2 Lembar (A4)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Editor Catatan Wali Kelas & Ketidakhadiran (otomatis sinkron ke Portal Admin) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Catatan Wali Kelas &amp; Ketidakhadiran — ${escapeHtml(current.student.name)}</h3>
+            <p class="card-subtitle">Tersimpan &amp; langsung tersinkron ke Lembar 2 Rapor di Portal Admin Sekolah</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form class="form-grid" onsubmit="saveWaliKelasReportMetaForm(event, '${escapeHtml(current.key)}')">
+            <div class="form-group">
+              <label class="form-label" for="wk-att-s">Sakit (hari)</label>
+              <input id="wk-att-s" type="number" min="0" class="input input-sm" value="${Number(att.S) || 0}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="wk-att-i">Izin (hari)</label>
+              <input id="wk-att-i" type="number" min="0" class="input input-sm" value="${Number(att.I) || 0}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="wk-att-a">Tanpa Keterangan / Alfa (hari)</label>
+              <input id="wk-att-a" type="number" min="0" class="input input-sm" value="${Number(att.A) || 0}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="wk-ekskul-add">Tambah Ekstrakurikuler (Opsional)</label>
+              <input id="wk-ekskul-add" class="input input-sm" placeholder="Format: Pramuka | Baik | Aktif latihan" />
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="wk-rep-note">Catatan Wali Kelas (Lembar 2)</label>
+              <textarea id="wk-rep-note" class="textarea" rows="2" placeholder="Tulis pesan & motivasi wali kelas untuk ananda...">${escapeHtml(current.report.homeroomNote || '')}</textarea>
+            </div>
+            <div class="form-group full">
+              <div class="row" style="justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary btn-xs">${icon('checkSquare')} Simpan Catatan Wali Kelas</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      ${buildSchoolAdminStudentReportHtml(current, false)}
+    </div>
+  `;
+}
+
+function stepWaliKelasReportStudent(delta) {
+  const entries = getWaliKelasStudentReports();
+  const idx = entries.findIndex(e => e.key === window.schoolPortalState.waliKelasReportKey);
+  const next = entries[idx + delta];
+  if (next) {
+    window.schoolPortalState.waliKelasReportKey = next.key;
+    renderCurrentView();
+  }
+}
+
+async function saveWaliKelasReportMetaForm(e, studentKey) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.homeroomData = hub.homeroomData || { gradeOverrides: {}, reportMeta: {} };
+  hub.homeroomData.reportMeta = hub.homeroomData.reportMeta || {};
+  const prev = hub.homeroomData.reportMeta[studentKey] || {};
+  const nextEkskuls = Array.isArray(prev.extracurriculars) ? [...prev.extracurriculars] : [];
+  const rawEk = (document.getElementById('wk-ekskul-add')?.value || '').trim();
+  if (rawEk) {
+    const [name = '', predicate = 'Baik', description = ''] = rawEk.split('|').map(x => x.trim());
+    if (name) nextEkskuls.push({ name, predicate: predicate || 'Baik', description });
+  }
+  hub.homeroomData.reportMeta[studentKey] = {
+    ...prev,
+    homeroomNote: (document.getElementById('wk-rep-note')?.value || '').trim(),
+    attendance: {
+      S: Math.max(0, Number(document.getElementById('wk-att-s')?.value) || 0),
+      I: Math.max(0, Number(document.getElementById('wk-att-i')?.value) || 0),
+      A: Math.max(0, Number(document.getElementById('wk-att-a')?.value) || 0)
+    },
+    extracurriculars: nextEkskuls,
+    updatedAt: new Date().toISOString()
+  };
+  saveSchoolHub(hub, code);
+  await pushSchoolHomeroomDataToCloud(code, hub);
+  showToast('Catatan Wali Kelas & ketidakhadiran disimpan & tersinkron ke Portal Admin!', 'success');
+  renderCurrentView();
+}
+
+function printWaliKelasBatchReports() {
+  const entries = getWaliKelasStudentReports();
+  if (entries.length === 0) {
+    showToast('Belum ada rapor siswa di kelas perwalian Anda.', 'error');
+    return;
+  }
+  const combinedHtml = entries
+    .map((entry, idx) => buildSchoolAdminStudentReportHtml(entry, idx < entries.length - 1))
+    .join('');
+  printDocumentHtml(combinedHtml);
 }

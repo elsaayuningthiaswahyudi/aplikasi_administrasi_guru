@@ -1153,7 +1153,8 @@ function enterAppWithAccount(account) {
       Promise.all([
         typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud(sc) : Promise.resolve(),
         typeof syncAllSchoolStudentsFromCloud === 'function' ? syncAllSchoolStudentsFromCloud(sc) : Promise.resolve(),
-        typeof syncAllSchoolSchedulesFromCloud === 'function' ? syncAllSchoolSchedulesFromCloud(sc) : Promise.resolve()
+        typeof syncAllSchoolSchedulesFromCloud === 'function' ? syncAllSchoolSchedulesFromCloud(sc) : Promise.resolve(),
+        typeof syncSchoolHomeroomDataFromCloud === 'function' ? syncSchoolHomeroomDataFromCloud(sc) : Promise.resolve()
       ]).then(() => {
         if (typeof migrateLegacySchoolSubAccounts === 'function') {
           return migrateLegacySchoolSubAccounts(sc);

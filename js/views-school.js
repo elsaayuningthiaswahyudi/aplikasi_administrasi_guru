@@ -1807,7 +1807,7 @@ function renderKepsekTeacherDetailView(teacher) {
             <div class="export-dropdown-menu">
               <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); downloadSchoolSupervisionReportWord('${escapeHtml(teacher.id)}');">${icon('fileText')} Simpan sebagai Word (.doc)</button>
               <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); downloadSchoolSupervisionReportExcel('${escapeHtml(teacher.id)}');">${icon('sheet')} Simpan sebagai Excel (.xlsx)</button>
-              <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); printSchoolSupervisionReport('${escapeHtml(teacher.id)}');">${icon('printer')} Simpan sebagai PDF</button>
+              <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); downloadSchoolSupervisionReportPdf('${escapeHtml(teacher.id)}');">${icon('download')} Simpan sebagai PDF (.pdf)</button>
             </div>
           </details>
           <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport('${escapeHtml(teacher.id)}')">${icon('printer')} Cetak Laporan Supervisi Guru</button>
@@ -2056,6 +2056,404 @@ function downloadSchoolSupervisionReportExcel(singleTeacherId = null) {
   const safeName = (single ? single.teacherName : (sp.schoolName || 'Sekolah')).replace(/[^a-zA-Z0-9]+/g, '_');
   XLSX.writeFile(wb, `Laporan_Supervisi_Guru_${safeName}_${getTodayISO()}.xlsx`);
   showToast('Laporan Supervisi Guru berhasil disimpan ke Excel (.xlsx)!', 'success');
+}
+
+/* ============================================================================
+   Generator PDF A4 Native Langsung (Tanpa Dialog Print Browser — Langsung Unduh .pdf)
+   ============================================================================ */
+function buildDirectA4PdfBytes(renderCallback) {
+  const PAGE_W = 595.28;
+  const PAGE_H = 841.89;
+  const MARGIN_X = 42;
+  const MARGIN_TOP = 44;
+  const MARGIN_BOTTOM = 48;
+  const CONTENT_W = PAGE_W - MARGIN_X * 2;
+
+  const pages = [];
+  let cmds = [];
+  let cursorY = PAGE_H - MARGIN_TOP;
+
+  function sanitizePdfStr(raw) {
+    return String(raw ?? '')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\u2022/g, '-')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\r/g, '')
+      .replace(/[^\x20-\x7E\xA1-\xFF\n]/g, ' ');
+  }
+
+  function pdfEscape(str) {
+    return sanitizePdfStr(str)
+      .replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(')
+      .replace(/\)/g, '\\)');
+  }
+
+  function estimateCharWidth(ch, fontSize, bold) {
+    const narrow = 'ijlI1.,;:\'!|()[] ';
+    const wide = 'MWmw@%#&';
+    let factor = bold ? 0.56 : 0.52;
+    if (narrow.includes(ch)) factor = bold ? 0.30 : 0.28;
+    else if (wide.includes(ch)) factor = bold ? 0.84 : 0.78;
+    else if (ch >= 'A' && ch <= 'Z') factor = bold ? 0.68 : 0.64;
+    return fontSize * factor;
+  }
+
+  function measureText(text, fontSize, bold = false) {
+    const s = sanitizePdfStr(text);
+    let w = 0;
+    for (let i = 0; i < s.length; i++) w += estimateCharWidth(s[i], fontSize, bold);
+    return w;
+  }
+
+  function wrapText(text, maxWidth, fontSize, bold = false) {
+    const clean = sanitizePdfStr(text);
+    const paragraphs = clean.split('\n');
+    const lines = [];
+    for (const para of paragraphs) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) {
+        lines.push('');
+        continue;
+      }
+      let current = '';
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (measureText(candidate, fontSize, bold) <= maxWidth) {
+          current = candidate;
+        } else {
+          if (current) lines.push(current);
+          if (measureText(word, fontSize, bold) <= maxWidth) {
+            current = word;
+          } else {
+            let chunk = '';
+            for (const ch of word) {
+              if (measureText(chunk + ch, fontSize, bold) > maxWidth && chunk) {
+                lines.push(chunk);
+                chunk = ch;
+              } else {
+                chunk += ch;
+              }
+            }
+            current = chunk;
+          }
+        }
+      }
+      if (current) lines.push(current);
+    }
+    return lines.length > 0 ? lines : [''];
+  }
+
+  function newPage() {
+    if (cmds.length > 0) pages.push(cmds.join('\n'));
+    cmds = [];
+    cursorY = PAGE_H - MARGIN_TOP;
+  }
+
+  function ensureSpace(neededHeight) {
+    if (cursorY - neededHeight < MARGIN_BOTTOM) {
+      newPage();
+      return true;
+    }
+    return false;
+  }
+
+  function drawText(text, x, y, opts = {}) {
+    const size = opts.size || 9.5;
+    const bold = Boolean(opts.bold);
+    const font = bold ? 'F2' : 'F1';
+    const align = opts.align || 'left';
+    const color = opts.color || '0.09 0.13 0.2';
+    const str = sanitizePdfStr(text);
+    let drawX = x;
+    if (align === 'center') drawX = x - measureText(str, size, bold) / 2;
+    else if (align === 'right') drawX = x - measureText(str, size, bold);
+    cmds.push(`BT /${font} ${size} Tf ${color} rg 1 0 0 1 ${drawX.toFixed(2)} ${y.toFixed(2)} Tm (${pdfEscape(str)}) Tj ET`);
+  }
+
+  function drawLine(x1, y1, x2, y2, width = 0.7, color = '0.2 0.25 0.33') {
+    cmds.push(`q ${width} w ${color} RG ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S Q`);
+  }
+
+  function drawRect(x, y, w, h, fillColor = null, strokeColor = '0.62 0.67 0.74', strokeWidth = 0.55) {
+    cmds.push('q');
+    if (fillColor) cmds.push(`${fillColor} rg`);
+    if (strokeColor) cmds.push(`${strokeWidth} w ${strokeColor} RG`);
+    const op = fillColor && strokeColor ? 'B' : (fillColor ? 'f' : 'S');
+    cmds.push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re ${op}`);
+    cmds.push('Q');
+  }
+
+  function drawSectionTitle(title) {
+    ensureSpace(26);
+    cursorY -= 8;
+    drawText(title, MARGIN_X, cursorY, { size: 10.5, bold: true, color: '0.06 0.46 0.43' });
+    cursorY -= 12;
+  }
+
+  function drawTable(columns, rows) {
+    const padX = 5;
+    const padY = 4.5;
+    const headerFont = 8.5;
+    const bodyFont = 8.2;
+    const lineH = 10.8;
+
+    const totalRatio = columns.reduce((s, c) => s + (c.w || 1), 0);
+    const colWidths = columns.map(c => ((c.w || 1) / totalRatio) * CONTENT_W);
+
+    function drawRow(cells, isHeader = false) {
+      const fSize = isHeader ? headerFont : bodyFont;
+      const wrapped = cells.map((cell, idx) => wrapText(cell ?? '-', Math.max(16, colWidths[idx] - padX * 2), fSize, isHeader));
+      const maxLines = Math.max(1, ...wrapped.map(lines => lines.length));
+      const rowH = maxLines * lineH + padY * 2;
+      if (ensureSpace(rowH + 4) && !isHeader) {
+        drawRow(columns.map(c => c.label), true);
+      }
+      const rowBottom = cursorY - rowH;
+      let curX = MARGIN_X;
+      for (let i = 0; i < columns.length; i++) {
+        const w = colWidths[i];
+        drawRect(curX, rowBottom, w, rowH, isHeader ? '0.92 0.96 0.96' : null, '0.68 0.73 0.79', 0.55);
+        const align = isHeader ? 'center' : (columns[i].align || 'left');
+        const lines = wrapped[i];
+        for (let li = 0; li < lines.length; li++) {
+          const textY = cursorY - padY - (li + 1) * lineH + 2.5;
+          let textX = curX + padX;
+          if (align === 'center') textX = curX + w / 2;
+          else if (align === 'right') textX = curX + w - padX;
+          drawText(lines[li], textX, textY, { size: fSize, bold: isHeader, align, color: isHeader ? '0.07 0.25 0.28' : '0.1 0.13 0.18' });
+        }
+        curX += w;
+      }
+      cursorY = rowBottom;
+    }
+
+    drawRow(columns.map(c => c.label), true);
+    if (!rows || rows.length === 0) {
+      const emptyH = 22;
+      ensureSpace(emptyH);
+      drawRect(MARGIN_X, cursorY - emptyH, CONTENT_W, emptyH, null, '0.68 0.73 0.79', 0.55);
+      drawText('Belum ada data', MARGIN_X + CONTENT_W / 2, cursorY - 14, { size: 8.5, align: 'center', color: '0.45 0.5 0.56' });
+      cursorY -= emptyH;
+    } else {
+      rows.forEach(r => drawRow(r, false));
+    }
+    cursorY -= 8;
+  }
+
+  const ctx = {
+    PAGE_W, PAGE_H, MARGIN_X, CONTENT_W,
+    getY: () => cursorY,
+    setY: (v) => { cursorY = v; },
+    moveDown: (d) => { cursorY -= d; },
+    ensureSpace,
+    drawText,
+    drawLine,
+    drawRect,
+    drawSectionTitle,
+    drawTable,
+    wrapText
+  };
+
+  renderCallback(ctx);
+  if (cmds.length > 0) pages.push(cmds.join('\n'));
+  if (pages.length === 0) pages.push('');
+
+  // Rakit file PDF 1.4 valid lengkap dengan tabel xref akurat
+  // Object 1: Catalog, 2: Pages, 3: Helvetica, 4: Helvetica-Bold, lalu pasang Page & Content stream
+  const objects = [];
+  const pageObjIds = [];
+  const firstPageId = 5;
+  for (let i = 0; i < pages.length; i++) {
+    pageObjIds.push(firstPageId + i * 2);
+  }
+
+  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objects.push(`<< /Type /Pages /Kids [${pageObjIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+
+  for (let i = 0; i < pages.length; i++) {
+    const contentId = firstPageId + i * 2 + 1;
+    const footerLabel = `Halaman ${i + 1} / ${pages.length}`;
+    const footerX = PAGE_W - MARGIN_X - measureText(footerLabel, 8, false);
+    const footerCmd = `BT /F1 8 Tf 0.45 0.5 0.56 rg 1 0 0 1 ${footerX.toFixed(2)} 24 Tm (${pdfEscape(footerLabel)}) Tj ET`;
+    const streamStr = `${pages[i]}\n${footerCmd}`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`);
+    objects.push(`<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream`);
+  }
+
+  let pdfStr = '%PDF-1.4\n';
+  const offsets = [0];
+  for (let i = 0; i < objects.length; i++) {
+    offsets.push(pdfStr.length);
+    pdfStr += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  const xrefPos = pdfStr.length;
+  pdfStr += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdfStr += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdfStr += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+
+  const bytes = new Uint8Array(pdfStr.length);
+  for (let i = 0; i < pdfStr.length; i++) bytes[i] = pdfStr.charCodeAt(i) & 0xFF;
+  return bytes;
+}
+
+function downloadSchoolSupervisionReportPdf(singleTeacherId = null) {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  const allTeachers = getSchoolTeachersDirectory();
+  const list = singleTeacherId ? allTeachers.filter(t => t.id === singleTeacherId) : allTeachers;
+  if (list.length === 0) {
+    showToast('Data guru tidak ditemukan untuk laporan supervisi.', 'error');
+    return;
+  }
+  const single = singleTeacherId && list.length === 1 ? list[0] : null;
+
+  const pdfBytes = buildDirectA4PdfBytes(doc => {
+    const centerX = doc.PAGE_W / 2;
+
+    // Kop Surat Sekolah
+    doc.drawText((sp.schoolName || 'SEKOLAH / MADRASAH').toUpperCase(), centerX, doc.getY(), { size: 13.5, bold: true, align: 'center', color: '0.07 0.14 0.25' });
+    doc.moveDown(14);
+    const addrLine = `${sp.schoolAddress || ''}${sp.schoolNpsn ? ` - NPSN: ${sp.schoolNpsn}` : ''}`.trim();
+    if (addrLine) {
+      doc.drawText(addrLine, centerX, doc.getY(), { size: 8.8, align: 'center', color: '0.32 0.38 0.46' });
+      doc.moveDown(12);
+    }
+    doc.drawText(`Tahun Ajaran ${sp.academicYear || '2026/2027'} - Semester ${sp.semester || 'Ganjil'}`, centerX, doc.getY(), { size: 8.8, align: 'center', color: '0.32 0.38 0.46' });
+    doc.moveDown(8);
+    doc.drawLine(doc.MARGIN_X, doc.getY(), doc.PAGE_W - doc.MARGIN_X, doc.getY(), 1.6, '0.07 0.14 0.25');
+    doc.moveDown(3);
+    doc.drawLine(doc.MARGIN_X, doc.getY(), doc.PAGE_W - doc.MARGIN_X, doc.getY(), 0.6, '0.07 0.14 0.25');
+    doc.moveDown(20);
+
+    // Judul Laporan
+    const reportTitle = `LAPORAN SUPERVISI ADMINISTRASI GURU${single ? ` - ${String(single.teacherName || '').toUpperCase()}` : ''}`;
+    doc.drawText(reportTitle, centerX, doc.getY(), { size: 11.5, bold: true, align: 'center', color: '0.07 0.14 0.25' });
+    doc.moveDown(18);
+
+    // Tabel Ringkasan Supervisi
+    doc.drawTable(
+      [
+        { label: 'No', w: 0.55, align: 'center' },
+        { label: 'Nama Guru & NIP', w: 2.3 },
+        { label: 'Mapel', w: 1.3 },
+        { label: 'Perangkat', w: 0.95, align: 'center' },
+        { label: 'Jurnal', w: 0.8, align: 'center' },
+        { label: 'Kelengkapan', w: 1.05, align: 'center' },
+        { label: 'Catatan Supervisi Terakhir', w: 2.6 }
+      ],
+      list.map((t, i) => [
+        String(i + 1),
+        `${t.teacherName || '-'}\nNIP. ${t.teacherNip || '-'}`,
+        t.mainSubject || '-',
+        String((t.teachingMaterials || []).length),
+        String((t.journals || []).length),
+        `${getTeacherCompletenessScore(t)}%`,
+        t.supervisionNotes?.[0]?.note || 'Administrasi terpantau baik.'
+      ])
+    );
+
+    // Detail Lengkap untuk Laporan Supervisi 1 Guru
+    if (single) {
+      const materials = single.teachingMaterials || [];
+      const journals = single.journals || [];
+      const notes = single.supervisionNotes || [];
+
+      doc.drawSectionTitle(`A. Daftar Perangkat Ajar Guru (${materials.length} Dokumen)`);
+      doc.drawTable(
+        [
+          { label: 'No', w: 0.5, align: 'center' },
+          { label: 'Kategori', w: 1.35 },
+          { label: 'Judul Perangkat Ajar', w: 2.3 },
+          { label: 'Mapel / Kelas', w: 1.4 },
+          { label: 'Status', w: 0.8, align: 'center' },
+          { label: 'Lampiran', w: 1.8 }
+        ],
+        materials.map((m, i) => [
+          String(i + 1),
+          m.category || 'Perangkat Ajar',
+          m.title || '-',
+          `${m.subject || '-'} / ${m.className || '-'}`,
+          m.status || 'Final',
+          m.fileName || (m.linkUrl ? 'Tautan Online' : 'Ringkasan Teks')
+        ])
+      );
+
+      doc.drawSectionTitle(`B. Jurnal Mengajar Harian (${journals.length} Catatan)`);
+      doc.drawTable(
+        [
+          { label: 'No', w: 0.5, align: 'center' },
+          { label: 'Tanggal', w: 1.2 },
+          { label: 'Kelas / Mapel', w: 1.4 },
+          { label: 'Materi Pokok', w: 2.0 },
+          { label: 'Kegiatan Pembelajaran', w: 2.1 },
+          { label: 'Catatan', w: 1.4 }
+        ],
+        journals.map((j, i) => [
+          String(i + 1),
+          formatShortDateID(j.date),
+          `${j.className || '-'} - ${j.subject || '-'}`,
+          j.topic || '-',
+          j.activity || '-',
+          j.notes || '-'
+        ])
+      );
+
+      doc.drawSectionTitle(`C. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)`);
+      doc.drawTable(
+        [
+          { label: 'No', w: 0.5, align: 'center' },
+          { label: 'Tanggal', w: 1.25 },
+          { label: 'Hasil', w: 1.2, align: 'center' },
+          { label: 'Penilai', w: 1.6 },
+          { label: 'Catatan / Arahan Supervisi', w: 3.4 }
+        ],
+        notes.map((n, i) => [
+          String(i + 1),
+          formatShortDateID(n.date),
+          n.rating || 'Baik',
+          n.author || 'Kepala Sekolah',
+          n.note || '-'
+        ])
+      );
+    }
+
+    // Blok Tanda Tangan Kepala Sekolah (& Guru jika 1 guru)
+    doc.ensureSpace(95);
+    doc.moveDown(12);
+    const sigTop = doc.getY();
+    const leftX = doc.MARGIN_X + 110;
+    const rightX = doc.PAGE_W - doc.MARGIN_X - 115;
+
+    if (single) {
+      doc.drawText('Guru yang Disupervisi,', leftX, sigTop, { size: 9.2, align: 'center' });
+      doc.drawText(single.teacherName || '...........................', leftX, sigTop - 52, { size: 9.2, bold: true, align: 'center' });
+      doc.drawText(`NIP. ${single.teacherNip || '-'}`, leftX, sigTop - 64, { size: 8.8, align: 'center', color: '0.3 0.35 0.42' });
+    }
+
+    doc.drawText(`${sp.schoolCity || 'Kota'}, ${formatShortDateID(getTodayISO())}`, rightX, sigTop, { size: 9.2, align: 'center' });
+    doc.drawText('Kepala Sekolah,', rightX, sigTop - 12, { size: 9.2, align: 'center' });
+    doc.drawText(sp.principalName || '...........................', rightX, sigTop - 52, { size: 9.2, bold: true, align: 'center' });
+    doc.drawText(`NIP. ${sp.principalNip || '-'}`, rightX, sigTop - 64, { size: 8.8, align: 'center', color: '0.3 0.35 0.42' });
+  });
+
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeName = (single ? single.teacherName : (sp.schoolName || 'Sekolah')).replace(/[^a-zA-Z0-9]+/g, '_');
+  a.href = url;
+  a.download = `Laporan_Supervisi_Guru_${safeName}_${getTodayISO()}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 10000);
+  showToast('Laporan Supervisi Guru berhasil langsung disimpan sebagai file PDF (.pdf)!', 'success');
 }
 
 function printSchoolSupervisionReport(singleTeacherId = null) {

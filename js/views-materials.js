@@ -53,7 +53,7 @@ function openMaterialFilesDb() {
   });
 }
 
-const MAX_CLOUD_MATERIAL_BYTES = 4.5 * 1024 * 1024; // 4.5 MB untuk sinkron Cloud langsung ke Portal Kepsek
+const MAX_CLOUD_MATERIAL_BYTES = 20 * 1024 * 1024; // Hingga 20 MB dengan unggah chunk otomatis agar Kepsek bisa membuka semua file guru!
 
 function materialBlobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -93,12 +93,15 @@ async function uploadMaterialFileToSchoolCloud(materialId, fileRecord) {
 
   const size = Number(fileRecord.fileSize || fileRecord.blob.size || 0);
   if (size > MAX_CLOUD_MATERIAL_BYTES) {
-    showToast('File > 4,5 MB tersimpan lokal. Untuk akses lintas perangkat oleh Kepsek, tambahkan juga tautan Google Drive.', 'info');
+    showToast('File > 20 MB tersimpan lokal. Untuk akses lintas perangkat oleh Kepsek, tambahkan tautan Google Drive.', 'info');
     return false;
   }
   const schoolCode = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(activeAccount) : '';
   if (!schoolCode || schoolCode === 'SEKOLAH-DEMO-2026') return false;
   try {
+    if (size > 1024 * 1024) {
+      showToast(`Menyinkronkan dokumen "${fileRecord.fileName}" (${formatFileSize(size)}) ke Portal Kepala Sekolah...`, 'info');
+    }
     const dataUrl = await materialBlobToDataUrl(fileRecord.blob);
     await window.SiAdminCloud.saveSchoolMaterialFile(schoolCode, materialId, {
       fileName: fileRecord.fileName || 'dokumen',
@@ -125,9 +128,9 @@ async function syncExistingSchoolMaterialFilesToCloud() {
     try {
       const localRec = await getLocalMaterialFileBlobOnly(mat.id);
       if (localRec && localRec.blob) {
-        const remoteExists = window.SiAdminCloud?.fetchSchoolMaterialFile
-          ? await window.SiAdminCloud.fetchSchoolMaterialFile(schoolCode, mat.id).catch(() => null)
-          : null;
+        const remoteExists = window.SiAdminCloud?.hasSchoolMaterialFile
+          ? await window.SiAdminCloud.hasSchoolMaterialFile(schoolCode, mat.id).catch(() => false)
+          : false;
         if (!remoteExists) {
           await uploadMaterialFileToSchoolCloud(mat.id, localRec);
         }
@@ -173,15 +176,15 @@ async function saveMaterialFileBlob(materialId, fileRecord) {
   await uploadMaterialFileToSchoolCloud(materialId, fileRecord);
 }
 
-async function getMaterialFileBlob(materialId, schoolCodeOverride = '') {
+async function getMaterialFileBlob(materialId, schoolCodeOverride = '', onProgress = null) {
   const localRec = await getLocalMaterialFileBlobOnly(materialId);
   if (localRec && localRec.blob) return localRec;
 
-  // Jika tidak ada di perangkat lokal (misal Kepala Sekolah membuka dari perangkat lain), ambil dari Cloud internal sekolah
+  // Jika tidak ada di perangkat lokal (misal Kepala Sekolah membuka dari perangkat lain), ambil dari Cloud internal sekolah (termasuk file besar chunked)
   const schoolCode = schoolCodeOverride || (typeof getSchoolCodeForAccount === 'function' && typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) ? getSchoolCodeForAccount(activeAccount) : '');
   if (schoolCode && schoolCode !== 'SEKOLAH-DEMO-2026' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.fetchSchoolMaterialFile) {
     try {
-      const remote = await window.SiAdminCloud.fetchSchoolMaterialFile(schoolCode, materialId);
+      const remote = await window.SiAdminCloud.fetchSchoolMaterialFile(schoolCode, materialId, onProgress);
       if (remote && remote.dataUrl) {
         const blob = materialDataUrlToBlob(remote.dataUrl, remote.fileType || 'application/octet-stream');
         if (blob) {
@@ -752,6 +755,12 @@ async function saveMaterialModal(e, materialId) {
           fileType: pendingMaterialUpload.fileType
         };
         await saveMaterialFileBlob(materialId, pendingMaterialUpload);
+      } else if (fileMeta.fileName) {
+        // Pastikan file lama yang belum tersinkron ke Cloud ikut diunggah saat guru menyimpan ulang
+        const existingLocal = await getLocalMaterialFileBlobOnly(materialId);
+        if (existingLocal && existingLocal.blob) {
+          await uploadMaterialFileToSchoolCloud(materialId, existingLocal);
+        }
       }
       appState.teachingMaterials[idx] = { ...prev, ...payload, ...fileMeta };
     }

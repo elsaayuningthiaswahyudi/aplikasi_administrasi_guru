@@ -1741,18 +1741,30 @@ function renderKepsekTeacherDetailView(teacher) {
           </div>
         </div>
         <div>
-          <h4 style="margin:0 0 8px;">Jurnal Mengajar Harian (${(teacher.journals || []).length} catatan)</h4>
+          <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <h4 style="margin:0;">Jurnal Mengajar Harian (${(teacher.journals || []).length} catatan)</h4>
+            ${(teacher.journals || []).length > 0 ? `
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-xs" onclick="downloadKepsekTeacherJournalsWord('${escapeHtml(teacher.id)}')">${icon('fileText')} Unduh Word</button>
+                <button type="button" class="btn btn-excel btn-xs" onclick="exportKepsekTeacherJournalsExcel('${escapeHtml(teacher.id)}')">${icon('sheet')} Unduh Excel</button>
+                <button type="button" class="btn btn-primary btn-xs" onclick="printKepsekTeacherJournals('${escapeHtml(teacher.id)}')">${icon('printer')} Cetak / PDF</button>
+              </div>
+            ` : ''}
+          </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Tanggal</th><th>Kelas / Mapel</th><th>Materi Pokok</th><th>Kegiatan</th><th>Catatan</th></tr></thead>
+              <thead><tr><th>Tanggal</th><th>Kelas / Mapel</th><th>Materi Pokok</th><th>Kegiatan</th><th>Catatan</th><th class="text-right">Aksi</th></tr></thead>
               <tbody>
-                ${(teacher.journals || []).length === 0 ? '<tr><td colspan="5" class="text-center text-muted">Belum ada jurnal mengajar</td></tr>' : teacher.journals.map(j => `
+                ${(teacher.journals || []).length === 0 ? '<tr><td colspan="6" class="text-center text-muted">Belum ada jurnal mengajar</td></tr>' : teacher.journals.map(j => `
                   <tr>
                     <td>${formatShortDateID(j.date)}</td>
                     <td><strong>${escapeHtml(j.className)}</strong> • ${escapeHtml(j.subject)}</td>
                     <td class="font-bold">${escapeHtml(j.topic)}</td>
                     <td>${escapeHtml(j.activity || '-')}</td>
                     <td>${escapeHtml(j.notes || '-')}</td>
+                    <td class="text-right" style="white-space:nowrap;">
+                      <button type="button" class="btn btn-outline btn-xs" onclick="openKepsekJournalDetailModal('${escapeHtml(teacher.id)}', '${escapeHtml(j.id)}')">${icon('fileText')} Buka</button>
+                    </td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -5303,9 +5315,13 @@ async function loadKepsekMaterialPreview(materialId) {
   const box = document.getElementById('kepsek-mat-preview-box');
   if (!box) return;
   const schoolCode = getSchoolCodeForAccount();
-  const rec = typeof getMaterialFileBlob === 'function' ? await getMaterialFileBlob(materialId, schoolCode) : null;
+  const rec = typeof getMaterialFileBlob === 'function'
+    ? await getMaterialFileBlob(materialId, schoolCode, (done, total) => {
+        if (box) box.innerHTML = `Mengunduh pratinjau dokumen dari Cloud (${done}/${total} bagian)...`;
+      })
+    : null;
   if (!rec || !rec.blob) {
-    box.innerHTML = 'File lampiran belum tersinkron ke Cloud (minta guru membuka &amp; menyimpan ulang perangkat ajar ini, atau ukuran file melebihi 4,5 MB sehingga perlu tautan Google Drive).';
+    box.innerHTML = 'File lampiran belum tersinkron ke Cloud. Minta guru membuka Portal Guru sekali (otomatis mengunggah file lama hingga 20 MB) atau menyimpan ulang perangkat ajar ini.';
     return;
   }
   if (_kepsekActivePreviewUrl) {
@@ -5355,9 +5371,10 @@ async function openKepsekMaterialFileInNewTab(teacherId, materialId) {
 
 async function downloadKepsekMaterialFile(teacherId, materialId) {
   const schoolCode = getSchoolCodeForAccount();
+  showToast('Menyiapkan dokumen dari Cloud...', 'info');
   const rec = typeof getMaterialFileBlob === 'function' ? await getMaterialFileBlob(materialId, schoolCode) : null;
   if (!rec || !rec.blob) {
-    showToast('File lampiran belum tersedia di Cloud. Pastikan guru sudah menyimpan perangkat ajar ini.', 'error');
+    showToast('File lampiran belum tersedia di Cloud. Minta guru membuka Portal Guru sekali agar file tersinkron otomatis.', 'error');
     return;
   }
   const url = URL.createObjectURL(rec.blob);
@@ -5369,6 +5386,164 @@ async function downloadKepsekMaterialFile(teacherId, materialId) {
   a.remove();
   showToast(`Mengunduh dokumen "${rec.fileName}"...`, 'success');
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 15000);
+}
+
+/* ============================================================================
+   BUKA DETAIL & UNDUH JURNAL MENGAJAR GURU DI PORTAL KEPALA SEKOLAH (WORD / EXCEL / PDF)
+   ============================================================================ */
+function openKepsekJournalDetailModal(teacherId, journalId) {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  const j = (teacher?.journals || []).find(item => item.id === journalId);
+  if (!j) return;
+
+  openModal({
+    title: `Jurnal Mengajar — ${teacher.teacherName}`,
+    wide: true,
+    bodyHtml: `
+      <div class="stack" style="gap:12px;">
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <span class="badge badge-teal">${formatDateID(j.date)}</span>
+          <span class="badge badge-indigo">Kelas ${escapeHtml(j.className || '-')}</span>
+          <span class="badge badge-neutral">${escapeHtml(j.subject || '-')}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <tbody>
+              <tr><th style="width:28%;">Guru Pengajar</th><td class="font-bold">${escapeHtml(teacher.teacherName)}</td></tr>
+              <tr><th>Materi Pokok</th><td class="font-bold">${escapeHtml(j.topic || '-')}</td></tr>
+              <tr><th>Kegiatan Pembelajaran</th><td style="white-space:pre-wrap;">${escapeHtml(j.activity || '-')}</td></tr>
+              <tr><th>Catatan / Refleksi</th><td style="white-space:pre-wrap;">${escapeHtml(j.notes || '-')}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline btn-sm" onclick="downloadKepsekTeacherJournalsWord('${escapeHtml(teacherId)}', '${escapeHtml(journalId)}')">${icon('fileText')} Unduh Word</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="printKepsekTeacherJournals('${escapeHtml(teacherId)}', '${escapeHtml(journalId)}')">${icon('printer')} Cetak / PDF</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>
+    `
+  });
+}
+
+function buildKepsekJournalsDocBody(teacher, singleJournalId = '') {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  const list = singleJournalId
+    ? (teacher.journals || []).filter(j => j.id === singleJournalId)
+    : (teacher.journals || []);
+
+  const rows = list.map((j, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td>${formatShortDateID(j.date)}</td>
+      <td class="text-center">${escapeHtml(j.className || '-')}</td>
+      <td>${escapeHtml(j.subject || '-')}</td>
+      <td><strong>${escapeHtml(j.topic || '-')}</strong></td>
+      <td>${escapeHtml(j.activity || '-')}</td>
+      <td>${escapeHtml(j.notes || '-')}</td>
+    </tr>
+  `).join('');
+
+  return {
+    sp,
+    list,
+    rows,
+    title: `JURNAL MENGAJAR HARIAN — ${(teacher.teacherName || 'GURU').toUpperCase()}`
+  };
+}
+
+function downloadKepsekTeacherJournalsWord(teacherId, singleJournalId = '') {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  if (!teacher || !(teacher.journals || []).length) {
+    showToast('Belum ada jurnal mengajar untuk diunduh.', 'error');
+    return;
+  }
+  const { sp, rows, title } = buildKepsekJournalsDocBody(teacher, singleJournalId);
+  const bodyHtml = `
+    <div class="kop-word">
+      <div style="font-size:13pt;font-weight:bold;">${escapeHtml((sp.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</div>
+      <div style="font-size:9.5pt;">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+      <div style="font-size:9.5pt;">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+    </div>
+    <div style="text-align:center;font-size:12pt;font-weight:bold;margin:8px 0 12px;">${escapeHtml(title)}</div>
+    <table class="km-table">
+      <thead>
+        <tr><th>No</th><th>Tanggal</th><th>Kelas</th><th>Mapel</th><th>Materi Pokok</th><th>Kegiatan Pembelajaran</th><th>Catatan</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <table style="width:100%;margin-top:22px;">
+      <tr>
+        <td style="width:50%;text-align:center;border:none;font-size:9.5pt;">
+          Mengetahui,<br/>Kepala Sekolah<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(sp.principalName || '...........................')}</strong></u><br/>
+          NIP. ${escapeHtml(sp.principalNip || '-')}
+        </td>
+        <td style="width:50%;text-align:center;border:none;font-size:9.5pt;">
+          ${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(teacher.teacherName || '...........................')}</strong></u><br/>
+          NIP. ${escapeHtml(teacher.teacherNip || '-')}
+        </td>
+      </tr>
+    </table>
+  `;
+  const safeName = String(teacher.teacherName || 'Guru').replace(/[^a-zA-Z0-9]+/g, '_');
+  downloadReportHtmlAsWord(bodyHtml, `Jurnal_Mengajar_${safeName}_${getTodayISO()}.doc`);
+}
+
+function exportKepsekTeacherJournalsExcel(teacherId) {
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  if (!teacher || !(teacher.journals || []).length) {
+    showToast('Belum ada jurnal mengajar untuk diunduh.', 'error');
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(teacher.journals.map((j, i) => ({
+    No: i + 1,
+    Tanggal: j.date || '-',
+    Guru: teacher.teacherName,
+    Kelas: j.className || '-',
+    'Mata Pelajaran': j.subject || '-',
+    'Materi Pokok': j.topic || '-',
+    'Kegiatan Pembelajaran': j.activity || '-',
+    'Catatan / Refleksi': j.notes || '-'
+  })));
+  XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Mengajar');
+  const safeName = String(teacher.teacherName || 'Guru').replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Jurnal_Mengajar_${safeName}_${getTodayISO()}.xlsx`);
+  showToast(`Jurnal mengajar ${teacher.teacherName} berhasil diunduh ke Excel!`, 'success');
+}
+
+function printKepsekTeacherJournals(teacherId, singleJournalId = '') {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  if (!teacher || !(teacher.journals || []).length) return;
+  const { sp, rows, title } = buildKepsekJournalsDocBody(teacher, singleJournalId);
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+        <div class="kop-sub">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+      </div>
+      <div class="report-title">${escapeHtml(title)}</div>
+      <table class="report-table">
+        <thead>
+          <tr><th>No</th><th>Tanggal</th><th>Kelas</th><th>Mapel</th><th>Materi Pokok</th><th>Kegiatan Pembelajaran</th><th>Catatan</th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="signature-grid">
+        <div><div>Mengetahui,<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(sp.principalName || '...........................')}</div><div>NIP. ${escapeHtml(sp.principalNip || '-')}</div></div>
+        <div></div>
+        <div><div>${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru Mata Pelajaran</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(teacher.teacherName || '...........................')}</div><div>NIP. ${escapeHtml(teacher.teacherNip || '-')}</div></div>
+      </div>
+    </div>
+  `);
 }
 
 function downloadKepsekMaterialSummaryWord(teacherId, materialId) {

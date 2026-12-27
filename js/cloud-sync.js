@@ -501,27 +501,78 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
   }
 
   /* Penyimpanan Lampiran File Perangkat Ajar per Dokumen via siadmin_config
-     (id = school_matfile_<schoolCode>__<materialId>) agar Kepala Sekolah dapat
-     membuka, mempratinjau, & mengunduh dokumen guru lintas perangkat tanpa menyentuh siadmin_accounts Owner */
+     Mendukung file hingga 20 MB dengan pemecahan chunk 900 KB otomatis agar tidak
+     terkena batas payload HTTP/PostgREST, dan TIDAK menyentuh siadmin_accounts Owner */
+  const MATERIAL_CLOUD_CHUNK_CHARS = 900000;
+
   function getSchoolMaterialFileConfigId(schoolCode, materialId) {
     const safeSchool = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
     const safeMat = String(materialId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
     return `school_matfile_${safeSchool || 'default'}__${safeMat || 'doc'}`;
   }
 
-  async function saveSchoolMaterialFile(schoolCode, materialId, filePayload) {
+  async function saveSchoolMaterialFile(schoolCode, materialId, filePayload, onProgress = null) {
     if (!schoolCode || !materialId || !filePayload?.dataUrl || !isConfigured()) return null;
     const now = new Date().toISOString();
-    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
-    const payload = {
-      id,
+    const baseId = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    const dataUrl = String(filePayload.dataUrl);
+
+    if (dataUrl.length <= MATERIAL_CLOUD_CHUNK_CHARS) {
+      const payload = {
+        id: baseId,
+        data: {
+          schoolCode: String(schoolCode).trim(),
+          materialId: String(materialId).trim(),
+          fileName: filePayload.fileName || 'dokumen',
+          fileType: filePayload.fileType || 'application/octet-stream',
+          fileSize: Number(filePayload.fileSize) || 0,
+          chunked: false,
+          chunkCount: 0,
+          dataUrl,
+          updatedAt: now
+        },
+        updated_at: now
+      };
+      await request('siadmin_config?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(payload)
+      });
+      if (typeof onProgress === 'function') onProgress(1, 1);
+      return true;
+    }
+
+    // Pecah dataUrl besar (hingga 20 MB) menjadi chunk ~900 KB agar unggah aman & stabil
+    const chunks = [];
+    for (let i = 0; i < dataUrl.length; i += MATERIAL_CLOUD_CHUNK_CHARS) {
+      chunks.push(dataUrl.slice(i, i + MATERIAL_CLOUD_CHUNK_CHARS));
+    }
+
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const chunkPayload = {
+        id: `${baseId}__c${idx}`,
+        data: { chunk: chunks[idx], idx, updatedAt: now },
+        updated_at: now
+      };
+      await request('siadmin_config?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(chunkPayload)
+      });
+      if (typeof onProgress === 'function') onProgress(idx + 1, chunks.length);
+    }
+
+    const manifestPayload = {
+      id: baseId,
       data: {
         schoolCode: String(schoolCode).trim(),
         materialId: String(materialId).trim(),
         fileName: filePayload.fileName || 'dokumen',
         fileType: filePayload.fileType || 'application/octet-stream',
         fileSize: Number(filePayload.fileSize) || 0,
-        dataUrl: filePayload.dataUrl,
+        chunked: true,
+        chunkCount: chunks.length,
+        totalLength: dataUrl.length,
         updatedAt: now
       },
       updated_at: now
@@ -529,25 +580,51 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     await request('siadmin_config?on_conflict=id', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(manifestPayload)
     });
     return true;
   }
 
-  async function fetchSchoolMaterialFile(schoolCode, materialId) {
+  async function hasSchoolMaterialFile(schoolCode, materialId) {
+    if (!schoolCode || !materialId || !isConfigured()) return false;
+    const baseId = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(baseId)}&select=id&limit=1`);
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  async function fetchSchoolMaterialFile(schoolCode, materialId, onProgress = null) {
     if (!schoolCode || !materialId || !isConfigured()) return null;
-    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
-    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(id)}&select=data,updated_at&limit=1`);
-    if (Array.isArray(rows) && rows[0] && rows[0].data && rows[0].data.dataUrl) {
-      return rows[0].data;
+    const baseId = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(baseId)}&select=data,updated_at&limit=1`);
+    const meta = Array.isArray(rows) && rows[0] && rows[0].data ? rows[0].data : null;
+    if (!meta) return null;
+    if (!meta.chunked && meta.dataUrl) return meta;
+
+    if (meta.chunked && Number(meta.chunkCount) > 0) {
+      const total = Number(meta.chunkCount);
+      const parts = new Array(total);
+      const batchSize = 4;
+      for (let start = 0; start < total; start += batchSize) {
+        const batchIndices = [];
+        for (let i = start; i < Math.min(total, start + batchSize); i++) batchIndices.push(i);
+        await Promise.all(batchIndices.map(async idx => {
+          const cid = `${baseId}__c${idx}`;
+          const cRows = await request(`siadmin_config?id=eq.${encodeURIComponent(cid)}&select=data&limit=1`);
+          const cStr = Array.isArray(cRows) && cRows[0]?.data?.chunk ? cRows[0].data.chunk : '';
+          parts[idx] = cStr;
+        }));
+        if (typeof onProgress === 'function') onProgress(Math.min(total, start + batchSize), total);
+      }
+      if (parts.some(p => !p)) return null;
+      return { ...meta, dataUrl: parts.join('') };
     }
     return null;
   }
 
   async function deleteSchoolMaterialFile(schoolCode, materialId) {
     if (!schoolCode || !materialId || !isConfigured()) return false;
-    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
-    await request(`siadmin_config?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const baseId = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    await request(`siadmin_config?id=like.${encodeURIComponent(baseId + '*')}`, { method: 'DELETE' });
     return true;
   }
 
@@ -597,6 +674,7 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     fetchSchoolHomeroomData,
     saveSchoolHomeroomData,
     saveSchoolMaterialFile,
+    hasSchoolMaterialFile,
     fetchSchoolMaterialFile,
     deleteSchoolMaterialFile
   };

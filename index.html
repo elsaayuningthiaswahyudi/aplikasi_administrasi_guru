@@ -121,6 +121,9 @@
           </button>
         </div>
 
+        <!-- Menu Administrasi Tambahan yang Diatur oleh Admin Sekolah (Otomatis Muncul di Portal Guru Sekolah) -->
+        <div id="sidebar-school-custom-admin-group" class="hidden"></div>
+
         <div class="nav-group-label">Integrasi &amp; Data</div>
         <button class="nav-item" data-view="excel" onclick="navigateTo('excel')">
           <span class="nav-icon" data-icon="sheet"></span>
@@ -170,8 +173,8 @@
           <span id="badge-sadmin-students" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-view="sadmin-schedule" onclick="navigateTo('sadmin-schedule')">
-          <span class="nav-icon" data-icon="calendar"></span>
-          <span>Jadwal Mengajar Guru</span>
+          <span class="nav-icon" data-icon="bookOpen"></span>
+          <span>Administrasi Guru</span>
           <span id="badge-sadmin-schedule" class="nav-badge">0</span>
         </button>
         <button class="nav-item" data-view="sadmin-reports" onclick="navigateTo('sadmin-reports')">
@@ -284,8 +287,8 @@
   <script src="vendor/xlsx.full.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="js/cloud-sync.js?v=20261227e"></script>
-  <script src="js/storage.js?v=20261226u"></script>
+  <script src="js/cloud-sync.js?v=20261227i"></script>
+  <script src="js/storage.js?v=20261227i"></script>
   <script src="js/ui-core.js?v=20261227b"></script>
   <script src="js/excel.js"></script>
   <script src="js/views-dashboard.js"></script>
@@ -299,8 +302,8 @@
   <script src="js/views-grades.js?v=20261226v"></script>
   <script src="js/views-reports-notes.js?v=20261227b"></script>
   <script src="js/views-excel.js"></script>
-  <script src="js/views-school.js?v=20261227h"></script>
+  <script src="js/views-school.js?v=20261227i"></script>
   <script src="js/portal.js?v=20261227a"></script>
-  <script src="js/app.js?v=20261227c"></script>
+  <script src="js/app.js?v=20261227i"></script>
 </body>
 </html>

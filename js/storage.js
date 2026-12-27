@@ -157,7 +157,8 @@ function createEmptyState() {
       'Media / Presentasi',
       'Lainnya'
     ],
-    teachingMaterials: [] // [{ id, title, category, subject, className, semester, academicYear, status, summary, linkUrl, fileName, fileSize, fileType, createdAt, updatedAt }]
+    teachingMaterials: [], // [{ id, title, category, subject, className, semester, academicYear, status, summary, linkUrl, fileName, fileSize, fileType, createdAt, updatedAt }]
+    customAdminSubmissions: [] // [{ id, adminItemId, title, date, className, subject, notes, linkUrl, fileName, fileSize, fileType, createdAt, updatedAt }]
   };
 }
 
@@ -387,7 +388,8 @@ function createDemoState() {
         createdAt: y1,
         updatedAt: today
       }
-    ]
+    ],
+    customAdminSubmissions: []
   };
 }
 

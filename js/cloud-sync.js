@@ -340,6 +340,8 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
         schoolCode: String(schoolCode).trim(),
         schoolProfile: rosterData?.schoolProfile || null,
         accounts: Array.isArray(rosterData?.accounts) ? rosterData.accounts : [],
+        customAdminItems: Array.isArray(rosterData?.customAdminItems) ? rosterData.customAdminItems : [],
+        supervisionNotesByTeacher: rosterData?.supervisionNotesByTeacher || {},
         updatedAt: now
       },
       updated_at: now
@@ -382,6 +384,7 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
         competencyTargets: snapshot?.competencyTargets || {},
         teachingMaterials: Array.isArray(snapshot?.teachingMaterials) ? snapshot.teachingMaterials : [],
         journals: Array.isArray(snapshot?.journals) ? snapshot.journals : [],
+        customAdminSubmissions: Array.isArray(snapshot?.customAdminSubmissions) ? snapshot.customAdminSubmissions : [],
         updatedAt: now
       },
       updated_at: now

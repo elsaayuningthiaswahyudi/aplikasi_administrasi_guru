@@ -17,6 +17,7 @@ const VIEW_META = {
   notes: { title: 'Ekstrakurikuler & Catatan Lain', subtitle: 'Catat ekstrakurikuler, prestasi, bimbingan konseling, dan checklist administrasi' },
   'walikelas-grades': { title: 'Nilai Semua Mapel — Anak Wali Kelas', subtitle: 'Akses, pantau, dan ubah nilai keseluruhan seluruh mata pelajaran untuk siswa kelas perwalian Anda' },
   'walikelas-reports': { title: 'Laporan Belajar Anak Wali Kelas', subtitle: 'Pratinjau & cetak Laporan Hasil Belajar 2 lembar untuk seluruh siswa kelas perwalian Anda (sinkron ke Portal Admin)' },
+  'guru-custom-admin': { title: 'Administrasi Tambahan Sekolah', subtitle: 'Isi dan unggah dokumen administrasi yang ditetapkan oleh Admin Sekolah (otomatis tersinkron)' },
   excel: { title: 'Integrasi Excel & Backup Data', subtitle: 'Export workbook Excel (.xlsx), impor siswa dari Excel, serta backup/restore data' },
   'kepsek-dashboard': { title: 'Dashboard Kepala Sekolah', subtitle: 'Ringkasan sekolah, kelengkapan administrasi guru, dan monitoring pembelajaran' },
   'kepsek-school': { title: 'Profil & Identitas Sekolah', subtitle: 'Kelola identitas resmi sekolah, kepala sekolah, tahun ajaran, dan visi misi' },
@@ -24,7 +25,7 @@ const VIEW_META = {
   'sadmin-dashboard': { title: 'Dashboard Admin Sekolah', subtitle: 'Kelola kuota lisensi paket sekolah dan seluruh akun guru serta kepala sekolah' },
   'sadmin-accounts': { title: 'Kelola Akun Guru & Kepala Sekolah', subtitle: 'Buat akun baru, aktifkan/nonaktifkan akses, dan kirim login via WhatsApp' },
   'sadmin-students': { title: 'Data Siswa Sekolah', subtitle: 'Seluruh data siswa lengkap otomatis tersinkron dari Portal Guru & dapat dikelola Admin' },
-  'sadmin-schedule': { title: 'Jadwal Mengajar Guru', subtitle: 'Pantau, tambah, ubah, dan hapus jadwal mengajar guru secara sinkron 2 arah' },
+  'sadmin-schedule': { title: 'Administrasi Guru', subtitle: 'Kelola jadwal mengajar, jurnal, perangkat ajar, dan atur administrasi yang tampil di Portal Guru' },
   'sadmin-reports': { title: 'Laporan Belajar Siswa', subtitle: 'Lihat pratinjau dan cetak laporan belajar siswa secara sinkron dari Portal Guru' },
   'sadmin-settings': { title: 'Pengaturan & Kop Surat Sekolah', subtitle: 'Atur identitas resmi sekolah yang berlaku bagi seluruh akun instansi' },
   'sadmin-backup': { title: 'Backup & Export Data Sekolah', subtitle: 'Unduh rekap seluruh guru dan laporan kelengkapan administrasi sekolah' }
@@ -73,6 +74,11 @@ function applyRoleBasedShellUI(account = activeAccount) {
     if (wkLabel) wkLabel.textContent = isWaliKelas ? (account.homeroomClass || '-') : '-';
   }
 
+  // Menu Administrasi Tambahan dari Admin Sekolah (otomatis muncul di Portal Guru sekolah)
+  if (typeof renderGuruCustomAdminSidebarGroup === 'function') {
+    renderGuruCustomAdminSidebarGroup(account);
+  }
+
   // Switcher khusus 2 Portal di Paket Sekolah (Hanya Kepsek & Admin — Portal Guru dibuka via Link Khusus di Portal Admin)
   const switcher = document.getElementById('sidebar-role-switcher');
   if (switcher) {
@@ -109,8 +115,17 @@ function navigateTo(viewName) {
   });
 
   const meta = VIEW_META[viewName];
-  document.getElementById('page-title').textContent = meta.title;
-  document.getElementById('page-subtitle').textContent = meta.subtitle;
+  let pageTitle = meta.title;
+  let pageSubtitle = meta.subtitle;
+  if (viewName === 'guru-custom-admin' && typeof getActiveGuruCustomAdminItem === 'function') {
+    const activeCustom = getActiveGuruCustomAdminItem();
+    if (activeCustom) {
+      pageTitle = activeCustom.title || meta.title;
+      pageSubtitle = activeCustom.description || 'Isi dan unggah data administrasi yang ditetapkan Admin Sekolah (otomatis tersinkron)';
+    }
+  }
+  document.getElementById('page-title').textContent = pageTitle;
+  document.getElementById('page-subtitle').textContent = pageSubtitle;
 
   toggleSidebar(false);
   renderCurrentView();
@@ -118,7 +133,7 @@ function navigateTo(viewName) {
 
   // Segarkan otomatis data terbaru dari Cloud saat Admin/Kepsek/Guru membuka menu sinkron
   if (typeof isDemoMode === 'function' && !isDemoMode()) {
-    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'kepsek-dashboard' || viewName === 'kepsek-supervision' || viewName === 'walikelas-grades' || viewName === 'walikelas-reports') &&
+    if ((viewName === 'sadmin-students' || viewName === 'sadmin-reports' || viewName === 'sadmin-schedule' || viewName === 'kepsek-dashboard' || viewName === 'kepsek-supervision' || viewName === 'walikelas-grades' || viewName === 'walikelas-reports') &&
         typeof syncAllSchoolStudentsFromCloud === 'function') {
       Promise.all([
         typeof syncSchoolRosterFromCloud === 'function' ? syncSchoolRosterFromCloud() : Promise.resolve(),
@@ -134,7 +149,7 @@ function navigateTo(viewName) {
         if (hub && currentView === viewName) renderCurrentView();
       }).catch(() => {});
     }
-    if (viewName === 'schedule' && typeof syncSchoolTeacherStudentsOnLogin === 'function' &&
+    if ((viewName === 'schedule' || viewName === 'dashboard' || viewName === 'guru-custom-admin') && typeof syncSchoolTeacherStudentsOnLogin === 'function' &&
         typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) &&
         typeof getAccountPortalRole === 'function' && getAccountPortalRole(activeAccount) === 'guru') {
       syncSchoolTeacherStudentsOnLogin(activeAccount).catch(() => {});
@@ -160,6 +175,7 @@ function renderCurrentView() {
     case 'notes': html = renderNotesView(); break;
     case 'walikelas-grades': html = renderWaliKelasGradesView(); break;
     case 'walikelas-reports': html = renderWaliKelasReportsView(); break;
+    case 'guru-custom-admin': html = renderGuruCustomAdminView(); break;
     case 'excel': html = renderExcelView(); break;
     case 'kepsek-dashboard': html = renderKepsekDashboardView(); break;
     case 'kepsek-school': html = renderKepsekSchoolProfileView(); break;
@@ -316,10 +332,15 @@ function updateSidebarSummary() {
         const rb = document.getElementById('badge-sadmin-reports');
         if (rb) rb.textContent = String(getSchoolAggregatedReports().length);
       }
-      if (typeof getSchoolAggregatedSchedules === 'function') {
+      if (typeof getSchoolAdminGuruTotalBadgeCount === 'function') {
+        const schb = document.getElementById('badge-sadmin-schedule');
+        if (schb) schb.textContent = String(getSchoolAdminGuruTotalBadgeCount());
+      } else if (typeof getSchoolAggregatedSchedules === 'function') {
         const schb = document.getElementById('badge-sadmin-schedule');
         if (schb) schb.textContent = String(getSchoolAggregatedSchedules().length);
       }
+    } else if (role === 'guru' && typeof renderGuruCustomAdminSidebarGroup === 'function') {
+      renderGuruCustomAdminSidebarGroup(activeAccount);
     }
   }
 }

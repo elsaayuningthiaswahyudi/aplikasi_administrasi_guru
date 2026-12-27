@@ -29,7 +29,15 @@ window.schoolPortalState = {
   reportStudentKey: '',
   settingsTab: 'profile', // 'profile' | 'rombel'
   waliKelasReportKey: '',
-  waliKelasGradeSearch: ''
+  waliKelasGradeSearch: '',
+  adminGuruTab: 'schedule', // 'schedule' | 'journals' | 'materials' | 'custom'
+  adminJournalSearch: '',
+  adminJournalTeacherFilter: 'ALL',
+  adminMatSearch: '',
+  adminMatTeacherFilter: 'ALL',
+  adminMatCatFilter: 'ALL',
+  adminCustomSelectedId: 'ALL',
+  guruActiveCustomAdminId: ''
 };
 
 let memoryDemoSchoolHub = null;
@@ -244,6 +252,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     if (!memoryDemoSchoolHub.teacherStudentsByTeacherId) memoryDemoSchoolHub.teacherStudentsByTeacherId = {};
     if (!memoryDemoSchoolHub.teacherSchedulesByTeacherId) memoryDemoSchoolHub.teacherSchedulesByTeacherId = {};
     if (!memoryDemoSchoolHub.homeroomData) memoryDemoSchoolHub.homeroomData = { gradeOverrides: {}, reportMeta: {} };
+    if (!Array.isArray(memoryDemoSchoolHub.customAdminItems)) memoryDemoSchoolHub.customAdminItems = [];
     return memoryDemoSchoolHub;
   }
   const key = `${SCHOOL_HUB_PREFIX}${code}`;
@@ -263,6 +272,7 @@ function loadSchoolHub(accountOrCode = activeAccount) {
         if (!parsed.homeroomData || typeof parsed.homeroomData !== 'object') {
           parsed.homeroomData = { gradeOverrides: {}, reportMeta: {} };
         }
+        if (!Array.isArray(parsed.customAdminItems)) parsed.customAdminItems = [];
         return parsed;
       }
     }
@@ -293,7 +303,8 @@ function loadSchoolHub(accountOrCode = activeAccount) {
     managedAccounts: [],
     teacherStudentsByTeacherId: {},
     teacherSchedulesByTeacherId: {},
-    homeroomData: { gradeOverrides: {}, reportMeta: {} }
+    homeroomData: { gradeOverrides: {}, reportMeta: {} },
+    customAdminItems: []
   };
   saveSchoolHub(init, isCodeStr ? code : account);
   return init;
@@ -339,7 +350,9 @@ async function pushSchoolRosterToCloud(schoolCode, hub = null) {
     await window.SiAdminCloud.saveSchoolRoster(code, {
       schoolCode: code,
       schoolProfile: h.schoolProfile || null,
-      accounts: Array.isArray(h.managedAccounts) ? h.managedAccounts : []
+      accounts: Array.isArray(h.managedAccounts) ? h.managedAccounts : [],
+      customAdminItems: Array.isArray(h.customAdminItems) ? h.customAdminItems : [],
+      supervisionNotesByTeacher: h.supervisionNotesByTeacher || {}
     });
     return true;
   } catch (err) {
@@ -369,7 +382,16 @@ async function syncSchoolRosterFromCloud(schoolCode) {
         billingIncludedInSchool: true
       }));
     }
+    if (Array.isArray(roster.customAdminItems)) {
+      hub.customAdminItems = roster.customAdminItems;
+    }
+    if (roster.supervisionNotesByTeacher && typeof roster.supervisionNotesByTeacher === 'object') {
+      hub.supervisionNotesByTeacher = { ...(hub.supervisionNotesByTeacher || {}), ...roster.supervisionNotesByTeacher };
+    }
     saveSchoolHub(hub, code);
+    if (typeof renderGuruCustomAdminSidebarGroup === 'function' && activeAccount && getAccountPortalRole(activeAccount) === 'guru') {
+      renderGuruCustomAdminSidebarGroup(activeAccount);
+    }
     return hub;
   } catch (err) {
     console.warn('Gagal memuat roster guru sekolah dari Cloud:', err);
@@ -602,6 +624,23 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
   const journalsList = (Array.isArray(appState.journals) ? appState.journals : [])
     .map(sanitizeJournalForSchoolSync)
     .filter(Boolean);
+  const customSubList = (Array.isArray(appState.customAdminSubmissions) ? appState.customAdminSubmissions : [])
+    .filter(x => x && typeof x === 'object')
+    .map(x => ({
+      id: x.id || '',
+      adminItemId: x.adminItemId || '',
+      title: x.title || '',
+      date: x.date || '',
+      className: x.className || '',
+      subject: x.subject || '',
+      notes: x.notes || '',
+      linkUrl: x.linkUrl || '',
+      fileName: x.fileName || '',
+      fileSize: Number(x.fileSize) || 0,
+      fileType: x.fileType || '',
+      createdAt: x.createdAt || '',
+      updatedAt: x.updatedAt || ''
+    }));
   const reportsByStudentId = buildTeacherStudentReportSnapshotsFromState(appState);
 
   const p = appState.profile || {};
@@ -630,6 +669,7 @@ function syncCurrentTeacherStudentsToSchoolHub(pushCloudNow = false) {
     competencyTargets: appState.competencyTargets || {},
     teachingMaterials: materialsList,
     journals: journalsList,
+    customAdminSubmissions: customSubList,
     updatedAt: nowIso
   };
 
@@ -901,8 +941,12 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
 
   const localMaterials = Array.isArray(appState.teachingMaterials) ? appState.teachingMaterials : [];
   const localJournals = Array.isArray(appState.journals) ? appState.journals : [];
-  if (localStudents.length > 0 || localSchedule.length > 0 || localMaterials.length > 0 || localJournals.length > 0) {
+  const localCustomSubs = Array.isArray(appState.customAdminSubmissions) ? appState.customAdminSubmissions : [];
+  if (localStudents.length > 0 || localSchedule.length > 0 || localMaterials.length > 0 || localJournals.length > 0 || localCustomSubs.length > 0) {
     syncCurrentTeacherStudentsToSchoolHub(true);
+  }
+  if (typeof renderGuruCustomAdminSidebarGroup === 'function') {
+    renderGuruCustomAdminSidebarGroup(activeAccount);
   }
   if (localMaterials.length > 0 && typeof syncExistingSchoolMaterialFilesToCloud === 'function') {
     syncExistingSchoolMaterialFilesToCloud().catch(() => {});
@@ -1033,6 +1077,12 @@ function getSchoolTeachersDirectory(account = activeAccount) {
     const materials = cloudMaterials.length > 0 && (localMaterials.length === 0 || syncedSnap?.updatedAt)
       ? cloudMaterials
       : localMaterials;
+
+    const localCustomSubs = Array.isArray(st?.customAdminSubmissions) ? st.customAdminSubmissions : [];
+    const cloudCustomSubs = Array.isArray(syncedSnap?.customAdminSubmissions) ? syncedSnap.customAdminSubmissions : [];
+    const customAdminSubmissions = cloudCustomSubs.length > 0 && (localCustomSubs.length === 0 || syncedSnap?.updatedAt)
+      ? cloudCustomSubs
+      : localCustomSubs;
     const attTodayMap = st?.attendance?.[today] || {};
     const attVals = Object.values(attTodayMap);
     const hadir = attVals.filter(r => r.status === 'H' || r.status === 'T').length;
@@ -1108,6 +1158,7 @@ function getSchoolTeachersDirectory(account = activeAccount) {
       teachingMaterials: materials,
       schedule,
       journals,
+      customAdminSubmissions,
       gradeSummary,
       supervisionNotes: hub.supervisionNotesByTeacher?.[acc.id] || []
     };
@@ -4036,14 +4087,89 @@ async function persistSchoolAdminTeacherSchedule(schoolCode, hub, teacherId, sch
 
 async function refreshSchoolAdminSchedulesFromCloud() {
   const code = getSchoolCodeForAccount();
-  showToast('Menyegarkan jadwal mengajar terbaru dari seluruh Portal Guru...', 'info');
-  await syncAllSchoolSchedulesFromCloud(code);
+  showToast('Menyegarkan data administrasi guru terbaru dari seluruh Portal Guru...', 'info');
+  await Promise.all([
+    syncSchoolRosterFromCloud(code),
+    syncAllSchoolStudentsFromCloud(code),
+    syncAllSchoolSchedulesFromCloud(code)
+  ]);
   renderCurrentView();
-  showToast('Jadwal mengajar guru berhasil disegarkan!', 'success');
+  showToast('Data Administrasi Guru berhasil disegarkan!', 'success');
+}
+
+function getSchoolAdminGuruTotalBadgeCount() {
+  const allSlots = getSchoolAggregatedSchedules();
+  const dir = getSchoolTeachersDirectory();
+  const totalMaterials = dir.reduce((s, t) => s + (t.teachingMaterials || []).length, 0);
+  const totalJournals = dir.reduce((s, t) => s + (t.journals || []).length, 0);
+  const hub = loadSchoolHub();
+  const customCount = (hub.customAdminItems || []).filter(i => i && i.active !== false).length;
+  return allSlots.length + totalMaterials + totalJournals + customCount;
 }
 
 function renderSchoolAdminScheduleView() {
+  const tab = window.schoolPortalState.adminGuruTab || 'schedule';
   const allSlots = getSchoolAggregatedSchedules();
+  const dir = getSchoolTeachersDirectory();
+  const hub = loadSchoolHub();
+  const customItems = Array.isArray(hub.customAdminItems) ? hub.customAdminItems : [];
+  const allJournals = [];
+  const allMaterials = [];
+  const allCustomSubs = [];
+
+  dir.forEach(t => {
+    (t.journals || []).forEach(j => allJournals.push({ ...j, _teacherId: t.id, _teacherName: t.teacherName, _teacherSubject: t.mainSubject }));
+    (t.teachingMaterials || []).forEach(m => allMaterials.push({ ...m, _teacherId: t.id, _teacherName: t.teacherName, _teacherSubject: t.mainSubject }));
+    (t.customAdminSubmissions || []).forEach(c => allCustomSubs.push({ ...c, _teacherId: t.id, _teacherName: t.teacherName, _teacherSubject: t.mainSubject }));
+  });
+  allJournals.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  allMaterials.sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+  allCustomSubs.sort((a, b) => String(b.updatedAt || b.date || '').localeCompare(String(a.updatedAt || a.date || '')));
+
+  let tabBody = '';
+  if (tab === 'journals') {
+    tabBody = renderSchoolAdminJournalsTab(allJournals, dir);
+  } else if (tab === 'materials') {
+    tabBody = renderSchoolAdminMaterialsTab(allMaterials, dir);
+  } else if (tab === 'custom') {
+    tabBody = renderSchoolAdminCustomItemsTab(customItems, allCustomSubs, dir);
+  } else {
+    tabBody = renderSchoolAdminScheduleTabBody(allSlots);
+  }
+
+  return `
+    <div class="stack">
+      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Pusat Administrasi Guru (Sinkron 2 Arah):</strong> Pantau <strong>Jadwal Mengajar</strong>, <strong>Jurnal Mengajar</strong>, <strong>Perangkat Ajar</strong>, dan tambahkan <strong>jenis administrasi kustom</strong> yang otomatis tampil di Portal Guru untuk diisi oleh guru.
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-xs" onclick="window.schoolPortalState.adminGuruTab='custom'; openSchoolCustomAdminItemModal();">${icon('plus')} Tambah Administrasi Portal Guru</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminSchedulesFromCloud()">↻ Segarkan Semua</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body" style="padding:12px 16px;">
+          <div class="tabs">
+            ${[
+              ['schedule', `Jadwal Mengajar (${allSlots.length})`],
+              ['journals', `Jurnal Mengajar (${allJournals.length})`],
+              ['materials', `Perangkat Ajar (${allMaterials.length})`],
+              ['custom', `Administrasi Portal Guru (${customItems.length})`]
+            ].map(([key, label]) => `
+              <button type="button" class="tab-btn ${tab === key ? 'active' : ''}" onclick="window.schoolPortalState.adminGuruTab='${key}'; renderCurrentView();">${label}</button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      ${tabBody}
+    </div>
+  `;
+}
+
+function renderSchoolAdminScheduleTabBody(allSlots) {
   const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
   const q = (window.schoolPortalState.scheduleSearch || '').toLowerCase().trim();
   const tFilter = window.schoolPortalState.scheduleTeacherFilter || 'ALL';
@@ -4066,13 +4192,6 @@ function renderSchoolAdminScheduleView() {
 
   return `
     <div class="stack">
-      <div class="alert alert-success" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <div>
-          <strong>Sinkronisasi 2 Arah Portal Guru ↔ Portal Admin:</strong> Jadwal yang diisi guru di Portal Guru otomatis tampil di sini, dan jadwal yang ditambah/diubah/dihapus oleh Admin Sekolah otomatis masuk ke Portal Guru guru bersangkutan.
-        </div>
-        <button type="button" class="btn btn-outline btn-xs" onclick="refreshSchoolAdminSchedulesFromCloud()">↻ Segarkan Jadwal</button>
-      </div>
-
       <div class="grid-4">
         <div class="stat-card">
           <div>
@@ -6153,4 +6272,960 @@ function printWaliKelasBatchReports() {
     .map((entry, idx) => buildSchoolAdminStudentReportHtml(entry, idx < entries.length - 1))
     .join('');
   printDocumentHtml(combinedHtml);
+}
+
+/* ============================================================================
+   PORTAL ADMIN: TAB JURNAL MENGAJAR, PERANGKAT AJAR, & ATUR ADMINISTRASI PORTAL GURU
+   ============================================================================ */
+function renderSchoolAdminJournalsTab(allJournals, dir) {
+  const q = (window.schoolPortalState.adminJournalSearch || '').toLowerCase().trim();
+  const tFilter = window.schoolPortalState.adminJournalTeacherFilter || 'ALL';
+  const filtered = allJournals.filter(j => {
+    if (tFilter !== 'ALL' && j._teacherId !== tFilter) return false;
+    if (q) {
+      const hay = `${j._teacherName} ${j.className} ${j.subject} ${j.topic} ${j.activity} ${j.notes}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Jurnal Mengajar Harian Seluruh Guru</h3>
+          <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allJournals.length} jurnal yang otomatis tersinkron dari Portal Guru</p>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="downloadSchoolAdminAllJournalsWord()">${icon('fileText')} Unduh Word</button>
+          <button type="button" class="btn btn-excel btn-xs" onclick="exportSchoolAdminAllJournalsExcel()">${icon('sheet')} Unduh Excel</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="printSchoolAdminAllJournals()">${icon('printer')} Cetak / PDF</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="toolbar">
+          <div class="toolbar-group" style="flex:1;min-width:220px;">
+            <input type="text" class="input input-sm" style="max-width:270px;" placeholder="Cari guru, materi, kelas, mapel..." value="${escapeHtml(window.schoolPortalState.adminJournalSearch || '')}" oninput="window.schoolPortalState.adminJournalSearch=this.value; renderCurrentView();" />
+            <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.adminJournalTeacherFilter=this.value; renderCurrentView();">
+              <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${dir.length})</option>
+              ${dir.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.teacherName)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Tanggal</th><th>Guru</th><th>Kelas / Mapel</th><th>Materi Pokok</th><th>Kegiatan &amp; Catatan</th><th class="text-right">Aksi</th></tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0 ? '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Belum ada jurnal mengajar yang diinput guru.</td></tr>' : filtered.map(j => `
+                <tr>
+                  <td style="white-space:nowrap;">${formatShortDateID(j.date)}</td>
+                  <td class="font-bold">${escapeHtml(j._teacherName)}</td>
+                  <td><span class="badge badge-teal">${escapeHtml(j.className || '-')}</span> ${escapeHtml(j.subject || '-')}</td>
+                  <td class="font-bold">${escapeHtml(j.topic || '-')}</td>
+                  <td>
+                    <div>${escapeHtml(j.activity || '-')}</div>
+                    ${j.notes ? `<div class="text-muted" style="font-size:11.5px;margin-top:2px;">Catatan: ${escapeHtml(j.notes)}</div>` : ''}
+                  </td>
+                  <td class="text-right" style="white-space:nowrap;">
+                    <button type="button" class="btn btn-outline btn-xs" onclick="openKepsekJournalDetailModal('${escapeHtml(j._teacherId)}', '${escapeHtml(j.id)}')">${icon('fileText')} Buka</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getFilteredSchoolAdminJournals() {
+  const dir = getSchoolTeachersDirectory();
+  const q = (window.schoolPortalState.adminJournalSearch || '').toLowerCase().trim();
+  const tFilter = window.schoolPortalState.adminJournalTeacherFilter || 'ALL';
+  const rows = [];
+  dir.forEach(t => {
+    if (tFilter !== 'ALL' && t.id !== tFilter) return;
+    (t.journals || []).forEach(j => {
+      if (q && !`${t.teacherName} ${j.className} ${j.subject} ${j.topic} ${j.activity} ${j.notes}`.toLowerCase().includes(q)) return;
+      rows.push({ ...j, _teacherName: t.teacherName });
+    });
+  });
+  return rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+
+function downloadSchoolAdminAllJournalsWord() {
+  const list = getFilteredSchoolAdminJournals();
+  if (list.length === 0) { showToast('Belum ada jurnal mengajar untuk diunduh.', 'error'); return; }
+  const sp = loadSchoolHub().schoolProfile || {};
+  const rows = list.map((j, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td>${formatShortDateID(j.date)}</td>
+      <td><strong>${escapeHtml(j._teacherName)}</strong></td>
+      <td class="text-center">${escapeHtml(j.className || '-')}</td>
+      <td>${escapeHtml(j.subject || '-')}</td>
+      <td><strong>${escapeHtml(j.topic || '-')}</strong></td>
+      <td>${escapeHtml(j.activity || '-')}${j.notes ? `<br/><em>${escapeHtml(j.notes)}</em>` : ''}</td>
+    </tr>
+  `).join('');
+  downloadReportHtmlAsWord(`
+    <div class="kop-word">
+      <div style="font-size:13pt;font-weight:bold;">${escapeHtml((sp.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</div>
+      <div style="font-size:9.5pt;">${escapeHtml(sp.schoolAddress || '')}</div>
+    </div>
+    <div style="text-align:center;font-size:12pt;font-weight:bold;margin:8px 0 12px;">REKAP JURNAL MENGAJAR HARIAN GURU</div>
+    <table class="km-table">
+      <thead><tr><th>No</th><th>Tanggal</th><th>Guru</th><th>Kelas</th><th>Mapel</th><th>Materi Pokok</th><th>Kegiatan &amp; Catatan</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `, `Rekap_Jurnal_Mengajar_${getTodayISO()}.doc`);
+}
+
+function exportSchoolAdminAllJournalsExcel() {
+  if (typeof XLSX === 'undefined') { showToast('Library Excel belum siap.', 'error'); return; }
+  const list = getFilteredSchoolAdminJournals();
+  if (list.length === 0) { showToast('Belum ada jurnal mengajar untuk diunduh.', 'error'); return; }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(list.map((j, i) => ({
+    No: i + 1, Tanggal: j.date || '-', Guru: j._teacherName || '-', Kelas: j.className || '-',
+    'Mata Pelajaran': j.subject || '-', 'Materi Pokok': j.topic || '-', Kegiatan: j.activity || '-', Catatan: j.notes || '-'
+  })));
+  XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Mengajar');
+  XLSX.writeFile(wb, `Rekap_Jurnal_Mengajar_${getTodayISO()}.xlsx`);
+  showToast('Rekap jurnal mengajar berhasil diunduh ke Excel!', 'success');
+}
+
+function printSchoolAdminAllJournals() {
+  const list = getFilteredSchoolAdminJournals();
+  if (list.length === 0) { showToast('Belum ada jurnal mengajar untuk dicetak.', 'error'); return; }
+  const sp = loadSchoolHub().schoolProfile || {};
+  const rows = list.map((j, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td>${formatShortDateID(j.date)}</td>
+      <td><strong>${escapeHtml(j._teacherName)}</strong></td>
+      <td class="text-center">${escapeHtml(j.className || '-')}</td>
+      <td>${escapeHtml(j.subject || '-')}</td>
+      <td><strong>${escapeHtml(j.topic || '-')}</strong></td>
+      <td>${escapeHtml(j.activity || '-')}${j.notes ? `<br/><span style="font-size:10.5px;color:#475569;">${escapeHtml(j.notes)}</span>` : ''}</td>
+    </tr>
+  `).join('');
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}</div>
+      </div>
+      <div class="report-title">REKAP JURNAL MENGAJAR HARIAN GURU</div>
+      <table class="report-table">
+        <thead><tr><th>No</th><th>Tanggal</th><th>Guru</th><th>Kelas</th><th>Mapel</th><th>Materi Pokok</th><th>Kegiatan &amp; Catatan</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `);
+}
+
+function renderSchoolAdminMaterialsTab(allMaterials, dir) {
+  const q = (window.schoolPortalState.adminMatSearch || '').toLowerCase().trim();
+  const tFilter = window.schoolPortalState.adminMatTeacherFilter || 'ALL';
+  const cFilter = window.schoolPortalState.adminMatCatFilter || 'ALL';
+  const categories = Array.from(new Set(allMaterials.map(m => m.category).filter(Boolean))).sort();
+
+  const filtered = allMaterials.filter(m => {
+    if (tFilter !== 'ALL' && m._teacherId !== tFilter) return false;
+    if (cFilter !== 'ALL' && m.category !== cFilter) return false;
+    if (q) {
+      const hay = `${m._teacherName} ${m.title} ${m.category} ${m.subject} ${m.className} ${m.fileName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Perangkat Ajar Seluruh Guru</h3>
+          <p class="card-subtitle">Menampilkan ${filtered.length} dari ${allMaterials.length} dokumen Modul Ajar, RPP, LKPD, &amp; bahan ajar yang tersinkron dari Portal Guru</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="toolbar">
+          <div class="toolbar-group" style="flex:1;min-width:220px;">
+            <input type="text" class="input input-sm" style="max-width:260px;" placeholder="Cari judul, guru, mapel, file..." value="${escapeHtml(window.schoolPortalState.adminMatSearch || '')}" oninput="window.schoolPortalState.adminMatSearch=this.value; renderCurrentView();" />
+            <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.adminMatTeacherFilter=this.value; renderCurrentView();">
+              <option value="ALL" ${tFilter === 'ALL' ? 'selected' : ''}>Semua Guru (${dir.length})</option>
+              ${dir.map(t => `<option value="${escapeHtml(t.id)}" ${tFilter === t.id ? 'selected' : ''}>${escapeHtml(t.teacherName)}</option>`).join('')}
+            </select>
+            <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.adminMatCatFilter=this.value; renderCurrentView();">
+              <option value="ALL" ${cFilter === 'ALL' ? 'selected' : ''}>Semua Kategori</option>
+              ${categories.map(c => `<option value="${escapeHtml(c)}" ${cFilter === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${filtered.length === 0 ? '<div class="empty-state"><h4>Belum ada perangkat ajar</h4><p>Perangkat ajar yang disimpan guru di Portal Guru otomatis muncul di sini dan dapat dibuka/diunduh langsung.</p></div>' : `
+          <div class="materials-grid">
+            ${filtered.map(m => `
+              <div class="material-card">
+                <div class="material-card-top">
+                  <span class="badge badge-teal">${escapeHtml(m.category || 'Perangkat Ajar')}</span>
+                  <span class="badge badge-indigo">Guru: ${escapeHtml(m._teacherName)}</span>
+                </div>
+                <h4 class="material-card-title">${escapeHtml(m.title)}</h4>
+                <div class="material-card-meta">${escapeHtml(m.subject || '-')} • Kelas ${escapeHtml(m.className || '-')}${m.updatedAt ? ` • ${formatShortDateID(String(m.updatedAt).slice(0, 10))}` : ''}</div>
+                ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary.replace(/[#*|>`]/g, '').slice(0, 200))}</p>` : ''}
+                <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-xs" onclick="openKepsekMaterialDetailModal('${escapeHtml(m._teacherId)}', '${escapeHtml(m.id)}')">${icon('fileText')} Buka Dokumen</button>
+                  ${m.fileName ? `<button type="button" class="btn btn-outline btn-xs" onclick="downloadKepsekMaterialFile('${escapeHtml(m._teacherId)}', '${escapeHtml(m.id)}')">${icon('download')} Unduh File</button>` : ''}
+                  ${m.linkUrl ? `<a href="${escapeHtml(/^https?:\/\//i.test(m.linkUrl) ? m.linkUrl : 'https://' + m.linkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Buka Tautan ↗</a>` : ''}
+                </div>
+                ${m.fileName ? `<div class="text-muted" style="font-size:11px;margin-top:5px;">📎 ${escapeHtml(m.fileName)}${m.fileSize && typeof formatFileSize === 'function' ? ` (${formatFileSize(m.fileSize)})` : ''}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+const CUSTOM_ADMIN_QUICK_TEMPLATES = [
+  { title: 'Program Tahunan (Prota)', category: 'Perencanaan', description: 'Unggah atau isi Program Tahunan mata pelajaran yang diampu untuk tahun ajaran berjalan.' },
+  { title: 'Program Semester (Promes)', category: 'Perencanaan', description: 'Unggah atau isi Program Semester (Promes) sesuai alokasi minggu efektif.' },
+  { title: 'Analisis Hasil Ulangan', category: 'Evaluasi', description: 'Laporkan hasil analisis ketuntasan ulangan harian / sumatif dan rencana tindak lanjut.' },
+  { title: 'Program Remedial & Pengayaan', category: 'Pembinaan', description: 'Catat pelaksanaan bimbingan remedial bagi siswa belum tuntas dan pengayaan bagi siswa tuntas.' },
+  { title: 'Laporan Piket Guru', category: 'Laporan Harian', description: 'Isi rekap kehadiran guru/siswa, kejadian penting, dan catatan piket harian.' },
+  { title: 'Laporan Kunjungan Rumah (Home Visit)', category: 'Pembinaan', description: 'Dokumentasikan hasil kunjungan rumah / koordinasi bersama orang tua siswa.' },
+  { title: 'Daftar Inventaris Kelas', category: 'Sarpras', description: 'Catat kondisi sarana prasarana dan inventaris ruang kelas/laboratorium.' }
+];
+
+function renderSchoolAdminCustomItemsTab(customItems, allCustomSubs, dir) {
+  const selectedId = window.schoolPortalState.adminCustomSelectedId || 'ALL';
+  const filteredSubs = selectedId === 'ALL'
+    ? allCustomSubs
+    : allCustomSubs.filter(s => s.adminItemId === selectedId);
+  const itemById = new Map(customItems.map(i => [i.id, i]));
+
+  return `
+    <div class="stack" style="gap:16px;">
+      <!-- Daftar Jenis Administrasi yang Diatur Admin untuk Portal Guru -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Jenis Administrasi yang Muncul di Portal Guru</h3>
+            <p class="card-subtitle">Tambahkan administrasi apa saja sesuai kebutuhan sekolah — otomatis tampil di menu samping Portal Guru untuk diisi oleh guru</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openSchoolCustomAdminItemModal()">${icon('plus')} Tambah Administrasi Baru</button>
+        </div>
+        <div class="card-body">
+          <div style="margin-bottom:14px;">
+            <div class="text-muted" style="font-size:12px;margin-bottom:6px;">Tambah cepat contoh administrasi sekolah:</div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              ${CUSTOM_ADMIN_QUICK_TEMPLATES.map((tpl, idx) => `
+                <button type="button" class="quick-fill-chip" onclick="quickAddSchoolCustomAdminTemplate(${idx})">+ ${escapeHtml(tpl.title)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${customItems.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada administrasi tambahan untuk Portal Guru</h4>
+              <p>Klik <strong>Tambah Administrasi Baru</strong> atau pilih contoh cepat di atas. Setiap item aktif otomatis muncul di Portal Guru agar dapat diisi/diunggah oleh guru.</p>
+            </div>
+          ` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama Administrasi &amp; Petunjuk</th>
+                    <th>Kolom Isian Guru</th>
+                    <th>Target &amp; Tenggat</th>
+                    <th class="text-center">Isian Guru</th>
+                    <th>Status di Portal Guru</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${customItems.map(item => {
+                    const subCount = allCustomSubs.filter(s => s.adminItemId === item.id).length;
+                    const fields = item.fields || {};
+                    const activeFields = [
+                      fields.date !== false ? 'Tanggal' : '',
+                      fields.className !== false ? 'Kelas' : '',
+                      fields.subject !== false ? 'Mapel' : '',
+                      fields.notes !== false ? 'Uraian' : '',
+                      fields.file !== false ? 'Upload File' : '',
+                      fields.link !== false ? 'Link Drive' : ''
+                    ].filter(Boolean);
+                    const targetLabel = item.targetTeacherId && item.targetTeacherId !== 'ALL'
+                      ? (dir.find(t => t.id === item.targetTeacherId)?.teacherName || 'Guru Tertentu')
+                      : 'Semua Guru';
+                    return `
+                      <tr>
+                        <td>
+                          <div class="font-bold">${escapeHtml(item.title)}</div>
+                          <div style="margin-top:2px;"><span class="badge badge-teal" style="font-size:10.5px;">${escapeHtml(item.category || 'Administrasi Sekolah')}</span></div>
+                          ${item.description ? `<div class="text-muted" style="font-size:11.5px;margin-top:3px;">${escapeHtml(item.description)}</div>` : ''}
+                        </td>
+                        <td style="font-size:12px;">${activeFields.join(', ') || 'Judul & Uraian'}</td>
+                        <td style="font-size:12px;">
+                          <div><strong>${escapeHtml(targetLabel)}</strong></div>
+                          ${item.deadline ? `<div class="text-muted">Batas: ${formatShortDateID(item.deadline)}</div>` : ''}
+                        </td>
+                        <td class="text-center">
+                          <button type="button" class="btn btn-outline btn-xs" onclick="window.schoolPortalState.adminCustomSelectedId='${escapeHtml(item.id)}'; renderCurrentView();">${subCount} isian</button>
+                        </td>
+                        <td>
+                          <span class="badge ${item.active !== false ? 'badge-success' : 'badge-neutral'}">${item.active !== false ? 'Aktif di Portal Guru' : 'Disembunyikan'}</span>
+                        </td>
+                        <td class="text-right" style="white-space:nowrap;">
+                          <div class="row" style="justify-content:flex-end;gap:5px;">
+                            <button type="button" class="btn btn-outline btn-xs" onclick="toggleSchoolCustomAdminItemStatus('${escapeHtml(item.id)}')">${item.active !== false ? 'Sembunyikan' : 'Tampilkan'}</button>
+                            <button type="button" class="btn btn-outline btn-xs" onclick="openSchoolCustomAdminItemModal('${escapeHtml(item.id)}')" title="Edit">${icon('edit')}</button>
+                            <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteSchoolCustomAdminItem('${escapeHtml(item.id)}')" title="Hapus">${icon('trash')}</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+
+      <!-- Rekap Hasil Isian Guru atas Administrasi Tambahan -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Rekap Isian Guru — Administrasi Portal Guru</h3>
+            <p class="card-subtitle">Menampilkan ${filteredSubs.length} isian yang telah dikirim guru dari Portal Guru</p>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <select class="select select-sm" style="width:auto;" onchange="window.schoolPortalState.adminCustomSelectedId=this.value; renderCurrentView();">
+              <option value="ALL" ${selectedId === 'ALL' ? 'selected' : ''}>Semua Jenis Administrasi (${allCustomSubs.length})</option>
+              ${customItems.map(i => `<option value="${escapeHtml(i.id)}" ${selectedId === i.id ? 'selected' : ''}>${escapeHtml(i.title)}</option>`).join('')}
+            </select>
+            ${filteredSubs.length > 0 ? `<button type="button" class="btn btn-excel btn-xs" onclick="exportSchoolCustomAdminSubsExcel()">${icon('sheet')} Export Excel</button>` : ''}
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Tanggal</th><th>Jenis Administrasi</th><th>Guru Pengisi</th><th>Judul / Kelas / Mapel</th><th>Uraian &amp; Lampiran</th><th class="text-right">Aksi</th></tr>
+              </thead>
+              <tbody>
+                ${filteredSubs.length === 0 ? '<tr><td colspan="6" class="text-center text-muted" style="padding:22px;">Belum ada isian guru untuk administrasi ini.</td></tr>' : filteredSubs.map(sub => {
+                  const item = itemById.get(sub.adminItemId);
+                  const safeLink = sub.linkUrl ? (/^https?:\/\//i.test(sub.linkUrl) ? sub.linkUrl : `https://${sub.linkUrl}`) : '';
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;">${formatShortDateID(sub.date || sub.updatedAt || getTodayISO())}</td>
+                      <td><span class="badge badge-teal">${escapeHtml(item?.title || 'Administrasi')}</span></td>
+                      <td class="font-bold">${escapeHtml(sub._teacherName || '-')}</td>
+                      <td>
+                        <div class="font-bold">${escapeHtml(sub.title || '-')}</div>
+                        <div class="text-muted" style="font-size:11.5px;">${[sub.className ? `Kelas ${sub.className}` : '', sub.subject || ''].filter(Boolean).join(' • ') || '-'}</div>
+                      </td>
+                      <td>
+                        ${sub.notes ? `<div style="font-size:12.5px;white-space:pre-wrap;">${escapeHtml(sub.notes.slice(0, 180))}${sub.notes.length > 180 ? '...' : ''}</div>` : ''}
+                        ${sub.fileName ? `<div style="font-size:11.5px;color:var(--primary);margin-top:3px;">📎 ${escapeHtml(sub.fileName)}${sub.fileSize && typeof formatFileSize === 'function' ? ` (${formatFileSize(sub.fileSize)})` : ''}</div>` : ''}
+                      </td>
+                      <td class="text-right" style="white-space:nowrap;">
+                        <div class="row" style="justify-content:flex-end;gap:5px;">
+                          <button type="button" class="btn btn-outline btn-xs" onclick="openCustomSubmissionDetailModal('${escapeHtml(sub._teacherId)}', '${escapeHtml(sub.id)}')">${icon('fileText')} Buka</button>
+                          ${sub.fileName ? `<button type="button" class="btn btn-primary btn-xs" onclick="downloadCustomSubmissionFile('${escapeHtml(sub.id)}')">${icon('download')} Unduh</button>` : ''}
+                          ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Link ↗</a>` : ''}
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function quickAddSchoolCustomAdminTemplate(idx) {
+  const tpl = CUSTOM_ADMIN_QUICK_TEMPLATES[idx];
+  if (!tpl) return;
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.customAdminItems = Array.isArray(hub.customAdminItems) ? hub.customAdminItems : [];
+  if (hub.customAdminItems.some(i => String(i.title || '').trim().toLowerCase() === tpl.title.toLowerCase())) {
+    showToast(`"${tpl.title}" sudah ada di daftar administrasi Portal Guru.`, 'info');
+    return;
+  }
+  hub.customAdminItems.unshift({
+    id: generateId('cadm'),
+    title: tpl.title,
+    category: tpl.category,
+    description: tpl.description,
+    targetTeacherId: 'ALL',
+    deadline: '',
+    active: true,
+    fields: { date: true, className: true, subject: true, notes: true, file: true, link: true },
+    createdAt: new Date().toISOString()
+  });
+  saveSchoolHub(hub, code);
+  await pushSchoolRosterToCloud(code, hub);
+  showToast(`"${tpl.title}" ditambahkan & otomatis muncul di Portal Guru!`, 'success');
+  renderCurrentView();
+}
+
+function openSchoolCustomAdminItemModal(editId = '') {
+  const hub = loadSchoolHub();
+  const existing = editId ? (hub.customAdminItems || []).find(i => i.id === editId) : null;
+  const teachers = getSchoolManagedAccounts().filter(a => getAccountPortalRole(a) === 'guru');
+  const f = existing?.fields || { date: true, className: true, subject: true, notes: true, file: true, link: true };
+
+  openModal({
+    title: existing ? `Edit Administrasi — ${existing.title}` : 'Tambah Jenis Administrasi untuk Portal Guru',
+    wide: true,
+    bodyHtml: `
+      <form id="school-custom-admin-form" class="form-grid" onsubmit="saveSchoolCustomAdminItemModal(event, '${escapeHtml(editId)}')">
+        <div class="form-group full">
+          <label class="form-label" for="cadm-title">Nama Administrasi (Akan Muncul sebagai Menu di Portal Guru) *</label>
+          <input id="cadm-title" class="input" required value="${escapeHtml(existing?.title || '')}" placeholder="Contoh: Laporan Piket Guru, Program Remedial, Analisis Hasil Ulangan, Prota/Promes..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cadm-category">Kategori / Kelompok</label>
+          <input id="cadm-category" class="input" value="${escapeHtml(existing?.category || 'Administrasi Sekolah')}" placeholder="Contoh: Perencanaan, Evaluasi, Laporan Harian..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cadm-target">Target Guru</label>
+          <select id="cadm-target" class="select">
+            <option value="ALL" ${(existing?.targetTeacherId || 'ALL') === 'ALL' ? 'selected' : ''}>Semua Guru di Sekolah</option>
+            ${teachers.map(t => `<option value="${escapeHtml(t.id)}" ${existing?.targetTeacherId === t.id ? 'selected' : ''}>Khusus: ${escapeHtml(t.teacherName)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cadm-deadline">Batas Waktu Pengisian (Opsional)</label>
+          <input id="cadm-deadline" type="date" class="input" value="${escapeHtml(existing?.deadline || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cadm-active">Status Tampil di Portal Guru</label>
+          <select id="cadm-active" class="select">
+            <option value="1" ${existing?.active !== false ? 'selected' : ''}>Aktif — Otomatis Muncul di Portal Guru</option>
+            <option value="0" ${existing?.active === false ? 'selected' : ''}>Disembunyikan Sementara</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="cadm-desc">Petunjuk / Keterangan Pengisian untuk Guru</label>
+          <textarea id="cadm-desc" class="textarea" rows="2" placeholder="Tuliskan petunjuk singkat tentang data atau dokumen apa yang perlu diisi/diunggah oleh guru...">${escapeHtml(existing?.description || '')}</textarea>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Kolom Isian yang Disediakan di Portal Guru</label>
+          <div class="row" style="gap:14px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-date" type="checkbox" ${f.date !== false ? 'checked' : ''} /> Tanggal</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-class" type="checkbox" ${f.className !== false ? 'checked' : ''} /> Kelas / Rombel</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-subject" type="checkbox" ${f.subject !== false ? 'checked' : ''} /> Mata Pelajaran</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-notes" type="checkbox" ${f.notes !== false ? 'checked' : ''} /> Uraian / Catatan</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-file" type="checkbox" ${f.file !== false ? 'checked' : ''} /> Unggah File (maks. 20 MB)</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;"><input id="cadm-f-link" type="checkbox" ${f.link !== false ? 'checked' : ''} /> Tautan Google Drive / Link</label>
+          </div>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="school-custom-admin-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Tambahkan ke Portal Guru'}</button>
+    `
+  });
+}
+
+async function saveSchoolCustomAdminItemModal(e, editId = '') {
+  e.preventDefault();
+  const title = (document.getElementById('cadm-title')?.value || '').trim();
+  if (!title) { showToast('Nama administrasi wajib diisi.', 'error'); return; }
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  hub.customAdminItems = Array.isArray(hub.customAdminItems) ? hub.customAdminItems : [];
+
+  const payload = {
+    title,
+    category: (document.getElementById('cadm-category')?.value || '').trim() || 'Administrasi Sekolah',
+    targetTeacherId: document.getElementById('cadm-target')?.value || 'ALL',
+    deadline: document.getElementById('cadm-deadline')?.value || '',
+    active: document.getElementById('cadm-active')?.value !== '0',
+    description: (document.getElementById('cadm-desc')?.value || '').trim(),
+    fields: {
+      date: Boolean(document.getElementById('cadm-f-date')?.checked),
+      className: Boolean(document.getElementById('cadm-f-class')?.checked),
+      subject: Boolean(document.getElementById('cadm-f-subject')?.checked),
+      notes: Boolean(document.getElementById('cadm-f-notes')?.checked),
+      file: Boolean(document.getElementById('cadm-f-file')?.checked),
+      link: Boolean(document.getElementById('cadm-f-link')?.checked)
+    },
+    updatedAt: new Date().toISOString()
+  };
+
+  if (editId) {
+    const idx = hub.customAdminItems.findIndex(i => i.id === editId);
+    if (idx !== -1) hub.customAdminItems[idx] = { ...hub.customAdminItems[idx], ...payload };
+  } else {
+    hub.customAdminItems.unshift({
+      id: generateId('cadm'),
+      createdAt: new Date().toISOString(),
+      ...payload
+    });
+  }
+
+  saveSchoolHub(hub, code);
+  await pushSchoolRosterToCloud(code, hub);
+  closeModal();
+  showToast(`"${title}" tersimpan & otomatis muncul di Portal Guru!`, 'success');
+  renderCurrentView();
+}
+
+async function toggleSchoolCustomAdminItemStatus(itemId) {
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  const item = (hub.customAdminItems || []).find(i => i.id === itemId);
+  if (!item) return;
+  item.active = item.active === false;
+  item.updatedAt = new Date().toISOString();
+  saveSchoolHub(hub, code);
+  await pushSchoolRosterToCloud(code, hub);
+  showToast(`"${item.title}" ${item.active ? 'ditampilkan di Portal Guru' : 'disembunyikan dari Portal Guru'}.`, 'info');
+  renderCurrentView();
+}
+
+function deleteSchoolCustomAdminItem(itemId) {
+  const code = getSchoolCodeForAccount();
+  const hub = loadSchoolHub(code);
+  const item = (hub.customAdminItems || []).find(i => i.id === itemId);
+  if (!item) return;
+  confirmDialog(
+    'Hapus Jenis Administrasi',
+    `Hapus "${item.title}" dari daftar administrasi Portal Guru?`,
+    async () => {
+      hub.customAdminItems = (hub.customAdminItems || []).filter(i => i.id !== itemId);
+      saveSchoolHub(hub, code);
+      await pushSchoolRosterToCloud(code, hub);
+      showToast(`"${item.title}" dihapus dari Portal Guru.`, 'info');
+      renderCurrentView();
+    }
+  );
+}
+
+function exportSchoolCustomAdminSubsExcel() {
+  if (typeof XLSX === 'undefined') { showToast('Library Excel belum siap.', 'error'); return; }
+  const hub = loadSchoolHub();
+  const itemById = new Map((hub.customAdminItems || []).map(i => [i.id, i]));
+  const selectedId = window.schoolPortalState.adminCustomSelectedId || 'ALL';
+  const rows = [];
+  getSchoolTeachersDirectory().forEach(t => {
+    (t.customAdminSubmissions || []).forEach(sub => {
+      if (selectedId !== 'ALL' && sub.adminItemId !== selectedId) return;
+      rows.push({
+        No: rows.length + 1,
+        Tanggal: sub.date || '-',
+        'Jenis Administrasi': itemById.get(sub.adminItemId)?.title || 'Administrasi',
+        'Guru Pengisi': t.teacherName || '-',
+        Judul: sub.title || '-',
+        Kelas: sub.className || '-',
+        'Mata Pelajaran': sub.subject || '-',
+        'Uraian / Catatan': sub.notes || '-',
+        Lampiran: sub.fileName || sub.linkUrl || '-'
+      });
+    });
+  });
+  if (rows.length === 0) { showToast('Belum ada data isian guru.', 'error'); return; }
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Administrasi Guru');
+  XLSX.writeFile(wb, `Rekap_Administrasi_Tambahan_${getTodayISO()}.xlsx`);
+  showToast('Rekap isian administrasi guru berhasil diunduh ke Excel!', 'success');
+}
+
+/* ============================================================================
+   PORTAL GURU SEKOLAH: MENU & HALAMAN OTOMATIS UNTUK ADMINISTRASI DARI ADMIN
+   ============================================================================ */
+function getActiveCustomAdminItemsForGuru(account = activeAccount) {
+  if (!account) return [];
+  if (!isSchoolLicenseAccount(account)) return [];
+  if (getAccountPortalRole(account) !== 'guru') return [];
+  const hub = loadSchoolHub(account);
+  return (hub.customAdminItems || []).filter(item => {
+    if (!item || item.active === false) return false;
+    if (item.targetTeacherId && item.targetTeacherId !== 'ALL' && item.targetTeacherId !== account.id) return false;
+    return true;
+  });
+}
+
+function getActiveGuruCustomAdminItem() {
+  const items = getActiveCustomAdminItemsForGuru(activeAccount);
+  const id = window.schoolPortalState.guruActiveCustomAdminId;
+  return items.find(i => i.id === id) || items[0] || null;
+}
+
+function renderGuruCustomAdminSidebarGroup(account = activeAccount) {
+  const box = document.getElementById('sidebar-school-custom-admin-group');
+  if (!box) return;
+  const items = getActiveCustomAdminItemsForGuru(account);
+  if (items.length === 0) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  const subs = Array.isArray(appState?.customAdminSubmissions) ? appState.customAdminSubmissions : [];
+  const activeId = window.schoolPortalState.guruActiveCustomAdminId;
+
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="nav-group-label">Administrasi Sekolah</div>
+    ${items.map(item => {
+      const cnt = subs.filter(s => s.adminItemId === item.id).length;
+      const isActive = currentView === 'guru-custom-admin' && activeId === item.id;
+      return `
+        <button class="nav-item ${isActive ? 'active' : ''}" data-view="guru-custom-admin" data-custom-id="${escapeHtml(item.id)}" onclick="openGuruCustomAdminItem('${escapeHtml(item.id)}')">
+          <span class="nav-icon">${ICONS.clipboard || ''}</span>
+          <span>${escapeHtml(item.title)}</span>
+          <span class="nav-badge">${cnt}</span>
+        </button>
+      `;
+    }).join('')}
+  `;
+}
+
+function openGuruCustomAdminItem(itemId) {
+  window.schoolPortalState.guruActiveCustomAdminId = itemId;
+  navigateTo('guru-custom-admin');
+  renderGuruCustomAdminSidebarGroup(activeAccount);
+}
+
+let _pendingCustomSubFile = null;
+
+function renderGuruCustomAdminView() {
+  const items = getActiveCustomAdminItemsForGuru(activeAccount);
+  const item = getActiveGuruCustomAdminItem();
+  if (!item) {
+    return `
+      <div class="card">
+        <div class="card-body">
+          <div class="empty-state">
+            <h4>Belum ada administrasi tambahan dari Admin Sekolah</h4>
+            <p>Jika Admin Sekolah menambahkan jenis administrasi baru, menunya akan otomatis tampil di sini.</p>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  window.schoolPortalState.guruActiveCustomAdminId = item.id;
+  if (!Array.isArray(appState.customAdminSubmissions)) appState.customAdminSubmissions = [];
+  const list = appState.customAdminSubmissions
+    .filter(s => s.adminItemId === item.id)
+    .sort((a, b) => String(b.updatedAt || b.date || '').localeCompare(String(a.updatedAt || a.date || '')));
+
+  return `
+    <div class="stack">
+      ${items.length > 1 ? `
+        <div class="card">
+          <div class="card-body" style="padding:10px 14px;">
+            <div class="tabs">
+              ${items.map(it => `
+                <button type="button" class="tab-btn ${it.id === item.id ? 'active' : ''}" onclick="openGuruCustomAdminItem('${escapeHtml(it.id)}')">
+                  ${escapeHtml(it.title)} (${appState.customAdminSubmissions.filter(s => s.adminItemId === it.id).length})
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="alert alert-info" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+            <strong>${escapeHtml(item.title)}</strong>
+            <span class="badge badge-teal">${escapeHtml(item.category || 'Administrasi Sekolah')}</span>
+            ${item.deadline ? `<span class="badge badge-warning">Batas: ${formatShortDateID(item.deadline)}</span>` : ''}
+          </div>
+          <div style="font-size:12.5px;">${escapeHtml(item.description || 'Isi data atau unggah dokumen administrasi sesuai arahan Admin Sekolah. Data otomatis tersinkron ke Portal Admin Sekolah.')}</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openGuruCustomSubmissionModal('${escapeHtml(item.id)}')">${icon('plus')} Isi / Tambah Data</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Daftar Isian Anda — ${escapeHtml(item.title)}</h3>
+            <p class="card-subtitle">Total ${list.length} catatan tersimpan (otomatis masuk ke Portal Admin Sekolah)</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openGuruCustomSubmissionModal('${escapeHtml(item.id)}')">${icon('plus')} Tambah Isian</button>
+        </div>
+        <div class="card-body">
+          ${list.length === 0 ? `
+            <div class="empty-state">
+              <h4>Belum ada isian untuk "${escapeHtml(item.title)}"</h4>
+              <p>Klik <strong>Isi / Tambah Data</strong> untuk mulai mengisi atau mengunggah dokumen.</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openGuruCustomSubmissionModal('${escapeHtml(item.id)}')">${icon('plus')} Isi Sekarang</button>
+            </div>
+          ` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Tanggal</th><th>Judul / Keterangan</th><th>Kelas / Mapel</th><th>Lampiran</th><th class="text-right">Aksi</th></tr>
+                </thead>
+                <tbody>
+                  ${list.map(sub => {
+                    const safeLink = sub.linkUrl ? (/^https?:\/\//i.test(sub.linkUrl) ? sub.linkUrl : `https://${sub.linkUrl}`) : '';
+                    return `
+                      <tr>
+                        <td style="white-space:nowrap;">${formatShortDateID(sub.date || sub.updatedAt || getTodayISO())}</td>
+                        <td>
+                          <div class="font-bold">${escapeHtml(sub.title || '-')}</div>
+                          ${sub.notes ? `<div class="text-muted" style="font-size:12px;white-space:pre-wrap;margin-top:3px;">${escapeHtml(sub.notes)}</div>` : ''}
+                        </td>
+                        <td>${[sub.className ? `Kelas ${escapeHtml(sub.className)}` : '', escapeHtml(sub.subject || '')].filter(Boolean).join(' • ') || '-'}</td>
+                        <td>
+                          ${sub.fileName ? `<button type="button" class="btn btn-outline btn-xs" onclick="downloadCustomSubmissionFile('${escapeHtml(sub.id)}')">📎 ${escapeHtml(sub.fileName)}</button>` : ''}
+                          ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs" style="margin-left:4px;">Buka Link ↗</a>` : ''}
+                          ${!sub.fileName && !safeLink ? '<span class="text-muted">-</span>' : ''}
+                        </td>
+                        <td class="text-right" style="white-space:nowrap;">
+                          <div class="row" style="justify-content:flex-end;gap:5px;">
+                            <button type="button" class="btn btn-outline btn-xs" onclick="openGuruCustomSubmissionModal('${escapeHtml(item.id)}', '${escapeHtml(sub.id)}')" title="Edit">${icon('edit')}</button>
+                            <button type="button" class="btn btn-danger-soft btn-xs" onclick="deleteGuruCustomSubmission('${escapeHtml(sub.id)}')" title="Hapus">${icon('trash')}</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function handleCustomSubFilePick(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  if (file.size > 20 * 1024 * 1024) {
+    showToast('Ukuran file melebihi batas 20 MB. Gunakan tautan Google Drive untuk file sangat besar.', 'error');
+    event.target.value = '';
+    return;
+  }
+  _pendingCustomSubFile = {
+    fileName: file.name,
+    fileType: file.type || 'application/octet-stream',
+    fileSize: file.size,
+    blob: file
+  };
+  const stEl = document.getElementById('csub-file-status');
+  if (stEl) stEl.innerHTML = `<strong>${escapeHtml(file.name)}</strong> (${typeof formatFileSize === 'function' ? formatFileSize(file.size) : ''})`;
+}
+
+function openGuruCustomSubmissionModal(itemId, editSubId = '') {
+  const item = getActiveCustomAdminItemsForGuru(activeAccount).find(i => i.id === itemId);
+  if (!item) return;
+  const f = item.fields || {};
+  const existing = editSubId ? (appState.customAdminSubmissions || []).find(s => s.id === editSubId) : null;
+  const rombels = getSchoolConfiguredClassRooms();
+  const classOptions = Array.from(new Set([...rombels, ...(typeof getUniqueClasses === 'function' ? getUniqueClasses() : [])].filter(Boolean))).sort();
+  _pendingCustomSubFile = null;
+
+  openModal({
+    title: existing ? `Edit Isian — ${item.title}` : `Isi ${item.title}`,
+    wide: true,
+    bodyHtml: `
+      <form id="guru-csub-form" class="form-grid" onsubmit="saveGuruCustomSubmissionModal(event, '${escapeHtml(itemId)}', '${escapeHtml(editSubId)}')">
+        <div class="form-group full">
+          <label class="form-label" for="csub-title">Judul / Nama Dokumen / Kegiatan *</label>
+          <input id="csub-title" class="input" required value="${escapeHtml(existing?.title || '')}" placeholder="Contoh: ${escapeHtml(item.title)} — Semester Ganjil" />
+        </div>
+        ${f.date !== false ? `
+          <div class="form-group">
+            <label class="form-label" for="csub-date">Tanggal</label>
+            <input id="csub-date" type="date" class="input" value="${escapeHtml(existing?.date || getTodayISO())}" />
+          </div>
+        ` : ''}
+        ${f.className !== false ? `
+          <div class="form-group">
+            <label class="form-label" for="csub-class">Kelas / Rombel</label>
+            ${classOptions.length > 0 ? `
+              <select id="csub-class" class="select">
+                <option value="">-- Semua / Pilih Kelas --</option>
+                ${classOptions.map(c => `<option value="${escapeHtml(c)}" ${existing?.className === c ? 'selected' : ''}>Kelas ${escapeHtml(c)}</option>`).join('')}
+              </select>
+            ` : `<input id="csub-class" class="input" value="${escapeHtml(existing?.className || '')}" placeholder="Contoh: VII-A / IX A" />`}
+          </div>
+        ` : ''}
+        ${f.subject !== false ? `
+          <div class="form-group">
+            <label class="form-label" for="csub-subject">Mata Pelajaran</label>
+            <input id="csub-subject" class="input" value="${escapeHtml(existing?.subject || appState?.profile?.mainSubject || '')}" placeholder="Contoh: IPA, Matematika..." />
+          </div>
+        ` : ''}
+        ${f.notes !== false ? `
+          <div class="form-group full">
+            <label class="form-label" for="csub-notes">Uraian / Isi / Catatan</label>
+            <textarea id="csub-notes" class="textarea" rows="4" placeholder="Tuliskan detail laporan atau catatan...">${escapeHtml(existing?.notes || '')}</textarea>
+          </div>
+        ` : ''}
+        ${f.file !== false ? `
+          <div class="form-group full">
+            <label class="form-label">Unggah File Lampiran (PDF, Word, Excel, PPT, Gambar — maks. 20 MB)</label>
+            <div class="material-upload-box">
+              <div id="csub-file-status" class="material-file-status">
+                ${existing?.fileName ? `<strong>${escapeHtml(existing.fileName)}</strong>` : '<span class="text-muted">Belum ada file dipilih (otomatis tersinkron ke Portal Admin)</span>'}
+              </div>
+              <button type="button" class="btn btn-outline btn-xs" onclick="document.getElementById('csub-file-input').click()">${icon('upload')} ${existing?.fileName ? 'Ganti File' : 'Pilih File'}</button>
+              <input id="csub-file-input" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="handleCustomSubFilePick(event)" />
+            </div>
+          </div>
+        ` : ''}
+        ${f.link !== false ? `
+          <div class="form-group full">
+            <label class="form-label" for="csub-link">Tautan Google Drive / Link (Opsional)</label>
+            <input id="csub-link" class="input" value="${escapeHtml(existing?.linkUrl || '')}" placeholder="https://drive.google.com/..." />
+          </div>
+        ` : ''}
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="guru-csub-form" class="btn btn-primary">${existing ? 'Simpan Perubahan' : 'Simpan & Kirim ke Admin'}</button>
+    `
+  });
+}
+
+async function saveGuruCustomSubmissionModal(e, itemId, editSubId = '') {
+  e.preventDefault();
+  if (!Array.isArray(appState.customAdminSubmissions)) appState.customAdminSubmissions = [];
+  const title = (document.getElementById('csub-title')?.value || '').trim();
+  if (!title) { showToast('Judul isian wajib diisi.', 'error'); return; }
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    adminItemId: itemId,
+    title,
+    date: document.getElementById('csub-date')?.value || getTodayISO(),
+    className: (document.getElementById('csub-class')?.value || '').trim(),
+    subject: (document.getElementById('csub-subject')?.value || '').trim(),
+    notes: (document.getElementById('csub-notes')?.value || '').trim(),
+    linkUrl: (document.getElementById('csub-link')?.value || '').trim(),
+    updatedAt: nowIso
+  };
+
+  let targetId = editSubId || generateId('csub');
+  const existingIdx = editSubId ? appState.customAdminSubmissions.findIndex(s => s.id === editSubId) : -1;
+  const prev = existingIdx !== -1 ? appState.customAdminSubmissions[existingIdx] : null;
+  let fileMeta = {
+    fileName: prev?.fileName || '',
+    fileSize: prev?.fileSize || 0,
+    fileType: prev?.fileType || ''
+  };
+
+  if (_pendingCustomSubFile?.blob && typeof saveMaterialFileBlob === 'function') {
+    fileMeta = {
+      fileName: _pendingCustomSubFile.fileName,
+      fileSize: _pendingCustomSubFile.fileSize,
+      fileType: _pendingCustomSubFile.fileType
+    };
+    await saveMaterialFileBlob(`csub_${targetId}`, _pendingCustomSubFile);
+  }
+
+  if (existingIdx !== -1) {
+    appState.customAdminSubmissions[existingIdx] = { ...prev, ...payload, ...fileMeta };
+  } else {
+    appState.customAdminSubmissions.unshift({
+      id: targetId,
+      createdAt: nowIso,
+      ...payload,
+      ...fileMeta
+    });
+  }
+
+  _pendingCustomSubFile = null;
+  saveState(true);
+  closeModal();
+  renderGuruCustomAdminSidebarGroup(activeAccount);
+  showToast('Data administrasi disimpan & otomatis tersinkron ke Portal Admin Sekolah!', 'success');
+  renderCurrentView();
+}
+
+function deleteGuruCustomSubmission(subId) {
+  confirmDialog('Hapus Isian Administrasi', 'Hapus catatan ini dari daftar isian Anda?', async () => {
+    appState.customAdminSubmissions = (appState.customAdminSubmissions || []).filter(s => s.id !== subId);
+    if (typeof deleteMaterialFileBlob === 'function') {
+      await deleteMaterialFileBlob(`csub_${subId}`).catch(() => {});
+    }
+    saveState(true);
+    renderGuruCustomAdminSidebarGroup(activeAccount);
+    showToast('Isian administrasi dihapus.', 'info');
+    renderCurrentView();
+  });
+}
+
+function openCustomSubmissionDetailModal(teacherId, subId) {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  const sub = (teacher?.customAdminSubmissions || []).find(s => s.id === subId);
+  if (!sub) return;
+  const hub = loadSchoolHub();
+  const item = (hub.customAdminItems || []).find(i => i.id === sub.adminItemId);
+  const safeLink = sub.linkUrl ? (/^https?:\/\//i.test(sub.linkUrl) ? sub.linkUrl : `https://${sub.linkUrl}`) : '';
+
+  openModal({
+    title: `${item?.title || 'Administrasi'} — ${sub.title}`,
+    wide: true,
+    bodyHtml: `
+      <div class="stack" style="gap:12px;">
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <span class="badge badge-teal">${escapeHtml(item?.title || 'Administrasi Sekolah')}</span>
+          <span class="badge badge-indigo">Guru: ${escapeHtml(teacher.teacherName)}</span>
+          <span class="badge badge-neutral">${formatShortDateID(sub.date || sub.updatedAt || getTodayISO())}</span>
+          ${sub.className ? `<span class="badge badge-neutral">Kelas ${escapeHtml(sub.className)}</span>` : ''}
+          ${sub.subject ? `<span class="badge badge-neutral">${escapeHtml(sub.subject)}</span>` : ''}
+        </div>
+        ${sub.fileName ? `
+          <div style="padding:12px 14px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div><strong>📎 ${escapeHtml(sub.fileName)}</strong>${sub.fileSize && typeof formatFileSize === 'function' ? ` <span class="text-muted">(${formatFileSize(sub.fileSize)})</span>` : ''}</div>
+            <button type="button" class="btn btn-primary btn-xs" onclick="downloadCustomSubmissionFile('${escapeHtml(sub.id)}')">${icon('download')} Unduh File</button>
+          </div>
+        ` : ''}
+        ${safeLink ? `
+          <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--primary-tint);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;word-break:break-all;"><strong>Tautan:</strong> ${escapeHtml(safeLink)}</span>
+            <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">Buka Tautan ↗</a>
+          </div>
+        ` : ''}
+        ${sub.notes ? `<div style="padding:14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);white-space:pre-wrap;font-size:13px;line-height:1.6;">${escapeHtml(sub.notes)}</div>` : ''}
+      </div>
+    `,
+    footerHtml: `<button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>`
+  });
+}
+
+async function downloadCustomSubmissionFile(subId) {
+  const schoolCode = getSchoolCodeForAccount();
+  showToast('Menyiapkan file lampiran dari Cloud...', 'info');
+  const rec = typeof getMaterialFileBlob === 'function'
+    ? await getMaterialFileBlob(`csub_${subId}`, schoolCode)
+    : null;
+  if (!rec || !rec.blob) {
+    showToast('File lampiran belum tersedia di Cloud.', 'error');
+    return;
+  }
+  const url = URL.createObjectURL(rec.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = rec.fileName || 'dokumen-administrasi';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`Mengunduh "${rec.fileName}"...`, 'success');
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 15000);
 }

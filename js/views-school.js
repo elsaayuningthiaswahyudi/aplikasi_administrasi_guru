@@ -1799,9 +1799,19 @@ function renderKepsekTeacherDetailView(teacher) {
 
   return `
     <div class="stack">
-      <div class="row-between">
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
         <button type="button" class="btn btn-outline btn-sm" onclick="window.schoolPortalState.selectedTeacherId=null; renderCurrentView();">← Kembali ke Daftar Guru</button>
-        <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport('${escapeHtml(teacher.id)}')">${icon('printer')} Cetak Laporan Supervisi Guru</button>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+          <details class="export-dropdown">
+            <summary class="btn btn-primary btn-sm">${icon('download')} Simpan Laporan Supervisi Guru ▾</summary>
+            <div class="export-dropdown-menu">
+              <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); downloadSchoolSupervisionReportWord('${escapeHtml(teacher.id)}');">${icon('fileText')} Simpan sebagai Word (.doc)</button>
+              <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); downloadSchoolSupervisionReportExcel('${escapeHtml(teacher.id)}');">${icon('sheet')} Simpan sebagai Excel (.xlsx)</button>
+              <button type="button" class="export-dropdown-item" onclick="this.closest('details').removeAttribute('open'); printSchoolSupervisionReport('${escapeHtml(teacher.id)}');">${icon('printer')} Simpan sebagai PDF</button>
+            </div>
+          </details>
+          <button type="button" class="btn btn-outline btn-sm" onclick="printSchoolSupervisionReport('${escapeHtml(teacher.id)}')">${icon('printer')} Cetak Laporan Supervisi Guru</button>
+        </div>
       </div>
 
       <div class="card">
@@ -1854,18 +1864,212 @@ function saveKepsekSupervisionNote(e, teacherId) {
   renderCurrentView();
 }
 
+function buildSchoolSupervisionSingleDetailHtml(teacher, isWord = false) {
+  const tblClass = isWord ? 'km-table' : 'report-table';
+  const materials = teacher.teachingMaterials || [];
+  const journals = teacher.journals || [];
+  const notes = teacher.supervisionNotes || [];
+
+  const matRows = materials.length > 0
+    ? materials.map((m, i) => `
+      <tr>
+        <td class="text-center">${i + 1}</td>
+        <td>${escapeHtml(m.category || 'Perangkat Ajar')}</td>
+        <td><strong>${escapeHtml(m.title || '-')}</strong></td>
+        <td>${escapeHtml(m.subject || '-')} / ${escapeHtml(m.className || '-')}</td>
+        <td class="text-center">${escapeHtml(m.status || 'Final')}</td>
+        <td>${escapeHtml(m.fileName || (m.linkUrl ? 'Tautan Online' : 'Ringkasan Teks'))}</td>
+      </tr>
+    `).join('')
+    : '<tr><td colspan="6" class="text-center">Belum ada perangkat ajar yang diinput</td></tr>';
+
+  const journalRows = journals.length > 0
+    ? journals.map((j, i) => `
+      <tr>
+        <td class="text-center">${i + 1}</td>
+        <td>${formatShortDateID(j.date)}</td>
+        <td>${escapeHtml(j.className || '-')} • ${escapeHtml(j.subject || '-')}</td>
+        <td><strong>${escapeHtml(j.topic || '-')}</strong></td>
+        <td>${escapeHtml(j.activity || '-')}</td>
+        <td>${escapeHtml(j.notes || '-')}</td>
+      </tr>
+    `).join('')
+    : '<tr><td colspan="6" class="text-center">Belum ada jurnal mengajar harian</td></tr>';
+
+  const noteRows = notes.length > 0
+    ? notes.map((n, i) => `
+      <tr>
+        <td class="text-center">${i + 1}</td>
+        <td>${formatShortDateID(n.date)}</td>
+        <td class="text-center"><strong>${escapeHtml(n.rating || 'Baik')}</strong></td>
+        <td>${escapeHtml(n.author || 'Kepala Sekolah')}</td>
+        <td>${escapeHtml(n.note || '-')}</td>
+      </tr>
+    `).join('')
+    : '<tr><td colspan="5" class="text-center">Belum ada catatan supervisi Kepala Sekolah</td></tr>';
+
+  return `
+    <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">A. Daftar Perangkat Ajar Guru (${materials.length} Dokumen)</div>
+    <table class="${tblClass}">
+      <thead><tr><th>No</th><th>Kategori</th><th>Judul Perangkat Ajar</th><th>Mapel / Kelas</th><th>Status</th><th>Lampiran</th></tr></thead>
+      <tbody>${matRows}</tbody>
+    </table>
+
+    <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">B. Jurnal Mengajar Harian (${journals.length} Catatan)</div>
+    <table class="${tblClass}">
+      <thead><tr><th>No</th><th>Tanggal</th><th>Kelas / Mapel</th><th>Materi Pokok</th><th>Kegiatan Pembelajaran</th><th>Catatan</th></tr></thead>
+      <tbody>${journalRows}</tbody>
+    </table>
+
+    <div style="margin-top:14px;font-weight:bold;font-size:${isWord ? '10.5pt' : '12.5px'};margin-bottom:6px;">C. Riwayat Catatan Supervisi Kepala Sekolah (${notes.length} Catatan)</div>
+    <table class="${tblClass}">
+      <thead><tr><th>No</th><th>Tanggal</th><th>Hasil</th><th>Penilai</th><th>Catatan / Arahan Supervisi</th></tr></thead>
+      <tbody>${noteRows}</tbody>
+    </table>
+  `;
+}
+
+function downloadSchoolSupervisionReportWord(singleTeacherId = null) {
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  const allTeachers = getSchoolTeachersDirectory();
+  const list = singleTeacherId ? allTeachers.filter(t => t.id === singleTeacherId) : allTeachers;
+  if (list.length === 0) {
+    showToast('Data guru tidak ditemukan untuk laporan supervisi.', 'error');
+    return;
+  }
+  const single = singleTeacherId && list.length === 1 ? list[0] : null;
+  const rows = list.map((t, i) => `
+    <tr>
+      <td class="text-center">${i + 1}</td>
+      <td><strong>${escapeHtml(t.teacherName)}</strong><br/><span style="font-size:8.5pt;color:#475569;">NIP. ${escapeHtml(t.teacherNip || '-')}</span></td>
+      <td>${escapeHtml(t.mainSubject || '-')}</td>
+      <td class="text-center">${(t.teachingMaterials || []).length}</td>
+      <td class="text-center">${(t.journals || []).length}</td>
+      <td class="text-center"><strong>${getTeacherCompletenessScore(t)}%</strong></td>
+      <td>${escapeHtml(t.supervisionNotes?.[0]?.note || 'Administrasi terpantau baik.')}</td>
+    </tr>
+  `).join('');
+
+  const bodyHtml = `
+    <div class="kop-word">
+      <div style="font-size:13pt;font-weight:bold;">${escapeHtml((sp.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</div>
+      <div style="font-size:9.5pt;">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
+      <div style="font-size:9.5pt;">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
+    </div>
+    <div style="text-align:center;font-size:12pt;font-weight:bold;margin:8px 0 12px;">LAPORAN SUPERVISI ADMINISTRASI GURU${single ? ` — ${escapeHtml(single.teacherName.toUpperCase())}` : ''}</div>
+    <table class="km-table">
+      <thead>
+        <tr><th>No</th><th>Nama Guru</th><th>Mapel</th><th>Perangkat Ajar</th><th>Jurnal</th><th>Kelengkapan</th><th>Catatan Supervisi Terakhir</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${single ? buildSchoolSupervisionSingleDetailHtml(single, true) : ''}
+    <table style="width:100%;margin-top:24px;">
+      <tr>
+        <td style="width:50%;text-align:center;border:none;font-size:9.5pt;">
+          ${single ? `Guru yang Disupervisi,<br/><br/><br/><br/><u><strong>${escapeHtml(single.teacherName)}</strong></u><br/>NIP. ${escapeHtml(single.teacherNip || '-')}` : ''}
+        </td>
+        <td style="width:50%;text-align:center;border:none;font-size:9.5pt;">
+          ${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Kepala Sekolah<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(sp.principalName || '...........................')}</strong></u><br/>
+          NIP. ${escapeHtml(sp.principalNip || '-')}
+        </td>
+      </tr>
+    </table>
+  `;
+  const safeName = (single ? single.teacherName : (sp.schoolName || 'Sekolah')).replace(/[^a-zA-Z0-9]+/g, '_');
+  downloadReportHtmlAsWord(bodyHtml, `Laporan_Supervisi_Guru_${safeName}_${getTodayISO()}.doc`);
+}
+
+function downloadSchoolSupervisionReportExcel(singleTeacherId = null) {
+  if (typeof XLSX === 'undefined') {
+    showToast('Library Excel belum siap.', 'error');
+    return;
+  }
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  const allTeachers = getSchoolTeachersDirectory();
+  const list = singleTeacherId ? allTeachers.filter(t => t.id === singleTeacherId) : allTeachers;
+  if (list.length === 0) {
+    showToast('Data guru tidak ditemukan untuk laporan supervisi.', 'error');
+    return;
+  }
+  const single = singleTeacherId && list.length === 1 ? list[0] : null;
+  const wb = XLSX.utils.book_new();
+
+  const summarySheet = XLSX.utils.json_to_sheet(list.map((t, i) => ({
+    No: i + 1,
+    'Nama Guru': t.teacherName || '-',
+    NIP: t.teacherNip || '-',
+    'Mata Pelajaran': t.mainSubject || '-',
+    'Jumlah Perangkat Ajar': (t.teachingMaterials || []).length,
+    'Jumlah Jurnal Mengajar': (t.journals || []).length,
+    'Kelengkapan (%)': `${getTeacherCompletenessScore(t)}%`,
+    'Hasil Supervisi Terakhir': t.supervisionNotes?.[0]?.rating || '-',
+    'Catatan Supervisi Terakhir': t.supervisionNotes?.[0]?.note || 'Administrasi terpantau baik.'
+  })));
+  XLSX.utils.book_append_sheet(wb, summarySheet, 'Ringkasan Supervisi');
+
+  if (single) {
+    const matSheet = XLSX.utils.json_to_sheet((single.teachingMaterials || []).length > 0
+      ? single.teachingMaterials.map((m, i) => ({
+          No: i + 1,
+          Kategori: m.category || 'Perangkat Ajar',
+          Judul: m.title || '-',
+          'Mata Pelajaran': m.subject || '-',
+          Kelas: m.className || '-',
+          Status: m.status || 'Final',
+          Lampiran: m.fileName || m.linkUrl || 'Ringkasan Teks'
+        }))
+      : [{ Info: 'Belum ada perangkat ajar yang diinput' }]
+    );
+    XLSX.utils.book_append_sheet(wb, matSheet, 'Perangkat Ajar');
+
+    const journalSheet = XLSX.utils.json_to_sheet((single.journals || []).length > 0
+      ? single.journals.map((j, i) => ({
+          No: i + 1,
+          Tanggal: j.date || '-',
+          Kelas: j.className || '-',
+          'Mata Pelajaran': j.subject || '-',
+          'Materi Pokok': j.topic || '-',
+          Kegiatan: j.activity || '-',
+          Catatan: j.notes || '-'
+        }))
+      : [{ Info: 'Belum ada jurnal mengajar harian' }]
+    );
+    XLSX.utils.book_append_sheet(wb, journalSheet, 'Jurnal Mengajar');
+
+    const supSheet = XLSX.utils.json_to_sheet((single.supervisionNotes || []).length > 0
+      ? single.supervisionNotes.map((n, i) => ({
+          No: i + 1,
+          Tanggal: n.date || '-',
+          Hasil: n.rating || 'Baik',
+          Penilai: n.author || 'Kepala Sekolah',
+          'Catatan Supervisi': n.note || '-'
+        }))
+      : [{ Info: 'Belum ada catatan supervisi' }]
+    );
+    XLSX.utils.book_append_sheet(wb, supSheet, 'Catatan Supervisi');
+  }
+
+  const safeName = (single ? single.teacherName : (sp.schoolName || 'Sekolah')).replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Laporan_Supervisi_Guru_${safeName}_${getTodayISO()}.xlsx`);
+  showToast('Laporan Supervisi Guru berhasil disimpan ke Excel (.xlsx)!', 'success');
+}
+
 function printSchoolSupervisionReport(singleTeacherId = null) {
   const hub = loadSchoolHub();
   const sp = hub.schoolProfile;
   const allTeachers = getSchoolTeachersDirectory();
   const list = singleTeacherId ? allTeachers.filter(t => t.id === singleTeacherId) : allTeachers;
+  const single = singleTeacherId && list.length === 1 ? list[0] : null;
 
   const rows = list.map((t, i) => `
     <tr>
       <td class="text-center">${i + 1}</td>
       <td><strong>${escapeHtml(t.teacherName)}</strong><br/><span style="font-size:11px;color:#475569;">NIP. ${escapeHtml(t.teacherNip || '-')}</span></td>
       <td>${escapeHtml(t.mainSubject)}</td>
-      <td class="text-center">${(t.students || []).length}</td>
       <td class="text-center">${(t.teachingMaterials || []).length}</td>
       <td class="text-center">${(t.journals || []).length}</td>
       <td class="text-center"><strong>${getTeacherCompletenessScore(t)}%</strong></td>
@@ -1880,15 +2084,16 @@ function printSchoolSupervisionReport(singleTeacherId = null) {
         <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}${sp.schoolNpsn ? ` • NPSN: ${escapeHtml(sp.schoolNpsn)}` : ''}</div>
         <div class="kop-sub">Tahun Ajaran ${escapeHtml(sp.academicYear || '2026/2027')} • Semester ${escapeHtml(sp.semester || 'Ganjil')}</div>
       </div>
-      <div class="report-title">LAPORAN SUPERVISI ADMINISTRASI GURU</div>
+      <div class="report-title">LAPORAN SUPERVISI ADMINISTRASI GURU${single ? ` — ${escapeHtml(single.teacherName.toUpperCase())}` : ''}</div>
       <table class="report-table">
         <thead>
-          <tr><th>No</th><th>Nama Guru</th><th>Mapel</th><th>Siswa</th><th>Perangkat</th><th>Jurnal</th><th>Skor</th><th>Catatan Supervisi</th></tr>
+          <tr><th>No</th><th>Nama Guru</th><th>Mapel</th><th>Perangkat</th><th>Jurnal</th><th>Kelengkapan</th><th>Catatan Supervisi</th></tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="8" class="text-center">Belum ada data guru</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="7" class="text-center">Belum ada data guru</td></tr>'}</tbody>
       </table>
+      ${single ? buildSchoolSupervisionSingleDetailHtml(single, false) : ''}
       <div class="signature-grid">
-        <div></div>
+        <div>${single ? `<div>Guru yang Disupervisi,</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(single.teacherName)}</div><div>NIP. ${escapeHtml(single.teacherNip || '-')}</div>` : ''}</div>
         <div></div>
         <div><div>${escapeHtml(sp.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Kepala Sekolah</div><div class="sig-space"></div><div class="sig-name">${escapeHtml(sp.principalName || '...........................')}</div><div>NIP. ${escapeHtml(sp.principalNip || '-')}</div></div>
       </div>

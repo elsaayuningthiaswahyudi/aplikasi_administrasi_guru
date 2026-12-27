@@ -6805,16 +6805,21 @@ function deleteSchoolCustomAdminItem(itemId) {
   const hub = loadSchoolHub(code);
   const item = (hub.customAdminItems || []).find(i => i.id === itemId);
   if (!item) return;
-  confirmDialog(
+  confirmAction(
     'Hapus Jenis Administrasi',
     `Hapus "${item.title}" dari daftar administrasi Portal Guru?`,
     async () => {
       hub.customAdminItems = (hub.customAdminItems || []).filter(i => i.id !== itemId);
+      if (window.schoolPortalState.adminCustomSelectedId === itemId) {
+        window.schoolPortalState.adminCustomSelectedId = 'ALL';
+      }
       saveSchoolHub(hub, code);
       await pushSchoolRosterToCloud(code, hub);
       showToast(`"${item.title}" dihapus dari Portal Guru.`, 'info');
       renderCurrentView();
-    }
+    },
+    'Ya, Hapus',
+    true
   );
 }
 
@@ -7158,7 +7163,7 @@ async function saveGuruCustomSubmissionModal(e, itemId, editSubId = '') {
 }
 
 function deleteGuruCustomSubmission(subId) {
-  confirmDialog('Hapus Isian Administrasi', 'Hapus catatan ini dari daftar isian Anda?', async () => {
+  confirmAction('Hapus Isian Administrasi', 'Hapus catatan ini dari daftar isian Anda?', async () => {
     appState.customAdminSubmissions = (appState.customAdminSubmissions || []).filter(s => s.id !== subId);
     if (typeof deleteMaterialFileBlob === 'function') {
       await deleteMaterialFileBlob(`csub_${subId}`).catch(() => {});
@@ -7167,7 +7172,7 @@ function deleteGuruCustomSubmission(subId) {
     renderGuruCustomAdminSidebarGroup(activeAccount);
     showToast('Isian administrasi dihapus.', 'info');
     renderCurrentView();
-  });
+  }, 'Ya, Hapus', true);
 }
 
 function openCustomSubmissionDetailModal(teacherId, subId) {

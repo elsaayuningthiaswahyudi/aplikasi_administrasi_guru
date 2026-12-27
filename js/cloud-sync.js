@@ -500,6 +500,57 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     return payload.data;
   }
 
+  /* Penyimpanan Lampiran File Perangkat Ajar per Dokumen via siadmin_config
+     (id = school_matfile_<schoolCode>__<materialId>) agar Kepala Sekolah dapat
+     membuka, mempratinjau, & mengunduh dokumen guru lintas perangkat tanpa menyentuh siadmin_accounts Owner */
+  function getSchoolMaterialFileConfigId(schoolCode, materialId) {
+    const safeSchool = String(schoolCode || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeMat = String(materialId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `school_matfile_${safeSchool || 'default'}__${safeMat || 'doc'}`;
+  }
+
+  async function saveSchoolMaterialFile(schoolCode, materialId, filePayload) {
+    if (!schoolCode || !materialId || !filePayload?.dataUrl || !isConfigured()) return null;
+    const now = new Date().toISOString();
+    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    const payload = {
+      id,
+      data: {
+        schoolCode: String(schoolCode).trim(),
+        materialId: String(materialId).trim(),
+        fileName: filePayload.fileName || 'dokumen',
+        fileType: filePayload.fileType || 'application/octet-stream',
+        fileSize: Number(filePayload.fileSize) || 0,
+        dataUrl: filePayload.dataUrl,
+        updatedAt: now
+      },
+      updated_at: now
+    };
+    await request('siadmin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(payload)
+    });
+    return true;
+  }
+
+  async function fetchSchoolMaterialFile(schoolCode, materialId) {
+    if (!schoolCode || !materialId || !isConfigured()) return null;
+    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    const rows = await request(`siadmin_config?id=eq.${encodeURIComponent(id)}&select=data,updated_at&limit=1`);
+    if (Array.isArray(rows) && rows[0] && rows[0].data && rows[0].data.dataUrl) {
+      return rows[0].data;
+    }
+    return null;
+  }
+
+  async function deleteSchoolMaterialFile(schoolCode, materialId) {
+    if (!schoolCode || !materialId || !isConfigured()) return false;
+    const id = getSchoolMaterialFileConfigId(schoolCode, materialId);
+    await request(`siadmin_config?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return true;
+  }
+
   async function testConnection() {
     if (!isConfigured()) {
       return { ok: false, message: 'URL atau Anon Key Supabase belum diisi.' };
@@ -544,6 +595,9 @@ create policy "siadmin_config_public_all" on public.siadmin_config for all to an
     saveSchoolTeacherSchedule,
     fetchAllSchoolSchedules,
     fetchSchoolHomeroomData,
-    saveSchoolHomeroomData
+    saveSchoolHomeroomData,
+    saveSchoolMaterialFile,
+    fetchSchoolMaterialFile,
+    deleteSchoolMaterialFile
   };
 })(window);

@@ -53,24 +53,90 @@ function openMaterialFilesDb() {
   });
 }
 
-async function saveMaterialFileBlob(materialId, fileRecord) {
-  memoryMaterialFiles.set(materialId, fileRecord);
-  // Di Mode Demo jangan simpan permanen ke IndexedDB
-  if (typeof isDemoMode === 'function' && isDemoMode()) return;
+const MAX_CLOUD_MATERIAL_BYTES = 4.5 * 1024 * 1024; // 4.5 MB untuk sinkron Cloud langsung ke Portal Kepsek
+
+function materialBlobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Gagal membaca file'));
+      reader.readAsDataURL(blob);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function materialDataUrlToBlob(dataUrl, fallbackType = 'application/octet-stream') {
   try {
-    const db = await openMaterialFilesDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(MATERIAL_IDB_STORE, 'readwrite');
-      tx.objectStore(MATERIAL_IDB_STORE).put({ id: materialId, ...fileRecord });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    const mimeMatch = parts[0].match(/:(.*?);/);
+    const mime = (mimeMatch && mimeMatch[1]) || fallbackType;
+    const binary = atob(parts[1]);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
   } catch (err) {
-    console.warn('Gagal menyimpan file perangkat ajar ke IndexedDB:', err);
+    return null;
   }
 }
 
-async function getMaterialFileBlob(materialId) {
+async function uploadMaterialFileToSchoolCloud(materialId, fileRecord) {
+  if (!fileRecord || !fileRecord.blob) return false;
+  if (typeof isDemoMode === 'function' && isDemoMode()) return false;
+  if (!(typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount))) return false;
+  if (!(typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured())) return false;
+  if (!window.SiAdminCloud || typeof window.SiAdminCloud.saveSchoolMaterialFile !== 'function') return false;
+
+  const size = Number(fileRecord.fileSize || fileRecord.blob.size || 0);
+  if (size > MAX_CLOUD_MATERIAL_BYTES) {
+    showToast('File > 4,5 MB tersimpan lokal. Untuk akses lintas perangkat oleh Kepsek, tambahkan juga tautan Google Drive.', 'info');
+    return false;
+  }
+  const schoolCode = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(activeAccount) : '';
+  if (!schoolCode || schoolCode === 'SEKOLAH-DEMO-2026') return false;
+  try {
+    const dataUrl = await materialBlobToDataUrl(fileRecord.blob);
+    await window.SiAdminCloud.saveSchoolMaterialFile(schoolCode, materialId, {
+      fileName: fileRecord.fileName || 'dokumen',
+      fileType: fileRecord.fileType || fileRecord.blob.type || 'application/octet-stream',
+      fileSize: size,
+      dataUrl
+    });
+    return true;
+  } catch (err) {
+    console.warn('Gagal upload lampiran perangkat ajar ke Cloud sekolah:', err);
+    return false;
+  }
+}
+
+async function syncExistingSchoolMaterialFilesToCloud() {
+  if (!appState || !Array.isArray(appState.teachingMaterials) || appState.teachingMaterials.length === 0) return;
+  if (typeof isDemoMode === 'function' && isDemoMode()) return;
+  if (!(typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount))) return;
+  const schoolCode = typeof getSchoolCodeForAccount === 'function' ? getSchoolCodeForAccount(activeAccount) : '';
+  if (!schoolCode || schoolCode === 'SEKOLAH-DEMO-2026') return;
+
+  for (const mat of appState.teachingMaterials) {
+    if (!mat || !mat.id || !mat.fileName || Number(mat.fileSize || 0) > MAX_CLOUD_MATERIAL_BYTES) continue;
+    try {
+      const localRec = await getLocalMaterialFileBlobOnly(mat.id);
+      if (localRec && localRec.blob) {
+        const remoteExists = window.SiAdminCloud?.fetchSchoolMaterialFile
+          ? await window.SiAdminCloud.fetchSchoolMaterialFile(schoolCode, mat.id).catch(() => null)
+          : null;
+        if (!remoteExists) {
+          await uploadMaterialFileToSchoolCloud(mat.id, localRec);
+        }
+      }
+    } catch (e) {}
+  }
+}
+
+async function getLocalMaterialFileBlobOnly(materialId) {
   if (memoryMaterialFiles.has(materialId)) {
     return memoryMaterialFiles.get(materialId);
   }
@@ -88,6 +154,55 @@ async function getMaterialFileBlob(materialId) {
   }
 }
 
+async function saveMaterialFileBlob(materialId, fileRecord) {
+  memoryMaterialFiles.set(materialId, fileRecord);
+  // Di Mode Demo jangan simpan permanen ke IndexedDB
+  if (typeof isDemoMode === 'function' && isDemoMode()) return;
+  try {
+    const db = await openMaterialFilesDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(MATERIAL_IDB_STORE, 'readwrite');
+      tx.objectStore(MATERIAL_IDB_STORE).put({ id: materialId, ...fileRecord });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Gagal menyimpan file perangkat ajar ke IndexedDB:', err);
+  }
+  // Sinkron otomatis ke Cloud internal sekolah agar Kepala Sekolah bisa langsung membuka dokumen
+  await uploadMaterialFileToSchoolCloud(materialId, fileRecord);
+}
+
+async function getMaterialFileBlob(materialId, schoolCodeOverride = '') {
+  const localRec = await getLocalMaterialFileBlobOnly(materialId);
+  if (localRec && localRec.blob) return localRec;
+
+  // Jika tidak ada di perangkat lokal (misal Kepala Sekolah membuka dari perangkat lain), ambil dari Cloud internal sekolah
+  const schoolCode = schoolCodeOverride || (typeof getSchoolCodeForAccount === 'function' && typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) ? getSchoolCodeForAccount(activeAccount) : '');
+  if (schoolCode && schoolCode !== 'SEKOLAH-DEMO-2026' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.fetchSchoolMaterialFile) {
+    try {
+      const remote = await window.SiAdminCloud.fetchSchoolMaterialFile(schoolCode, materialId);
+      if (remote && remote.dataUrl) {
+        const blob = materialDataUrlToBlob(remote.dataUrl, remote.fileType || 'application/octet-stream');
+        if (blob) {
+          const rec = {
+            id: materialId,
+            fileName: remote.fileName || 'dokumen',
+            fileType: remote.fileType || blob.type || 'application/octet-stream',
+            fileSize: remote.fileSize || blob.size || 0,
+            blob
+          };
+          memoryMaterialFiles.set(materialId, rec);
+          return rec;
+        }
+      }
+    } catch (err) {
+      console.warn('Gagal memuat lampiran perangkat ajar dari Cloud sekolah:', err);
+    }
+  }
+  return null;
+}
+
 async function deleteMaterialFileBlob(materialId) {
   memoryMaterialFiles.delete(materialId);
   if (typeof isDemoMode === 'function' && isDemoMode()) return;
@@ -100,6 +215,12 @@ async function deleteMaterialFileBlob(materialId) {
       tx.onerror = () => reject(tx.error);
     });
   } catch (err) {}
+  const schoolCode = typeof getSchoolCodeForAccount === 'function' && typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount)
+    ? getSchoolCodeForAccount(activeAccount)
+    : '';
+  if (schoolCode && schoolCode !== 'SEKOLAH-DEMO-2026' && typeof isPortalCloudConfigured === 'function' && isPortalCloudConfigured() && window.SiAdminCloud?.deleteSchoolMaterialFile) {
+    window.SiAdminCloud.deleteSchoolMaterialFile(schoolCode, materialId).catch(() => {});
+  }
 }
 
 function formatFileSize(bytes) {

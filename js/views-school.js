@@ -560,6 +560,8 @@ function sanitizeTeachingMaterialForSchoolSync(m) {
     fileName: m.fileName || '',
     fileSize: m.fileSize || 0,
     fileType: m.fileType || '',
+    isAiGenerated: Boolean(m.isAiGenerated),
+    aiLayout: m.aiLayout || '',
     createdAt: m.createdAt || '',
     updatedAt: m.updatedAt || ''
   };
@@ -901,6 +903,9 @@ async function syncSchoolTeacherStudentsOnLogin(account = activeAccount) {
   const localJournals = Array.isArray(appState.journals) ? appState.journals : [];
   if (localStudents.length > 0 || localSchedule.length > 0 || localMaterials.length > 0 || localJournals.length > 0) {
     syncCurrentTeacherStudentsToSchoolHub(true);
+  }
+  if (localMaterials.length > 0 && typeof syncExistingSchoolMaterialFilesToCloud === 'function') {
+    syncExistingSchoolMaterialFilesToCloud().catch(() => {});
   }
 }
 
@@ -1703,10 +1708,11 @@ function renderKepsekTeacherDetailView(teacher) {
               <div class="material-card-meta">${escapeHtml(m.subject || '-')} • Kelas ${escapeHtml(m.className || '-')}${m.updatedAt ? ` • ${formatShortDateID(String(m.updatedAt).slice(0, 10))}` : ''}</div>
               ${m.summary ? `<p class="material-card-summary">${escapeHtml(m.summary.replace(/[#*|>`]/g, '').slice(0, 220))}</p>` : ''}
               <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-xs" onclick="openKepsekMaterialDetailModal('${escapeHtml(teacher.id)}', '${escapeHtml(m.id)}')">${icon('fileText')} Lihat Detail</button>
-                ${m.linkUrl ? `<a href="${escapeHtml(m.linkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">Buka Tautan</a>` : ''}
-                ${m.fileName ? `<span class="badge badge-neutral" style="font-size:10.5px;">📎 ${escapeHtml(m.fileName)}</span>` : ''}
+                <button type="button" class="btn btn-primary btn-xs" onclick="openKepsekMaterialDetailModal('${escapeHtml(teacher.id)}', '${escapeHtml(m.id)}')">${icon('fileText')} Buka Dokumen</button>
+                ${m.fileName ? `<button type="button" class="btn btn-outline btn-xs" onclick="downloadKepsekMaterialFile('${escapeHtml(teacher.id)}', '${escapeHtml(m.id)}')">${icon('download')} Unduh File</button>` : ''}
+                ${m.linkUrl ? `<a href="${escapeHtml(/^https?:\/\//i.test(m.linkUrl) ? m.linkUrl : 'https://' + m.linkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Buka Tautan ↗</a>` : ''}
               </div>
+              ${m.fileName ? `<div class="text-muted" style="font-size:11px;margin-top:5px;">📎 ${escapeHtml(m.fileName)}${m.fileSize && typeof formatFileSize === 'function' ? ` (${formatFileSize(m.fileSize)})` : ''}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -5218,10 +5224,15 @@ async function saveWaliKelasReportMetaForm(e, studentKey) {
   renderCurrentView();
 }
 
+let _kepsekActivePreviewUrl = '';
+
 function openKepsekMaterialDetailModal(teacherId, materialId) {
   const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
   const mat = (teacher?.teachingMaterials || []).find(m => m.id === materialId);
   if (!mat) return;
+  const safeLink = mat.linkUrl ? (/^https?:\/\//i.test(mat.linkUrl) ? mat.linkUrl : `https://${mat.linkUrl}`) : '';
+  const hasRichSummary = Boolean(mat.summary && String(mat.summary).trim());
+
   openModal({
     title: `${mat.category || 'Perangkat Ajar'} — ${mat.title}`,
     wide: true,
@@ -5233,13 +5244,169 @@ function openKepsekMaterialDetailModal(teacherId, materialId) {
           <span class="badge badge-indigo">Guru: ${escapeHtml(teacher.teacherName)}</span>
           <span class="badge badge-neutral">${escapeHtml(mat.subject || '-')} • Kelas ${escapeHtml(mat.className || '-')}</span>
         </div>
-        ${mat.linkUrl ? `<div><strong>Tautan Dokumen:</strong> <a href="${escapeHtml(mat.linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);word-break:break-all;">${escapeHtml(mat.linkUrl)}</a></div>` : ''}
-        ${mat.fileName ? `<div><strong>Lampiran File:</strong> <code class="code-pill">${escapeHtml(mat.fileName)}</code></div>` : ''}
-        <div style="padding:14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);white-space:pre-wrap;font-size:13px;line-height:1.6;max-height:420px;overflow-y:auto;">${escapeHtml(mat.summary || 'Tidak ada ringkasan isi dokumen.')}</div>
+
+        ${mat.fileName ? `
+          <div style="padding:12px 14px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface-alt);">
+            <div class="row-between" style="gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <div style="font-weight:700;font-size:13px;">📎 Lampiran Dokumen: ${escapeHtml(mat.fileName)}</div>
+                <div class="text-muted" style="font-size:11.5px;">${mat.fileSize && typeof formatFileSize === 'function' ? formatFileSize(mat.fileSize) : 'Dokumen dari Portal Guru'}</div>
+              </div>
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-xs" onclick="openKepsekMaterialFileInNewTab('${escapeHtml(teacherId)}', '${escapeHtml(materialId)}')">${icon('fileText')} Buka di Tab Baru</button>
+                <button type="button" class="btn btn-outline btn-xs" onclick="downloadKepsekMaterialFile('${escapeHtml(teacherId)}', '${escapeHtml(materialId)}')">${icon('download')} Unduh File</button>
+              </div>
+            </div>
+            <div id="kepsek-mat-preview-box" style="text-align:center;padding:12px;border-radius:8px;background:var(--surface);border:1px dashed var(--border);font-size:12.5px;color:var(--text-muted);">
+              Memuat pratinjau dokumen...
+            </div>
+          </div>
+        ` : ''}
+
+        ${safeLink ? `
+          <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--primary-tint);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="font-size:12.5px;word-break:break-all;"><strong>Tautan Dokumen:</strong> <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:600;">${escapeHtml(safeLink)}</a></div>
+            <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">Buka Tautan ↗</a>
+          </div>
+        ` : ''}
+
+        ${hasRichSummary ? (
+          mat.isAiGenerated && typeof renderAiDocumentByLayout === 'function'
+            ? `<div style="max-height:460px;overflow:auto;padding:4px;border:1px solid var(--border);border-radius:10px;">
+                ${renderAiDocumentByLayout({
+                  title: mat.title,
+                  markdown: mat.summary || '',
+                  images: [],
+                  category: mat.category,
+                  subject: mat.subject,
+                  className: mat.className,
+                  layout: mat.aiLayout || 'word'
+                })}
+              </div>`
+            : `<div style="padding:14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);white-space:pre-wrap;font-size:13px;line-height:1.6;max-height:380px;overflow-y:auto;">${escapeHtml(mat.summary)}</div>`
+        ) : (!mat.fileName && !safeLink ? '<div class="empty-state" style="padding:18px;">Belum ada isi ringkasan atau lampiran pada perangkat ajar ini.</div>' : '')}
       </div>
     `,
-    footerHtml: `<button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>`
+    footerHtml: `
+      ${hasRichSummary ? `<button type="button" class="btn btn-outline btn-sm" onclick="downloadKepsekMaterialSummaryWord('${escapeHtml(teacherId)}', '${escapeHtml(materialId)}')">${icon('fileText')} Simpan Word</button>` : ''}
+      ${hasRichSummary ? `<button type="button" class="btn btn-outline btn-sm" onclick="printKepsekMaterialSummary('${escapeHtml(teacherId)}', '${escapeHtml(materialId)}')">${icon('printer')} Cetak / PDF</button>` : ''}
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeModal()">Tutup</button>
+    `
   });
+
+  if (mat.fileName) {
+    loadKepsekMaterialPreview(materialId);
+  }
+}
+
+async function loadKepsekMaterialPreview(materialId) {
+  const box = document.getElementById('kepsek-mat-preview-box');
+  if (!box) return;
+  const schoolCode = getSchoolCodeForAccount();
+  const rec = typeof getMaterialFileBlob === 'function' ? await getMaterialFileBlob(materialId, schoolCode) : null;
+  if (!rec || !rec.blob) {
+    box.innerHTML = 'File lampiran belum tersinkron ke Cloud (minta guru membuka &amp; menyimpan ulang perangkat ajar ini, atau ukuran file melebihi 4,5 MB sehingga perlu tautan Google Drive).';
+    return;
+  }
+  if (_kepsekActivePreviewUrl) {
+    try { URL.revokeObjectURL(_kepsekActivePreviewUrl); } catch (e) {}
+  }
+  const url = URL.createObjectURL(rec.blob);
+  _kepsekActivePreviewUrl = url;
+  const isPdf = /pdf/i.test(rec.fileType || '') || /\.pdf$/i.test(rec.fileName || '');
+  const isImg = /image\//i.test(rec.fileType || '') || /\.(png|jpe?g|webp|gif)$/i.test(rec.fileName || '');
+
+  if (isPdf) {
+    box.style.padding = '0';
+    box.innerHTML = `<iframe src="${url}" title="Pratinjau PDF" style="width:100%;height:460px;border:none;border-radius:8px;background:#fff;"></iframe>`;
+  } else if (isImg) {
+    box.innerHTML = `<img src="${url}" alt="${escapeHtml(rec.fileName)}" style="max-width:100%;max-height:440px;border-radius:8px;object-fit:contain;" />`;
+  } else {
+    box.innerHTML = `
+      <div style="padding:10px;">
+        <div style="font-weight:700;color:var(--text);margin-bottom:4px;">Dokumen siap dibuka: ${escapeHtml(rec.fileName)}</div>
+        <div style="font-size:12px;">Format dokumen Office (Word / PPT / Excel) dapat langsung diunduh &amp; dibuka menggunakan tombol <strong>Unduh File</strong> di atas.</div>
+      </div>
+    `;
+  }
+}
+
+async function openKepsekMaterialFileInNewTab(teacherId, materialId) {
+  const schoolCode = getSchoolCodeForAccount();
+  const rec = typeof getMaterialFileBlob === 'function' ? await getMaterialFileBlob(materialId, schoolCode) : null;
+  if (!rec || !rec.blob) {
+    showToast('File lampiran belum tersedia di Cloud. Pastikan guru sudah menyimpan perangkat ajar ini.', 'error');
+    return;
+  }
+  const url = URL.createObjectURL(rec.blob);
+  const canPreview = /pdf|image\//i.test(rec.fileType || '') || /\.(pdf|png|jpe?g|webp|gif)$/i.test(rec.fileName || '');
+  if (canPreview) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } else {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rec.fileName || 'dokumen-perangkat-ajar';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+}
+
+async function downloadKepsekMaterialFile(teacherId, materialId) {
+  const schoolCode = getSchoolCodeForAccount();
+  const rec = typeof getMaterialFileBlob === 'function' ? await getMaterialFileBlob(materialId, schoolCode) : null;
+  if (!rec || !rec.blob) {
+    showToast('File lampiran belum tersedia di Cloud. Pastikan guru sudah menyimpan perangkat ajar ini.', 'error');
+    return;
+  }
+  const url = URL.createObjectURL(rec.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = rec.fileName || 'dokumen-perangkat-ajar';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`Mengunduh dokumen "${rec.fileName}"...`, 'success');
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 15000);
+}
+
+function downloadKepsekMaterialSummaryWord(teacherId, materialId) {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  const mat = (teacher?.teachingMaterials || []).find(m => m.id === materialId);
+  if (!mat || !mat.summary) return;
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  const bodyHtml = `
+    <div class="kop-word">
+      <div style="font-size:13pt;font-weight:bold;">${escapeHtml((sp.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</div>
+      <div style="font-size:9.5pt;">${escapeHtml(sp.schoolAddress || '')}</div>
+    </div>
+    <div style="text-align:center;font-size:12pt;font-weight:bold;margin:8px 0;">${escapeHtml((mat.category || 'PERANGKAT AJAR').toUpperCase())} — ${escapeHtml(mat.title)}</div>
+    <div style="font-size:9.5pt;margin-bottom:12px;">Guru: <strong>${escapeHtml(teacher.teacherName)}</strong> • Mapel: <strong>${escapeHtml(mat.subject || '-')}</strong> • Kelas: <strong>${escapeHtml(mat.className || '-')}</strong></div>
+    <div style="white-space:pre-wrap;font-size:10pt;line-height:1.55;">${escapeHtml(mat.summary)}</div>
+  `;
+  const safeName = String(mat.title || 'Perangkat_Ajar').replace(/[^a-zA-Z0-9]+/g, '_');
+  downloadReportHtmlAsWord(bodyHtml, `${safeName}.doc`);
+}
+
+function printKepsekMaterialSummary(teacherId, materialId) {
+  const teacher = getSchoolTeachersDirectory().find(t => t.id === teacherId);
+  const mat = (teacher?.teachingMaterials || []).find(m => m.id === materialId);
+  if (!mat || !mat.summary) return;
+  const hub = loadSchoolHub();
+  const sp = hub.schoolProfile || {};
+  printDocumentHtml(`
+    <div class="report-paper">
+      <div class="kop-header">
+        <div class="kop-school">${escapeHtml(sp.schoolName || 'SEKOLAH / MADRASAH')}</div>
+        <div class="kop-sub">${escapeHtml(sp.schoolAddress || '')}</div>
+      </div>
+      <div class="report-title">${escapeHtml((mat.category || 'PERANGKAT AJAR').toUpperCase())} — ${escapeHtml(mat.title)}</div>
+      <p style="font-size:12px;margin-bottom:12px;">Guru: <strong>${escapeHtml(teacher.teacherName)}</strong> • Mapel: <strong>${escapeHtml(mat.subject || '-')}</strong> • Kelas: <strong>${escapeHtml(mat.className || '-')}</strong></p>
+      <div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6;">${escapeHtml(mat.summary)}</div>
+    </div>
+  `);
 }
 
 function printWaliKelasBatchReports() {

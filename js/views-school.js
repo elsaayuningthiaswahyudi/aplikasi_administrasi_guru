@@ -37,7 +37,8 @@ window.schoolPortalState = {
   adminMatTeacherFilter: 'ALL',
   adminMatCatFilter: 'ALL',
   adminCustomSelectedId: 'ALL',
-  guruActiveCustomAdminId: ''
+  guruActiveCustomAdminId: '',
+  guruAdminMainTab: 'materials' // 'materials' | 'journal' | 'custom:<itemId>'
 };
 
 let memoryDemoSchoolHub = null;
@@ -6874,58 +6875,88 @@ function getActiveGuruCustomAdminItem() {
 }
 
 function renderGuruCustomAdminSidebarGroup(account = activeAccount) {
+  // Semua administrasi dari Admin Sekolah (Perangkat Ajar, Jurnal Mengajar, & Administrasi Kustom)
+  // kini disatukan dalam satu menu "Administrasi" di Portal Guru agar rapi dan tidak terpencar.
   const box = document.getElementById('sidebar-school-custom-admin-group');
-  if (!box) return;
-  const items = getActiveCustomAdminItemsForGuru(account);
-  if (items.length === 0) {
+  if (box) {
     box.classList.add('hidden');
     box.innerHTML = '';
-    return;
   }
-  const subs = Array.isArray(appState?.customAdminSubmissions) ? appState.customAdminSubmissions : [];
-  const activeId = window.schoolPortalState.guruActiveCustomAdminId;
-
-  box.classList.remove('hidden');
-  box.innerHTML = `
-    <div class="nav-group-label">Administrasi Sekolah</div>
-    ${items.map(item => {
-      const cnt = subs.filter(s => s.adminItemId === item.id).length;
-      const isActive = currentView === 'guru-custom-admin' && activeId === item.id;
-      return `
-        <button class="nav-item ${isActive ? 'active' : ''}" data-view="guru-custom-admin" data-custom-id="${escapeHtml(item.id)}" onclick="openGuruCustomAdminItem('${escapeHtml(item.id)}')">
-          <span class="nav-icon">${ICONS.clipboard || ''}</span>
-          <span>${escapeHtml(item.title)}</span>
-          <span class="nav-badge">${cnt}</span>
-        </button>
-      `;
-    }).join('')}
-  `;
 }
 
 function openGuruCustomAdminItem(itemId) {
   window.schoolPortalState.guruActiveCustomAdminId = itemId;
-  navigateTo('guru-custom-admin');
-  renderGuruCustomAdminSidebarGroup(activeAccount);
+  window.schoolPortalState.guruAdminMainTab = `custom:${itemId}`;
+  navigateTo('materials');
 }
 
 let _pendingCustomSubFile = null;
 
-function renderGuruCustomAdminView() {
-  const items = getActiveCustomAdminItemsForGuru(activeAccount);
-  const item = getActiveGuruCustomAdminItem();
-  if (!item) {
-    return `
+function renderSchoolGuruUnifiedAdminView() {
+  const customItems = getActiveCustomAdminItemsForGuru(activeAccount);
+  const subs = Array.isArray(appState?.customAdminSubmissions) ? appState.customAdminSubmissions : [];
+  const matCount = (appState?.teachingMaterials || []).length;
+  const journalCount = (appState?.journals || []).length;
+
+  let activeTab = window.schoolPortalState.guruAdminMainTab || 'materials';
+  if (activeTab.startsWith('custom:')) {
+    const cid = activeTab.slice(7);
+    if (!customItems.some(i => i.id === cid)) {
+      activeTab = 'materials';
+      window.schoolPortalState.guruAdminMainTab = 'materials';
+    }
+  } else if (activeTab !== 'materials' && activeTab !== 'journal') {
+    activeTab = 'materials';
+    window.schoolPortalState.guruAdminMainTab = 'materials';
+  }
+
+  let bodyHtml = '';
+  if (activeTab === 'journal') {
+    bodyHtml = typeof renderTeachingJournalTab === 'function' ? renderTeachingJournalTab() : '';
+  } else if (activeTab.startsWith('custom:')) {
+    const cid = activeTab.slice(7);
+    const item = customItems.find(i => i.id === cid);
+    window.schoolPortalState.guruActiveCustomAdminId = cid;
+    bodyHtml = item ? renderGuruSingleCustomAdminBody(item) : '';
+  } else {
+    bodyHtml = typeof renderMaterialsView === 'function' ? renderMaterialsView() : '';
+  }
+
+  return `
+    <div class="stack">
       <div class="card">
-        <div class="card-body">
-          <div class="empty-state">
-            <h4>Belum ada administrasi tambahan dari Admin Sekolah</h4>
-            <p>Jika Admin Sekolah menambahkan jenis administrasi baru, menunya akan otomatis tampil di sini.</p>
+        <div class="card-body" style="padding:12px 16px;">
+          <div class="tabs" style="flex-wrap:wrap;gap:4px;">
+            <button type="button" class="tab-btn ${activeTab === 'materials' ? 'active' : ''}" onclick="window.schoolPortalState.guruAdminMainTab='materials'; renderCurrentView();">
+              ${icon('bookOpen')} Perangkat Ajar (${matCount})
+            </button>
+            <button type="button" class="tab-btn ${activeTab === 'journal' ? 'active' : ''}" onclick="window.schoolPortalState.guruAdminMainTab='journal'; renderCurrentView();">
+              ${icon('clipboard')} Jurnal Mengajar (${journalCount})
+            </button>
+            ${customItems.map(it => {
+              const cnt = subs.filter(s => s.adminItemId === it.id).length;
+              const key = `custom:${it.id}`;
+              return `
+                <button type="button" class="tab-btn ${activeTab === key ? 'active' : ''}" onclick="window.schoolPortalState.guruAdminMainTab='${escapeHtml(key)}'; window.schoolPortalState.guruActiveCustomAdminId='${escapeHtml(it.id)}'; renderCurrentView();">
+                  ${icon('fileText')} ${escapeHtml(it.title)} (${cnt})
+                </button>
+              `;
+            }).join('')}
           </div>
         </div>
       </div>
-    `;
-  }
-  window.schoolPortalState.guruActiveCustomAdminId = item.id;
+
+      ${bodyHtml}
+    </div>
+  `;
+}
+
+function renderGuruCustomAdminView() {
+  return renderSchoolGuruUnifiedAdminView();
+}
+
+function renderGuruSingleCustomAdminBody(item) {
+  if (!item) return '';
   if (!Array.isArray(appState.customAdminSubmissions)) appState.customAdminSubmissions = [];
   const list = appState.customAdminSubmissions
     .filter(s => s.adminItemId === item.id)
@@ -6933,20 +6964,6 @@ function renderGuruCustomAdminView() {
 
   return `
     <div class="stack">
-      ${items.length > 1 ? `
-        <div class="card">
-          <div class="card-body" style="padding:10px 14px;">
-            <div class="tabs">
-              ${items.map(it => `
-                <button type="button" class="tab-btn ${it.id === item.id ? 'active' : ''}" onclick="openGuruCustomAdminItem('${escapeHtml(it.id)}')">
-                  ${escapeHtml(it.title)} (${appState.customAdminSubmissions.filter(s => s.adminItemId === it.id).length})
-                </button>
-              `).join('')}
-            </div>
-          </div>
-        </div>
-      ` : ''}
-
       <div class="alert alert-info" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">

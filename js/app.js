@@ -38,6 +38,16 @@ function handleSidebarProfileClick() {
   else navigateTo('profile');
 }
 
+function isSchoolGuruAccount(account = activeAccount) {
+  return Boolean(
+    account &&
+    typeof isSchoolLicenseAccount === 'function' &&
+    isSchoolLicenseAccount(account) &&
+    typeof getAccountPortalRole === 'function' &&
+    getAccountPortalRole(account) === 'guru'
+  );
+}
+
 function applyRoleBasedShellUI(account = activeAccount) {
   const role = typeof getAccountPortalRole === 'function' ? getAccountPortalRole(account) : 'guru';
   const navGuru = document.getElementById('sidebar-nav-guru');
@@ -48,6 +58,11 @@ function applyRoleBasedShellUI(account = activeAccount) {
   if (navSadmin) navSadmin.classList.toggle('hidden', role !== 'admin_sekolah');
 
   const isGuru = role === 'guru';
+  const isSchoolGuru = isSchoolGuruAccount(account);
+  const navLabelMat = document.getElementById('nav-label-materials');
+  const navLabelSch = document.getElementById('nav-label-schedule');
+  if (navLabelMat) navLabelMat.textContent = isSchoolGuru ? 'Administrasi' : 'Perangkat Ajar';
+  if (navLabelSch) navLabelSch.textContent = isSchoolGuru ? 'Jadwal Mengajar' : 'Jadwal & Jurnal Mengajar';
   const guruExcelSide = document.getElementById('sidebar-guru-excel-btn');
   const guruAttTop = document.getElementById('topbar-guru-att-btn');
   const guruExcelTop = document.getElementById('topbar-guru-excel-btn');
@@ -117,7 +132,13 @@ function navigateTo(viewName) {
   const meta = VIEW_META[viewName];
   let pageTitle = meta.title;
   let pageSubtitle = meta.subtitle;
-  if (viewName === 'guru-custom-admin' && typeof getActiveGuruCustomAdminItem === 'function') {
+  if (viewName === 'materials' && isSchoolGuruAccount(activeAccount)) {
+    pageTitle = 'Administrasi';
+    pageSubtitle = 'Kelola Perangkat Ajar, Jurnal Mengajar, dan seluruh administrasi dari Admin Sekolah dalam satu menu';
+  } else if (viewName === 'schedule' && isSchoolGuruAccount(activeAccount)) {
+    pageTitle = 'Jadwal Mengajar';
+    pageSubtitle = 'Susun jadwal mengajar mingguan dan aktifkan alarm pengingat jadwal di perangkat Anda';
+  } else if (viewName === 'guru-custom-admin' && typeof getActiveGuruCustomAdminItem === 'function') {
     const activeCustom = getActiveGuruCustomAdminItem();
     if (activeCustom) {
       pageTitle = activeCustom.title || meta.title;
@@ -149,10 +170,11 @@ function navigateTo(viewName) {
         if (hub && currentView === viewName) renderCurrentView();
       }).catch(() => {});
     }
-    if ((viewName === 'schedule' || viewName === 'dashboard' || viewName === 'guru-custom-admin') && typeof syncSchoolTeacherStudentsOnLogin === 'function' &&
-        typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount) &&
-        typeof getAccountPortalRole === 'function' && getAccountPortalRole(activeAccount) === 'guru') {
-      syncSchoolTeacherStudentsOnLogin(activeAccount).catch(() => {});
+    if ((viewName === 'schedule' || viewName === 'materials' || viewName === 'dashboard' || viewName === 'guru-custom-admin') && typeof syncSchoolTeacherStudentsOnLogin === 'function' &&
+        isSchoolGuruAccount(activeAccount)) {
+      syncSchoolTeacherStudentsOnLogin(activeAccount).then(() => {
+        if (currentView === 'materials') renderCurrentView();
+      }).catch(() => {});
     }
   }
 }
@@ -166,7 +188,11 @@ function renderCurrentView() {
     case 'dashboard': html = renderDashboardView(); break;
     case 'profile': html = renderProfileView(); break;
     case 'students': html = renderStudentsView(); break;
-    case 'materials': html = renderMaterialsView(); break;
+    case 'materials':
+      html = isSchoolGuruAccount(activeAccount) && typeof renderSchoolGuruUnifiedAdminView === 'function'
+        ? renderSchoolGuruUnifiedAdminView()
+        : renderMaterialsView();
+      break;
     case 'attendance': html = renderAttendanceView(); break;
     case 'schedule': html = renderScheduleView(); break;
     case 'grades': html = renderGradesView(); break;
@@ -315,7 +341,16 @@ function updateSidebarSummary() {
   const badge = document.getElementById('badge-students');
   if (badge) badge.textContent = String(appState.students.length);
   const matBadge = document.getElementById('badge-materials');
-  if (matBadge) matBadge.textContent = String((appState.teachingMaterials || []).length);
+  if (matBadge) {
+    if (isSchoolGuruAccount(activeAccount)) {
+      const totalAdm = (appState.teachingMaterials || []).length +
+        (appState.journals || []).length +
+        (appState.customAdminSubmissions || []).length;
+      matBadge.textContent = String(totalAdm);
+    } else {
+      matBadge.textContent = String((appState.teachingMaterials || []).length);
+    }
+  }
   if (typeof getAccountPortalRole === 'function' && activeAccount) {
     const role = getAccountPortalRole(activeAccount);
     if (role === 'kepsek' && typeof getSchoolTeachersDirectory === 'function') {

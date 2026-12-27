@@ -7,6 +7,16 @@ window.scheduleViewState = {
 };
 
 function renderScheduleView() {
+  const isSchoolGuru = Boolean(
+    typeof isSchoolLicenseAccount === 'function' &&
+    isSchoolLicenseAccount(activeAccount) &&
+    typeof getAccountPortalRole === 'function' &&
+    getAccountPortalRole(activeAccount) === 'guru'
+  );
+  // Khusus Portal Guru Sekolah: Jurnal Mengajar sudah disatukan ke dalam menu "Administrasi"
+  if (isSchoolGuru) {
+    return renderWeeklyScheduleTab();
+  }
   const tab = window.scheduleViewState.tab;
   return `
     <div class="stack">

@@ -56,11 +56,12 @@ function renderReportsView() {
               <button class="btn btn-outline btn-xs" ${currentIdx <= 0 ? 'disabled' : ''} onclick="stepReportStudent(-1)">← Sebelumnya</button>
               <button class="btn btn-outline btn-xs" ${currentIdx >= students.length - 1 ? 'disabled' : ''} onclick="stepReportStudent(1)">Berikutnya →</button>
             </div>
-            <div class="toolbar-group">
+            <div class="toolbar-group" style="flex-wrap:wrap;">
               <button class="btn btn-outline btn-sm" onclick="navigateTo('competencies')">${icon('checkSquare')} Isi Capaian Kompetensi</button>
               <button class="btn btn-wa btn-sm" onclick="sendFullReportWa('${current.id}')">${icon('wa')} Kirim ke WA Ortu</button>
-              <button class="btn btn-excel btn-sm" onclick="exportStudentReportExcel('${current.id}')">${icon('sheet')} Excel Siswa</button>
-              <button class="btn btn-primary btn-sm" onclick="printStudentReport('${current.id}')">${icon('printer')} Cetak / Simpan PDF</button>
+              <button class="btn btn-outline btn-sm" onclick="downloadStudentReportWord('${current.id}')">${icon('fileText')} Simpan Word</button>
+              <button class="btn btn-excel btn-sm" onclick="exportStudentReportExcel('${current.id}')">${icon('sheet')} Simpan Excel</button>
+              <button class="btn btn-primary btn-sm" onclick="printStudentReport('${current.id}')">${icon('printer')} Simpan PDF / Cetak</button>
             </div>
           </div>
         </div>
@@ -275,6 +276,133 @@ function printStudentReport(studentId) {
   const st = appState.students.find(s => s.id === studentId);
   if (!st) return;
   printDocumentHtml(buildStudentReportHtml(st));
+}
+
+function downloadStudentReportWord(studentId) {
+  const student = appState.students.find(s => s.id === studentId);
+  if (!student) return;
+  const p = appState.profile || {};
+  const att = getStudentAttendanceStats(student.id);
+  const ekskuls = appState.extracurriculars.filter(e => e.studentId === student.id);
+  const notes = appState.studentNotes.filter(n => n.studentId === student.id);
+  const rNote = appState.reportNotes[student.id] || {};
+
+  const gradeRows = appState.subjects.map((subj, idx) => {
+    const rec = appState.grades[`${subj}__${student.id}`] || {};
+    const sum = calculateGradeSummary(rec, subj, student.className);
+    const comp = typeof buildCompetencyDescription === 'function'
+      ? buildCompetencyDescription(subj, student.className, sum.finalScore, sum.kkm, rec.competencyNote || '', appState.competencyTargets || {})
+      : { lines: [] };
+    return `
+      <tr>
+        <td class="text-center">${idx + 1}</td>
+        <td><strong>${escapeHtml(subj)}</strong></td>
+        <td class="text-center">${sum.kkm}</td>
+        <td class="text-center">${sum.avgDaily ?? '-'}</td>
+        <td class="text-center">${sum.uts ?? '-'}</td>
+        <td class="text-center">${sum.uas ?? '-'}</td>
+        <td class="text-center">${sum.praktik ?? '-'}</td>
+        <td class="text-center"><strong>${sum.finalScore ?? '-'}</strong></td>
+        <td class="text-center">${escapeHtml(sum.predicate)}</td>
+        <td>${escapeHtml(sum.status)}</td>
+        <td style="vertical-align:top;">${comp.lines.length ? comp.lines.map(l => escapeHtml(l)).join('<br/>') : '-'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const bodyHtml = `
+    <div class="kop-word">
+      <div style="font-size:14pt;font-weight:bold;">${escapeHtml((p.schoolName || 'SEKOLAH / MADRASAH').toUpperCase())}</div>
+      <div style="font-size:9.5pt;">${escapeHtml(p.schoolAddress || '')}${p.schoolNpsn ? ` • NPSN: ${escapeHtml(p.schoolNpsn)}` : ''}</div>
+      <div style="font-size:9.5pt;">Tahun Ajaran ${escapeHtml(p.academicYear || '-')} • Semester ${escapeHtml(p.semester || '-')}</div>
+    </div>
+    <div style="text-align:center;font-size:12pt;font-weight:bold;margin:8px 0 12px;">LAPORAN PERKEMBANGAN BELAJAR SISWA</div>
+
+    <table style="margin-bottom:12px;">
+      <tr>
+        <td style="width:52%;vertical-align:top;border:none;padding:2px;">
+          <table>
+            <tr><td style="width:105px;border:none;padding:2px;">Nama Siswa</td><td style="width:10px;border:none;padding:2px;">:</td><td style="border:none;padding:2px;"><strong>${escapeHtml(student.name)}</strong></td></tr>
+            <tr><td style="border:none;padding:2px;">NIS / NISN</td><td style="border:none;padding:2px;">:</td><td style="border:none;padding:2px;">${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</td></tr>
+            <tr><td style="border:none;padding:2px;">Kelas</td><td style="border:none;padding:2px;">:</td><td style="border:none;padding:2px;">${escapeHtml(student.className || '-')}</td></tr>
+          </table>
+        </td>
+        <td style="width:48%;vertical-align:top;border:none;padding:2px;">
+          <table>
+            <tr><td style="width:110px;border:none;padding:2px;">Tahun Ajaran</td><td style="width:10px;border:none;padding:2px;">:</td><td style="border:none;padding:2px;">${escapeHtml(p.academicYear || '-')}</td></tr>
+            <tr><td style="border:none;padding:2px;">Semester</td><td style="border:none;padding:2px;">:</td><td style="border:none;padding:2px;">${escapeHtml(p.semester || '-')}</td></tr>
+            <tr><td style="border:none;padding:2px;">Orang Tua / Wali</td><td style="border:none;padding:2px;">:</td><td style="border:none;padding:2px;">${escapeHtml(student.parentName || '-')}</td></tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <div style="font-weight:bold;margin:8px 0 4px;">A. Rekapitulasi Nilai Akademik</div>
+    <table class="km-table" style="margin-bottom:12px;">
+      <thead>
+        <tr>
+          <th>No</th><th>Mata Pelajaran</th><th>KKM</th><th>Rata NH</th><th>UTS</th><th>UAS</th><th>Praktik</th><th>Akhir</th><th>Pred.</th><th>Ket.</th><th>Capaian Kompetensi</th>
+        </tr>
+      </thead>
+      <tbody>${gradeRows}</tbody>
+    </table>
+
+    <div style="font-weight:bold;margin:8px 0 4px;">B. Rekapitulasi Kehadiran</div>
+    <table class="km-table" style="margin-bottom:12px;">
+      <thead>
+        <tr><th>Hadir</th><th>Sakit</th><th>Izin</th><th>Alfa</th><th>Terlambat</th><th>Persentase</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="text-center">${att.H} hari</td>
+          <td class="text-center">${att.S} hari</td>
+          <td class="text-center">${att.I} hari</td>
+          <td class="text-center">${att.A} hari</td>
+          <td class="text-center">${att.T} kali</td>
+          <td class="text-center"><strong>${att.percent}%</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="font-weight:bold;margin:8px 0 4px;">C. Kegiatan Ekstrakurikuler</div>
+    <table class="km-table" style="margin-bottom:12px;">
+      <thead><tr><th style="width:32px;">No</th><th>Nama Ekstrakurikuler</th><th style="width:72px;">Predikat</th><th>Keterangan</th></tr></thead>
+      <tbody>
+        ${ekskuls.length === 0
+          ? '<tr><td colspan="4" class="text-center">Belum ada catatan ekstrakurikuler</td></tr>'
+          : ekskuls.map((e, i) => `<tr><td class="text-center">${i + 1}</td><td><strong>${escapeHtml(e.name)}</strong></td><td class="text-center">${escapeHtml(e.predicate)}</td><td>${escapeHtml(e.description || '-')}</td></tr>`).join('')}
+      </tbody>
+    </table>
+
+    <div style="font-weight:bold;margin:8px 0 4px;">D. Catatan Guru / Wali Kelas &amp; Prestasi</div>
+    <div style="border:1px solid #222222;padding:8px 10px;margin-bottom:18px;font-size:9.5pt;">
+      <div><strong>Catatan Perkembangan:</strong> ${escapeHtml(rNote.homeroomNote || 'Ananda mengikuti kegiatan pembelajaran dengan baik dan menunjukkan sikap positif di kelas.')}</div>
+      ${rNote.recommendation ? `<div style="margin-top:4px;"><strong>Rekomendasi:</strong> ${escapeHtml(rNote.recommendation)}</div>` : ''}
+      ${notes.length ? `<div style="margin-top:6px;"><strong>Catatan Khusus / Prestasi:</strong><br/>${notes.map(n => `• [${escapeHtml(n.category)}] ${escapeHtml(n.title)}: ${escapeHtml(n.content)}`).join('<br/>')}</div>` : ''}
+    </div>
+
+    <table style="margin-top:16px;">
+      <tr>
+        <td style="width:33%;text-align:center;vertical-align:top;border:none;">
+          Mengetahui,<br/>Orang Tua / Wali Siswa<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(student.parentName || '...........................')}</strong></u>
+        </td>
+        <td style="width:34%;text-align:center;vertical-align:top;border:none;">
+          Mengetahui,<br/>Kepala Sekolah<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(p.principalName || '...........................')}</strong></u><br/>
+          NIP. ${escapeHtml(p.principalNip || '-')}
+        </td>
+        <td style="width:33%;text-align:center;vertical-align:top;border:none;">
+          ${escapeHtml(p.schoolCity || 'Kota')}, ${formatShortDateID(getTodayISO())}<br/>Guru / Wali Kelas<br/><br/><br/><br/>
+          <u><strong>${escapeHtml(p.teacherName || '...........................')}</strong></u><br/>
+          NIP. ${escapeHtml(p.teacherNip || '-')}
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const safeName = String(student.name || 'Siswa').replace(/[^a-zA-Z0-9]+/g, '_');
+  downloadReportHtmlAsWord(bodyHtml, `Laporan_Belajar_${safeName}_${getTodayISO()}.doc`);
 }
 
 function sendFullReportWa(studentId) {

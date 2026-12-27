@@ -249,6 +249,100 @@ function printDocumentHtml(htmlContent) {
   window.print();
 }
 
+/* Unduh Dokumen Laporan Belajar sebagai Microsoft Word (.doc) Siap Cetak A4 */
+function downloadReportHtmlAsWord(bodyHtml, filename = 'Laporan_Belajar_Siswa.doc') {
+  const safeFile = String(filename || 'Laporan_Belajar_Siswa.doc').endsWith('.doc')
+    ? filename
+    : `${filename}.doc`;
+
+  const wordDoc = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40" lang="id">
+<head>
+<meta charset="UTF-8" />
+<title>${escapeHtml(safeFile)}</title>
+<!--[if gte mso 9]>
+<xml>
+  <w:WordDocument>
+    <w:View>Print</w:View>
+    <w:Zoom>100</w:Zoom>
+    <w:DoNotOptimizeForBrowser/>
+  </w:WordDocument>
+</xml>
+<![endif]-->
+<style>
+  @page Section1 {
+    size: 21cm 29.7cm;
+    margin: 1.4cm 1.5cm 1.4cm 1.5cm;
+  }
+  div.Section1 { page: Section1; }
+  body {
+    font-family: Arial, Calibri, sans-serif;
+    font-size: 10.5pt;
+    color: #111111;
+    line-height: 1.4;
+    margin: 0;
+  }
+  table { border-collapse: collapse; width: 100%; }
+  .km-table th, .km-table td {
+    border: 1px solid #222222;
+    padding: 5px 7px;
+    font-size: 9.5pt;
+    vertical-align: middle;
+  }
+  .km-table th {
+    background: #f3f4f6;
+    font-weight: bold;
+    text-align: center;
+  }
+  .km-att-table { width: 240px; border-collapse: collapse; margin: 12px 0 14px; }
+  .km-att-table td { border: 1px solid #222222; padding: 4px 7px; font-size: 9.5pt; }
+  .km-note-box {
+    border: 1px solid #222222;
+    padding: 8px 10px;
+    min-height: 44px;
+    font-size: 9.5pt;
+    font-style: italic;
+    font-weight: bold;
+    margin-bottom: 18px;
+  }
+  .kop-word {
+    text-align: center;
+    border-bottom: 2px solid #111111;
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+  }
+  .text-center { text-align: center; }
+</style>
+</head>
+<body>
+<div class="Section1">
+${bodyHtml}
+</div>
+</body>
+</html>`;
+
+  try {
+    const blob = new Blob(['\ufeff' + wordDoc], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeFile;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (e) {}
+      try { URL.revokeObjectURL(url); } catch (e) {}
+    }, 150);
+    showToast(`Laporan berhasil diunduh sebagai Word (${safeFile})!`, 'success');
+    return true;
+  } catch (err) {
+    showToast(`Gagal menyimpan Word: ${err.message}`, 'error');
+    return false;
+  }
+}
+
 function buildKopSekolahHtml() {
   const p = appState.profile;
   return `

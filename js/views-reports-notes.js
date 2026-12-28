@@ -115,7 +115,75 @@ function saveReportNoteField(studentId) {
   renderCurrentView();
 }
 
+function isPersonalTeacherLicenseReport() {
+  return !(typeof isSchoolLicenseAccount === 'function' && isSchoolLicenseAccount(activeAccount));
+}
+
+function buildPersonalStudentReportEntry(student) {
+  const p = appState.profile || {};
+  const att = getStudentAttendanceStats(student.id);
+  const ekskuls = (appState.extracurriculars || []).filter(e => e.studentId === student.id);
+  const rNote = (appState.reportNotes && appState.reportNotes[student.id]) || {};
+  const subjects = Array.isArray(appState.subjects) ? appState.subjects : [];
+
+  const grades = subjects.map(subj => {
+    const rec = (appState.grades && appState.grades[`${subj}__${student.id}`]) || {};
+    const sum = calculateGradeSummary(rec, subj, student.className);
+    const comp = typeof buildCompetencyDescription === 'function'
+      ? buildCompetencyDescription(subj, student.className, sum.finalScore, sum.kkm, rec.competencyNote || '', appState.competencyTargets || {})
+      : { lines: [], fullText: '' };
+    return {
+      subject: subj,
+      kkm: sum.kkm,
+      avgDaily: sum.avgDaily,
+      uts: sum.uts,
+      uas: sum.uas,
+      praktik: sum.praktik,
+      finalScore: sum.finalScore,
+      predicate: sum.predicate,
+      status: sum.status,
+      competencyLines: Array.isArray(comp.lines) ? comp.lines : [],
+      competencyText: comp.fullText || ''
+    };
+  });
+
+  const combinedNote = [rNote.homeroomNote, rNote.recommendation].filter(Boolean).join('\n');
+  const fase = typeof inferKurikulumFase === 'function'
+    ? inferKurikulumFase(student.className, p.schoolLevel || activeAccount?.schoolLevel || '')
+    : 'D';
+
+  return {
+    key: student.id,
+    student,
+    profile: {
+      schoolName: p.schoolName || activeAccount?.schoolName || 'SEKOLAH / MADRASAH',
+      schoolAddress: p.schoolAddress || '-',
+      schoolCity: p.schoolCity || 'Kota',
+      academicYear: p.academicYear || '2026/2027',
+      semester: p.semester || 'Ganjil',
+      teacherName: p.teacherName || activeAccount?.teacherName || '...........................',
+      teacherNip: p.teacherNip || '-',
+      principalName: p.principalName || '...........................',
+      principalNip: p.principalNip || '-',
+      fase
+    },
+    report: {
+      attendance: att,
+      grades,
+      extracurriculars: ekskuls,
+      homeroomNote: combinedNote,
+      recommendation: rNote.recommendation || ''
+    }
+  };
+}
+
 function buildStudentReportHtml(student) {
+  // Khusus Paket Guru Individu (Lisensi Personal): gunakan format 2 Lembar Laporan Hasil Belajar
+  // sama persis seperti Portal Admin pada Paket Sekolah (Lisensi Instansi)
+  if (isPersonalTeacherLicenseReport() && typeof buildSchoolAdminStudentReportHtml === 'function') {
+    return buildSchoolAdminStudentReportHtml(buildPersonalStudentReportEntry(student), false);
+  }
+
   const p = appState.profile;
   const att = getStudentAttendanceStats(student.id);
   const ekskuls = appState.extracurriculars.filter(e => e.studentId === student.id);
@@ -281,6 +349,16 @@ function printStudentReport(studentId) {
 function downloadStudentReportWord(studentId) {
   const student = appState.students.find(s => s.id === studentId);
   if (!student) return;
+
+  // Khusus Paket Guru Individu (Lisensi Personal): simpan Word format 2 Lembar Laporan Hasil Belajar
+  if (isPersonalTeacherLicenseReport() && typeof buildSchoolAdminStudentReportWordHtml === 'function') {
+    const entry = buildPersonalStudentReportEntry(student);
+    const bodyHtml2Page = buildSchoolAdminStudentReportWordHtml(entry);
+    const safeName2 = String(student.name || 'Siswa').replace(/[^a-zA-Z0-9]+/g, '_');
+    downloadReportHtmlAsWord(bodyHtml2Page, `Laporan_Hasil_Belajar_${safeName2}_${getTodayISO()}.doc`);
+    return;
+  }
+
   const p = appState.profile || {};
   const att = getStudentAttendanceStats(student.id);
   const ekskuls = appState.extracurriculars.filter(e => e.studentId === student.id);
